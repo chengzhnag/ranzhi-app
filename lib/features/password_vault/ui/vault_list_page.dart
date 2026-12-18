@@ -12,6 +12,7 @@ import '../data/vault_repository.dart';
 import 'entry_editor_page.dart';
 import 'generator_page.dart';
 import 'stats_page.dart';
+import 'vault_settings_page.dart';
 
 /// 密码库列表页：搜索、条目列表、显示隐藏、一键复制、增删改入口。
 class VaultListPage extends StatefulWidget {
@@ -122,6 +123,12 @@ class _VaultListPageState extends State<VaultListPage> {
     );
   }
 
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const VaultSettingsPage()),
+    );
+  }
+
   Future<void> _openStats() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => StatsPage(repository: widget.repository)),
@@ -177,6 +184,11 @@ class _VaultListPageState extends State<VaultListPage> {
             tooltip: '强密码生成器',
             icon: const Icon(Icons.casino_outlined),
             onPressed: _openGenerator,
+          ),
+          IconButton(
+            tooltip: '密码库设置',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: _openSettings,
           ),
         ],
       ),
