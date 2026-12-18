@@ -85,17 +85,25 @@ jobs:
           EOF
           echo "签名配置已就绪"
 
-      # ---------- 6. 设置版本号（从 tag 读取，如 v1.0.0 → 1.0.0） ----------
+      # ---------- 6. 设置版本号（从 tag 读取，并真正写入 pubspec.yaml） ----------
+      # 关键：必须改写 pubspec.yaml 的 version，否则 APK 内部版本永远是 1.0.0，
+      # 只是文件名带 tag 号而已（v1.0.1 装出来还是 1.0.0 的 bug 就出在这）。
       - name: 设置版本号
         id: version
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
           else
-            VERSION="1.0.0-dev"
+            # 手动触发：pubspec 的 version 名只允许数字和点，不能带 "-dev"
+            VERSION="1.0.0"
           fi
+          # versionCode 用 GitHub 运行序号，保证每次构建递增，避免覆盖安装失败
+          BUILD_NUM="${{ github.run_number }}"
+          # 真正写入 pubspec.yaml，让 APK 内部版本号随之更新
+          sed -i -E "s/^version: .*/version: ${VERSION}+${BUILD_NUM}/" pubspec.yaml
           echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "构建版本: $VERSION"
+          echo "构建版本: ${VERSION}+${BUILD_NUM}"
+          grep '^version:' pubspec.yaml
 
       # ---------- 7. 构建 Release APK ----------
       - name: 获取依赖
