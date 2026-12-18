@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:local_auth/local_auth.dart';
 
 import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/session.dart';
@@ -8,8 +10,8 @@ import '../../../shared/theme.dart';
 import '../data/vault_repository.dart';
 import 'vault_list_page.dart';
 
-/// 解锁页：首次进入 = 设置主密码；之后进入 = 主密码解锁。
-/// 【无指纹诊断版】本版本彻底移除指纹/面容相关调用，用于定位启动闪退问题。
+/// 解锁页：首次进入 = 设置主密码；之后进入 = 主密码或指纹/面容解锁。
+/// 打开 App 先到工具箱首页，只有点「密码库」时才进入本页做身份验证。
 class UnlockPage extends StatefulWidget {
   final bool firstSetup;
   const UnlockPage({Key? key, this.firstSetup = false}) : super(key: key);
@@ -22,15 +24,42 @@ class _UnlockPageState extends State<UnlockPage> {
   final TextEditingController _pwdController = TextEditingController();
   final TextEditingController _confirmController = TextEditingController();
   final FocusNode _focus = FocusNode();
+  final LocalAuthentication _auth = LocalAuthentication();
 
   bool _obscure = true;
   bool _busy = false;
   String? _error;
+  bool _biometricAvailable = false;
+  bool _biometricOn = false;
 
   @override
   void initState() {
     super.initState();
     ScreenGuard.enable(); // 解锁页防截屏
+    _initBiometric();
+  }
+
+  /// 查询设备是否支持指纹/面容，以及用户之前是否开启过。
+  Future<void> _initBiometric() async {
+    bool on = false;
+    bool available = false;
+    try {
+      on = await SecureStore.isBiometricOn();
+      available = await _auth.canCheckBiometrics && await _auth.isDeviceSupported();
+    } on PlatformException {
+      available = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _biometricOn = on;
+      _biometricAvailable = available;
+    });
+    // 已开启指纹且设备支持：进入本页自动弹出系统验证框，也可直接用主密码。
+    if (!widget.firstSetup && on && available) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_busy) _unlockWithBiometric(auto: true);
+      });
+    }
   }
 
   @override
@@ -41,7 +70,7 @@ class _UnlockPageState extends State<UnlockPage> {
     super.dispose();
   }
 
-  /// 首次设置主密码。
+  /// 首次设置主密码，成功后引导是否开启指纹/面容快捷解锁。
   Future<void> _setup() async {
     final pwd = _pwdController.text;
     final confirm = _confirmController.text;
@@ -53,7 +82,10 @@ class _UnlockPageState extends State<UnlockPage> {
       setState(() => _error = '两次输入不一致');
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       await SecureStore.setupMaster(pwd);
       final dbKey = await SecureStore.verifyMaster(pwd);
@@ -61,12 +93,56 @@ class _UnlockPageState extends State<UnlockPage> {
       Session.dbKey = dbKey;
       await vaultDatabase.open(dbKey);
       if (!mounted) return;
+
+      // 设备支持指纹/面容时，询问是否开启快捷解锁。
+      if (_biometricAvailable && !_biometricOn) {
+        await _offerEnableBiometric(dbKey);
+      }
+      if (!mounted) return;
       _goToVault();
     } catch (e) {
       setState(() {
         _busy = false;
         _error = '设置失败：$e';
       });
+    }
+  }
+
+  /// 首次设置完主密码后，询问是否启用指纹/面容快捷解锁。
+  Future<void> _offerEnableBiometric(String dbKey) async {
+    final enable = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('开启指纹 / 面容解锁？'),
+        content: const Text(
+          '开启后，进入密码库时可用指纹或面容解锁，也可随时输入主密码。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('暂不开启'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('开启'),
+          ),
+        ],
+      ),
+    );
+    if (enable != true) return;
+    try {
+      final ok = await _auth.authenticate(
+        localizedReason: '验证身份以开启指纹/面容解锁',
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: true,
+        ),
+      );
+      if (!ok) return;
+      await SecureStore.saveDbKeyForBiometric(dbKey);
+      if (mounted) setState(() => _biometricOn = true);
+    } on PlatformException catch (e) {
+      _toast('开启失败：${e.message ?? e.code}');
     }
   }
 
@@ -92,6 +168,10 @@ class _UnlockPageState extends State<UnlockPage> {
       }
       Session.dbKey = dbKey;
       await vaultDatabase.open(dbKey);
+      // 若开启过指纹，用主密码解锁后顺带刷新 Keystore 里保存的密钥。
+      if (_biometricOn) {
+        await SecureStore.saveDbKeyForBiometric(dbKey);
+      }
       if (!mounted) return;
       _goToVault();
     } catch (e) {
@@ -100,6 +180,55 @@ class _UnlockPageState extends State<UnlockPage> {
         _error = '解锁失败：$e';
       });
     }
+  }
+
+  /// 指纹/面容解锁：先通过系统身份验证，再读出保存的密钥解密密码库。
+  /// [auto] 为 true 表示进入页面时自动弹出，用户取消不算错误。
+  Future<void> _unlockWithBiometric({bool auto = false}) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final ok = await _auth.authenticate(
+        localizedReason: '验证身份以解锁密码库',
+        options: const AuthenticationOptions(
+          biometricOnly: false, // 允许用设备锁屏密码兜底
+          stickyAuth: true,
+        ),
+      );
+      if (!ok) {
+        setState(() {
+          _busy = false;
+          if (!auto) _error = '身份验证未通过，可输入主密码解锁';
+        });
+        return;
+      }
+      final dbKey = await SecureStore.readDbKey();
+      if (dbKey == null) {
+        setState(() {
+          _busy = false;
+          _error = '未找到指纹解锁密钥，请用主密码解锁';
+        });
+        return;
+      }
+      Session.dbKey = dbKey;
+      await vaultDatabase.open(dbKey);
+      if (!mounted) return;
+      _goToVault();
+    } on PlatformException catch (e) {
+      setState(() {
+        _busy = false;
+        if (!auto) _error = '生物识别出错：${e.message ?? e.code}';
+      });
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
   }
 
   /// 解锁/设置成功后进入密码库列表（用户就是从"点密码库"进来的）。
@@ -114,6 +243,7 @@ class _UnlockPageState extends State<UnlockPage> {
   @override
   Widget build(BuildContext context) {
     final isSetup = widget.firstSetup;
+    final showBiometric = !isSetup && _biometricOn && _biometricAvailable;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -137,16 +267,41 @@ class _UnlockPageState extends State<UnlockPage> {
                 Text(
                   isSetup
                       ? '主密码用于加密你的所有数据，忘记后无法找回，请务必牢记。'
-                      : '请输入主密码解锁。',
+                      : '请输入主密码，或使用指纹 / 面容解锁。',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
                 ),
                 const SizedBox(height: 32),
+                if (showBiometric) ...[
+                  ElevatedButton.icon(
+                    onPressed: _busy ? null : () => _unlockWithBiometric(),
+                    icon: const Icon(Icons.fingerprint),
+                    label: const Text('使用指纹 / 面容解锁'),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(child: Divider(color: Colors.grey.shade300)),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          '或输入主密码',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade500,
+                          ),
+                        ),
+                      ),
+                      Expanded(child: Divider(color: Colors.grey.shade300)),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                ],
                 TextField(
                   controller: _pwdController,
                   focusNode: _focus,
                   obscureText: _obscure,
-                  autofocus: !isSetup,
+                  autofocus: !isSetup && !showBiometric,
                   keyboardType: TextInputType.visiblePassword,
                   decoration: InputDecoration(
                     labelText: isSetup ? '设置主密码（至少 6 位）' : '主密码',

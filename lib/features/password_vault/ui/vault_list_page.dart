@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:local_auth/local_auth.dart';
 
+import '../../../core/storage/secure_store.dart';
+import '../../../core/storage/session.dart';
 import '../../../core/utils/secure_clipboard.dart';
 import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
@@ -23,13 +27,63 @@ class _VaultListPageState extends State<VaultListPage> {
   List<VaultEntry> _entries = [];
   String _keyword = '';
   bool _loading = true;
+  bool _biometricOn = false;
   final Set<int> _revealed = {}; // 记录哪些条目的密码被临时显示
+  final LocalAuthentication _localAuth = LocalAuthentication();
 
   @override
   void initState() {
     super.initState();
     ScreenGuard.enable();
     _load();
+    _loadBiometricState();
+  }
+
+  Future<void> _loadBiometricState() async {
+    final on = await SecureStore.isBiometricOn();
+    if (mounted) setState(() => _biometricOn = on);
+  }
+
+  /// 开启/关闭指纹（面容）快捷解锁。
+  Future<void> _toggleBiometric() async {
+    if (_biometricOn) {
+      await SecureStore.disableBiometric();
+      if (mounted) {
+        setState(() => _biometricOn = false);
+        _toast('已关闭指纹/面容解锁');
+      }
+      return;
+    }
+
+    final dbKey = Session.dbKey;
+    if (dbKey == null) {
+      _toast('请先用主密码解锁后再开启');
+      return;
+    }
+    try {
+      final ok = await _localAuth.authenticate(
+        localizedReason: '验证身份以开启指纹/面容解锁',
+        options: const AuthenticationOptions(
+          biometricOnly: false,
+          stickyAuth: true,
+        ),
+      );
+      if (!ok) return;
+      await SecureStore.saveDbKeyForBiometric(dbKey);
+      if (mounted) {
+        setState(() => _biometricOn = true);
+        _toast('已开启指纹/面容解锁');
+      }
+    } on PlatformException catch (e) {
+      _toast('开启失败：${e.message ?? e.code}');
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
   }
 
   @override
@@ -104,6 +158,14 @@ class _VaultListPageState extends State<VaultListPage> {
       appBar: AppBar(
         title: const Text('密码库'),
         actions: [
+          IconButton(
+            tooltip: _biometricOn ? '关闭指纹/面容解锁' : '开启指纹/面容解锁',
+            icon: Icon(
+              _biometricOn ? Icons.fingerprint : Icons.fingerprint_outlined,
+              color: _biometricOn ? AppTheme.primary : null,
+            ),
+            onPressed: _toggleBiometric,
+          ),
           IconButton(
             tooltip: '统计',
             icon: const Icon(Icons.bar_chart_outlined),
