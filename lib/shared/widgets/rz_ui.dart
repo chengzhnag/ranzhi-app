@@ -8,17 +8,19 @@ import '../theme.dart';
 /// 全 App 的页面骨架、页头、卡片、提示条、图标块与入场动效集中在这一层，
 /// 各页面只负责内容与交互，视觉语言由这里统一保证。
 
-/// 页面背景：冷白底 + 顶部极淡的钴蓝光晕。用 RepaintBoundary 隔离重绘。
+/// 页面背景：浅色底 + 顶部极淡的主题色光晕。用 RepaintBoundary 隔离重绘。
 class _BackdropPainter extends CustomPainter {
-  const _BackdropPainter();
+  final Color glowColor;
+
+  const _BackdropPainter(this.glowColor);
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     final glow = Paint()
-      ..shader = const RadialGradient(
-        colors: [Color(0x142E5BFF), Color(0x002E5BFF)],
-        stops: [0.0, 1.0],
+      ..shader = RadialGradient(
+        colors: [glowColor, glowColor.withAlpha(0)],
+        stops: const [0.0, 1.0],
       ).createShader(
         Rect.fromCircle(
           center: Offset(size.width * 0.92, -size.height * 0.02),
@@ -29,7 +31,8 @@ class _BackdropPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _BackdropPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _BackdropPainter oldDelegate) =>
+      oldDelegate.glowColor != glowColor;
 }
 
 /// 页面骨架：统一冷白底纹 + 紧凑页头 + 内容区。
@@ -72,10 +75,12 @@ class RzScaffold extends StatelessWidget {
       bottomNavigationBar: bottomNavigationBar,
       body: Stack(
         children: [
-          const Positioned.fill(
+          Positioned.fill(
             child: IgnorePointer(
               child: RepaintBoundary(
-                child: CustomPaint(painter: _BackdropPainter()),
+                child: CustomPaint(
+                  painter: _BackdropPainter(AppTheme.glow),
+                ),
               ),
             ),
           ),
@@ -147,7 +152,7 @@ class RzHeader extends StatelessWidget {
                         eyebrow!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
                           letterSpacing: 0.9,
                           fontWeight: FontWeight.w700,
@@ -160,7 +165,7 @@ class RzHeader extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
@@ -175,7 +180,7 @@ class RzHeader extends StatelessWidget {
                         caption!,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           color: AppTheme.muted,
                           height: 1.4,
@@ -214,7 +219,7 @@ class _RoundIconButton extends StatelessWidget {
         color: AppTheme.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: AppTheme.hairline),
+          side: BorderSide(color: AppTheme.hairline),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -230,7 +235,7 @@ class _RoundIconButton extends StatelessWidget {
   }
 }
 
-/// 品牌标：圆角蓝底 + 白色钥匙图标，替代原来的印章。
+/// 品牌标：圆角主题色渐变底 + 白色钥匙图标。
 class RzBrandMark extends StatelessWidget {
   final double size;
   final IconData icon;
@@ -249,15 +254,15 @@ class RzBrandMark extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.28),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF3D6BFF), Color(0xFF1E45DB)],
+          colors: [AppTheme.brandStart, AppTheme.brandEnd],
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x332E5BFF),
-            offset: Offset(0, 4),
+            color: AppTheme.primary.withOpacity(0.22),
+            offset: const Offset(0, 4),
             blurRadius: 10,
           ),
         ],
@@ -333,7 +338,7 @@ class RzSectionTitle extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.1,
@@ -345,7 +350,7 @@ class RzSectionTitle extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle!,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: AppTheme.muted,
                       height: 1.45,
@@ -458,7 +463,7 @@ class RzMenuRow extends StatelessWidget {
                     subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: AppTheme.muted,
                       height: 1.42,
@@ -468,7 +473,7 @@ class RzMenuRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               size: 18,
               color: AppTheme.faint,
@@ -540,7 +545,7 @@ class RzInfoNote extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 height: 1.55,
                 color: AppTheme.inkSoft,
@@ -723,7 +728,7 @@ class RzEmptyState extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14.5,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.ink,
@@ -734,7 +739,7 @@ class RzEmptyState extends StatelessWidget {
               Text(
                 hint!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   color: AppTheme.muted,
                   height: 1.5,

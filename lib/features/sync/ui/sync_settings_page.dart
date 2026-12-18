@@ -338,7 +338,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
                                     child: Text(
                                       a.displayName,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 13.5,
                                         color: AppTheme.ink,
                                       ),
@@ -379,7 +379,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
+                                  Text(
                                     '远程文件路径',
                                     style: TextStyle(
                                       fontSize: 10,
@@ -390,7 +390,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
                                   const SizedBox(height: 3),
                                   SelectableText(
                                     remotePath,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontFamily: AppTheme.mono,
                                       fontSize: 11.5,
                                       color: AppTheme.inkSoft,
@@ -408,7 +408,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
                               contentPadding:
                                   const EdgeInsets.symmetric(horizontal: 12),
                               dense: true,
-                              title: const Text(
+                              title: Text(
                                 '解锁后自动同步',
                                 style: TextStyle(
                                   fontSize: 13.5,
@@ -416,7 +416,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
                                   color: AppTheme.ink,
                                 ),
                               ),
-                              subtitle: const Text(
+                              subtitle: Text(
                                 '开启后，每次解锁密码库会上传本地改动；冲突时不自动覆盖',
                                 style: TextStyle(
                                   fontSize: 11.5,
@@ -478,12 +478,12 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.schedule_rounded,
+                          Icon(Icons.schedule_rounded,
                               size: 12, color: AppTheme.faint),
                           const SizedBox(width: 4),
                           Text(
                             '上次同步：${_lastSync!.toLocal()}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10.5,
                               color: AppTheme.faint,
                               fontFeatures: AppTheme.tabular,

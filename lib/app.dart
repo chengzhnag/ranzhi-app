@@ -15,15 +15,23 @@ class RanzhiApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '然之',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      navigatorKey: appNavigatorKey,
-      scaffoldMessengerKey: appScaffoldMessengerKey,
-      // 外层监听前后台切换，离开超时自动锁定密码库。
-      builder: (context, child) => AppLockWatcher(child: child!),
-      home: const AppGate(),
+    // 主题切换时整体重建（以主题 id 作为 key），确保各处静态取色的
+    // 自定义组件都立刻按新配色重绘；首页/设置 Tab 通过静态状态保持。
+    return ValueListenableBuilder<RzPalette>(
+      valueListenable: AppTheme.paletteNotifier,
+      builder: (context, palette, _) {
+        return MaterialApp(
+          key: ValueKey('rz-theme-${palette.id}'),
+          title: '然之',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          navigatorKey: appNavigatorKey,
+          scaffoldMessengerKey: appScaffoldMessengerKey,
+          // 外层监听前后台切换，离开超时自动锁定密码库。
+          builder: (context, child) => AppLockWatcher(child: child!),
+          home: const AppGate(),
+        );
+      },
     );
   }
 }
@@ -61,7 +69,7 @@ class _ErrorScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
+            Text(
               'App 启动时遇到问题。请截图本页发给开发者：',
               style: TextStyle(
                 fontSize: 13,
@@ -81,7 +89,7 @@ class _ErrorScreen extends StatelessWidget {
                 child: SingleChildScrollView(
                   child: SelectableText(
                     message,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: AppTheme.mono,
                       fontSize: 11.5,
                       height: 1.45,

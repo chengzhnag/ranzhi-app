@@ -381,9 +381,9 @@ class _UnlockPageState extends State<UnlockPage> {
                         RzReveal(
                           delayMs: 0,
                           child: Column(
-                            children: const [
-                              RzBrandMark(size: 46),
-                              SizedBox(height: 10),
+                            children: [
+                              const RzBrandMark(size: 46),
+                              const SizedBox(height: 10),
                               Text(
                                 '然之',
                                 textAlign: TextAlign.center,
@@ -395,7 +395,7 @@ class _UnlockPageState extends State<UnlockPage> {
                                   height: 1.2,
                                 ),
                               ),
-                              SizedBox(height: 2),
+                              const SizedBox(height: 2),
                               Text(
                                 'PRIVATE VAULT',
                                 style: TextStyle(
@@ -416,7 +416,7 @@ class _UnlockPageState extends State<UnlockPage> {
                               Text(
                                 isSetup ? '设置主密码' : '解锁密码库',
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 21,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: -0.2,
@@ -430,7 +430,7 @@ class _UnlockPageState extends State<UnlockPage> {
                                     ? '主密码用于加密你的全部数据，忘记后无法找回。'
                                     : '输入主密码，或用指纹 / 面容快速解锁。',
                                 textAlign: TextAlign.center,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.muted,
                                   height: 1.5,
@@ -459,12 +459,12 @@ class _UnlockPageState extends State<UnlockPage> {
                                 ),
                                 const SizedBox(height: 14),
                                 Row(
-                                  children: const [
+                                  children: [
                                     Expanded(
                                       child: Divider(color: AppTheme.hairline),
                                     ),
                                     Padding(
-                                      padding: EdgeInsets.symmetric(
+                                      padding: const EdgeInsets.symmetric(
                                           horizontal: 8),
                                       child: Text(
                                         '或输入主密码',
@@ -513,7 +513,7 @@ class _UnlockPageState extends State<UnlockPage> {
                                   PasswordStrengthBar(
                                       password: _pwdController.text),
                                   const SizedBox(height: 3),
-                                  const Text(
+                                  Text(
                                     '建议混合字母、数字和符号，长度 12 位以上更安全',
                                     style: TextStyle(
                                       fontSize: 10.5,
@@ -575,7 +575,7 @@ class _UnlockPageState extends State<UnlockPage> {
                                     ),
                               if (isSetup) ...[
                                 const SizedBox(height: 10),
-                                const Text(
+                                Text(
                                   '主密码只用于本机加解密与云端密文，不会上传到任何服务器。',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
@@ -604,12 +604,12 @@ class _UnlockPageState extends State<UnlockPage> {
                   color: AppTheme.surface,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(18),
-                    side: const BorderSide(color: AppTheme.hairline),
+                    side: BorderSide(color: AppTheme.hairline),
                   ),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => Navigator.of(context).maybePop(),
-                    child: const SizedBox(
+                    child: SizedBox(
                       width: 36,
                       height: 36,
                       child: Icon(Icons.arrow_back_rounded,

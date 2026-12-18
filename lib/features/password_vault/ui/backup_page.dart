@@ -305,7 +305,7 @@ class _BackupPageState extends State<BackupPage> {
             RzInfoNote(text: _status!, tone: RzNoteTone.success),
           ],
           const SizedBox(height: 14),
-          const Text(
+          Text(
             '换机时：新手机设好主密码后，点「从备份恢复」并输入备份时的主密码即可还原。',
             style: TextStyle(
               fontSize: 11,

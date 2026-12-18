@@ -193,12 +193,12 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             color: AppTheme.surface,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(10),
-              side: const BorderSide(color: AppTheme.hairline),
+              side: BorderSide(color: AppTheme.hairline),
             ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: _lock,
-              child: const SizedBox(
+              child: SizedBox(
                 width: 38,
                 height: 38,
                 child: Icon(Icons.lock_outline_rounded,
@@ -215,7 +215,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             delayMs: 0,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: const [
+              children: [
                 Text(
                   '把常用工具，收进一个地方。',
                   style: TextStyle(
@@ -225,7 +225,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     letterSpacing: 0.1,
                   ),
                 ),
-                SizedBox(height: 3),
+                const SizedBox(height: 3),
                 Text(
                   '数据只存在本机，安全由你掌控',
                   style: TextStyle(
@@ -303,21 +303,21 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  /// 首页唯一的「钴蓝主卡」：承载唯一可用的密码库模块。
+  /// 首页唯一的「主题色主卡」：承载唯一可用的密码库模块。
   Widget _buildVaultCard() {
     final hasCount = _count != null;
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF3D6BFF), Color(0xFF1E45DB)],
+          colors: [AppTheme.brandStart, AppTheme.brandEnd],
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x402E5BFF),
-            offset: Offset(0, 8),
+            color: AppTheme.primary.withOpacity(0.28),
+            offset: const Offset(0, 8),
             blurRadius: 22,
           ),
         ],
@@ -470,14 +470,14 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
           const SizedBox(height: 10),
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
               color: AppTheme.ink,
             ),
           ),
           const SizedBox(height: 1),
-          const Text(
+          Text(
             '筹备中',
             style: TextStyle(fontSize: 10, color: AppTheme.faint),
           ),

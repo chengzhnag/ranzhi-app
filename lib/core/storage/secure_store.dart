@@ -29,6 +29,26 @@ class SecureStore {
   static const String _kMasterSet = 'vault_master_set';
   static const String _kBiometricOn = 'vault_biometric_on';
 
+  // ---- 外观主题 ----
+  static const String _kThemeId = 'app_theme_id';
+
+  /// 读取上次选择的主题 id，未设置或读取失败时返回默认值。
+  static Future<String> readThemeId() async {
+    try {
+      final value = await _storage.read(key: _kThemeId);
+      if (value == null || value.isEmpty) return _defaultThemeId;
+      return value;
+    } catch (_) {
+      return _defaultThemeId;
+    }
+  }
+
+  static const String _defaultThemeId = 'green';
+
+  static Future<void> saveThemeId(String id) async {
+    await _storage.write(key: _kThemeId, value: id);
+  }
+
   // ---- 安全设置 ----
   static const String _kAutoLockSec = 'vault_auto_lock_sec'; // -1=不自动锁
   static const String _kFailedAttempts = 'vault_failed_attempts';

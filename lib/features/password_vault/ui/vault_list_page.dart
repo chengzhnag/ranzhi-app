@@ -270,7 +270,7 @@ class _VaultListPageState extends State<VaultListPage> {
                       : (_keyword.isEmpty
                           ? '共 ${_entries.length} 条'
                           : '找到 ${_entries.length} 条'),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     color: AppTheme.inkSoft,
                     fontWeight: FontWeight.w600,
@@ -278,7 +278,7 @@ class _VaultListPageState extends State<VaultListPage> {
                   ),
                 ),
                 const Spacer(),
-                const Text(
+                Text(
                   '最近修改在前 · 左滑删除',
                   style: TextStyle(fontSize: 10.5, color: AppTheme.faint),
                 ),
@@ -339,7 +339,7 @@ class _VaultListPageState extends State<VaultListPage> {
                             entry.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600,
                               color: AppTheme.ink,
@@ -368,7 +368,7 @@ class _VaultListPageState extends State<VaultListPage> {
                                     entry.username,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11.5,
                                       color: AppTheme.inkSoft,
                                       height: 1.35,
@@ -376,7 +376,7 @@ class _VaultListPageState extends State<VaultListPage> {
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                const Icon(
+                                Icon(
                                   Icons.copy_rounded,
                                   size: 11,
                                   color: AppTheme.faint,
@@ -391,7 +391,7 @@ class _VaultListPageState extends State<VaultListPage> {
                         entry.password,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           height: 1.4,
                           color: AppTheme.primaryDeep,
@@ -440,7 +440,7 @@ class _VaultListPageState extends State<VaultListPage> {
                       padding: EdgeInsets.zero,
                       constraints:
                           const BoxConstraints(minWidth: 38, minHeight: 40),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.content_copy_rounded,
                         size: 18,
                         color: AppTheme.muted,

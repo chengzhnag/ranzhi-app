@@ -124,7 +124,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                       const SizedBox(width: 6),
                       Text(
                         '# ${e.id ?? '—'}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10.5,
                           color: AppTheme.faint,
                           fontFeatures: AppTheme.tabular,
@@ -135,7 +135,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   const SizedBox(height: 7),
                   Text(
                     e.title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.2,
@@ -187,12 +187,12 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
             const SizedBox(height: 12),
             Row(
               children: [
-                const Icon(Icons.schedule_rounded,
+                Icon(Icons.schedule_rounded,
                     size: 12, color: AppTheme.faint),
                 const SizedBox(width: 4),
                 Text(
                   '最近修改 ${_formatTime(e.updatedAt)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
                     color: AppTheme.faint,
                     fontFeatures: AppTheme.tabular,
@@ -253,7 +253,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
                     color: AppTheme.muted,
@@ -301,7 +301,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               tooltip: '复制$label',
               constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               padding: EdgeInsets.zero,
-              icon: const Icon(Icons.copy_rounded,
+              icon: Icon(Icons.copy_rounded,
                   size: 17, color: AppTheme.muted),
               onPressed: onCopy,
             ),

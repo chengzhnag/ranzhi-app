@@ -125,7 +125,7 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
               '离开 App 超过所选时间后，密码库会自动上锁并清空内存里的密钥，回来需重新解锁。',
               style: TextStyle(
                 fontSize: 11.5,
-                color: Colors.grey.shade600,
+                color: AppTheme.muted,
                 height: 1.5,
               ),
             ),
@@ -234,8 +234,8 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 4),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Text(
                           'WebDAV 服务器账号是全局配置，在底部「设置」里添加或修改；这里只决定密码库用哪个服务器、同步到哪个目录。',
                           style: TextStyle(

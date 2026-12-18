@@ -221,7 +221,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                                   value: c,
                                   child: Text(
                                     c,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 13.5,
                                       color: AppTheme.ink,
                                     ),
@@ -256,7 +256,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                       TextFormField(
                         controller: _passwordController,
                         obscureText: !_showPassword,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: AppTheme.mono,
                           fontSize: 13,
                           letterSpacing: 0.3,

@@ -6,7 +6,7 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/ui/webdav_edit_page.dart';
 
-/// 外层「设置」Tab：只放全局配置（WebDAV 服务器账号）。
+/// 外层「设置」Tab：放全 App 共用配置（外观主题、WebDAV 服务器账号）。
 /// 各模块自己的设置（密码库的自动锁定、主密码、备份、同步目录等）
 /// 放在模块内部的设置页里，入口在模块页面右上角。
 class SettingsPage extends StatefulWidget {
@@ -42,12 +42,23 @@ class _SettingsPageState extends State<SettingsPage> {
     _load();
   }
 
+  /// 切换主题：立即生效（根节点重建），并写入本机保存，下次启动沿用。
+  Future<void> _selectTheme(RzPalette p) async {
+    if (AppTheme.palette.id == p.id) return;
+    AppTheme.applyPalette(p.id);
+    try {
+      await SecureStore.saveThemeId(p.id);
+    } catch (_) {
+      // 保存失败仅本次生效，不影响当下切换。
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return RzScaffold(
       eyebrow: '全局',
       title: '设置',
-      caption: '全 App 共用的 WebDAV 服务器；各模块在模块内设置里自行选用',
+      caption: '外观主题与全 App 共用的 WebDAV 服务器；各模块在模块内设置里自行选用',
       body: _loading
           ? const Center(
               child: SizedBox(
@@ -63,12 +74,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 const RzReveal(
                   delayMs: 0,
                   child: RzSectionTitle(
+                    title: '外观主题',
+                    subtitle: '4 套配色随时切换，只换色彩，版式与小字号保持不变',
+                  ),
+                ),
+                RzReveal(
+                  delayMs: 40,
+                  child: _buildThemePicker(),
+                ),
+                const SizedBox(height: 20),
+                const RzReveal(
+                  delayMs: 90,
+                  child: RzSectionTitle(
                     title: 'WebDAV 服务器',
                     subtitle: '可添加多个账号，供各模块绑定并指定自己的目录',
                   ),
                 ),
                 RzReveal(
-                  delayMs: 50,
+                  delayMs: 120,
                   child: _accounts.isEmpty
                       ? const RzInfoNote(
                           text: '还没有 WebDAV 服务器，点击下方按钮添加。',
@@ -91,7 +114,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       primary: AppTheme.primary,
-                      side: const BorderSide(color: AppTheme.hairlineStrong),
+                      side: BorderSide(color: AppTheme.hairlineStrong),
                     ),
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text('添加 WebDAV 服务器'),
@@ -101,13 +124,13 @@ class _SettingsPageState extends State<SettingsPage> {
                 const SizedBox(height: 16),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: const [
+                  children: [
                     Padding(
-                      padding: EdgeInsets.only(top: 1.5),
+                      padding: const EdgeInsets.only(top: 1.5),
                       child: Icon(Icons.info_outline_rounded,
                           size: 13, color: AppTheme.faint),
                     ),
-                    SizedBox(width: 5),
+                    const SizedBox(width: 5),
                     Expanded(
                       child: Text(
                         '同步目录、自动锁定、主密码、备份等属于模块配置，请进入对应模块点右上角设置图标。',
@@ -122,6 +145,175 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ],
             ),
+    );
+  }
+
+  /// 主题选择：2×2 色卡，每张卡用对应配色画一个迷你页面预览。
+  Widget _buildThemePicker() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const gap = 10.0;
+        final tileWidth = (constraints.maxWidth - gap) / 2;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final p in RzPalettes.all)
+              SizedBox(width: tileWidth, child: _themeCard(p)),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _themeCard(RzPalette p) {
+    final selected = AppTheme.palette.id == p.id;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(13),
+        onTap: () => _selectTheme(p),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.all(9),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(
+              color: selected ? p.primary : AppTheme.hairline,
+              width: selected ? 1.6 : 1,
+            ),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: p.primary.withOpacity(0.16),
+                      offset: const Offset(0, 3),
+                      blurRadius: 10,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 迷你页面预览：底色 + 白卡 + 主题色图标块 + 主按钮
+              Container(
+                height: 46,
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: p.background,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: p.primaryWash,
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                      child: Icon(Icons.key_rounded, size: 14, color: p.primary),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            height: 5,
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: p.ink.withOpacity(0.78),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            height: 4,
+                            width: 34,
+                            decoration: BoxDecoration(
+                              color: p.muted.withOpacity(0.5),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 26,
+                      height: 18,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: p.primary,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Icon(Icons.check_rounded,
+                          size: 11, color: Colors.white),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 7),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.ink,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                  if (selected)
+                    Icon(Icons.check_circle_rounded,
+                        size: 15, color: p.primary)
+                  else
+                    Container(
+                      width: 13,
+                      height: 13,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppTheme.hairlineStrong, width: 1.3),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: p.primary,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    p.tagline,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: AppTheme.muted,
+                      height: 1.3,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -146,7 +338,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           account.displayName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w600,
                             color: AppTheme.ink,
@@ -156,7 +348,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       const SizedBox(width: 6),
                       Text(
                         index.toString().padLeft(2, '0'),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
                           color: AppTheme.faint,
                           fontFeatures: AppTheme.tabular,
@@ -171,7 +363,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         : '${account.serverUrl} · 根目录 $base',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: AppTheme.muted,
                       height: 1.4,
@@ -181,7 +373,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
             const SizedBox(width: 2),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               size: 18,
               color: AppTheme.faint,

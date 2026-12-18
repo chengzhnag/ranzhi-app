@@ -244,8 +244,8 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.only(top: 1.5),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1.5),
                         child: Icon(Icons.lock_outline,
                             size: 12, color: AppTheme.faint),
                       ),
@@ -255,7 +255,7 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
                           '密码只保存在本机系统保险箱，不会上传；各模块会在此基础上再追加自己的同步目录。',
                           style: TextStyle(
                             fontSize: 11,
-                            color: Colors.grey.shade600,
+                            color: AppTheme.muted,
                             height: 1.5,
                           ),
                         ),

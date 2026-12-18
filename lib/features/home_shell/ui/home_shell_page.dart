@@ -14,7 +14,15 @@ class HomeShellPage extends StatefulWidget {
 }
 
 class _HomeShellPageState extends State<HomeShellPage> {
-  int _index = 0;
+  /// 记住当前 Tab：切换主题会重建整棵树，靠这个静态值留在原来的「设置」页。
+  static int _lastIndex = 0;
+
+  int get _index => _lastIndex;
+
+  void _selectTab(int i) {
+    if (_lastIndex == i) return;
+    setState(() => _lastIndex = i);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +63,7 @@ class _HomeShellPageState extends State<HomeShellPage> {
                     icon: Icons.grid_view_rounded,
                     label: '首页',
                     selected: _index == 0,
-                    onTap: () => setState(() => _index = 0),
+                    onTap: () => _selectTab(0),
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -64,7 +72,7 @@ class _HomeShellPageState extends State<HomeShellPage> {
                     icon: Icons.tune_rounded,
                     label: '设置',
                     selected: _index == 1,
-                    onTap: () => setState(() => _index = 1),
+                    onTap: () => _selectTab(1),
                   ),
                 ),
               ],

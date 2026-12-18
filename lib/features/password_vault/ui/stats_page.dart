@@ -142,7 +142,7 @@ class _StatsPageState extends State<StatsPage> {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10.5,
               fontWeight: FontWeight.w600,
               color: AppTheme.muted,
@@ -187,7 +187,7 @@ class _StatsPageState extends State<StatsPage> {
                   children: [
                     Text(
                       '$_total',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                         height: 1.05,
@@ -196,7 +196,7 @@ class _StatsPageState extends State<StatsPage> {
                       ),
                     ),
                     const SizedBox(height: 1),
-                    const Text(
+                    Text(
                       '条记录',
                       style: TextStyle(fontSize: 9.5, color: AppTheme.muted),
                     ),
@@ -229,7 +229,7 @@ class _StatsPageState extends State<StatsPage> {
                             entries[i].key,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               color: AppTheme.inkSoft,
                             ),
@@ -237,7 +237,7 @@ class _StatsPageState extends State<StatsPage> {
                         ),
                         Text(
                           '${entries[i].value}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w600,
                             color: AppTheme.ink,
@@ -272,7 +272,7 @@ class _StatsPageState extends State<StatsPage> {
                     width: 30,
                     child: Text(
                       labels[i],
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppTheme.inkSoft,
                       ),

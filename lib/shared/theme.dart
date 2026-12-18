@@ -2,37 +2,261 @@ import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 
-/// ── 设计方向：「冷白 · 钴蓝」现代效率工具风 ─────────────────────────────
-/// 以 Material 3 + Apple HIG 为底，按「高级简约、信息密度高」的原则重做：
-///   · 冷白背景（#F4F5F7）+ 纯白卡片，只靠细边框和极浅的双层阴影分层；
-///   · 全 App 唯一强调色 —— 钴蓝（#2E5BFF），用于主按钮、选中态、关键数值；
-///   · 全部使用系统无衬线字体，数字等宽；字号整体偏小 1–2 号，间距收紧，
-///     一屏能承载更多内容，"页面分辨率"显得更大；
+/// ── 色彩方案（内置 4 套）─────────────────────────────────────────────
+/// 版式、字号、圆角、间距在所有主题间保持一致，仅替换色彩令牌：
+/// 背景/卡片/文字灰阶 + 品牌强调色 + 品牌渐变与光晕。
+class RzPalette {
+  final String id;
+  final String name;
+  final String tagline;
+
+  // 品牌强调色
+  final Color primary;
+  final Color primaryDeep;
+  final Color primaryWash;
+
+  /// 品牌渐变的起点/终点（主卡、品牌标、悬浮按钮）。
+  final Color brandStart;
+  final Color brandEnd;
+
+  /// 背景顶部极淡的品牌光晕（已带透明度）。
+  final Color glow;
+
+  /// 深色面板（生成器结果卡）上的高亮小圆点。
+  final Color onDarkAccent;
+
+  // 页面与容器
+  final Color background;
+  final Color surface;
+  final Color surfaceAlt;
+  final Color surfaceSunken;
+  final Color hairline;
+  final Color hairlineStrong;
+
+  // 文字层级
+  final Color ink;
+  final Color inkSoft;
+  final Color muted;
+  final Color faint;
+
+  // 图表 / 多色点缀
+  final List<Color> chartPalette;
+
+  const RzPalette({
+    required this.id,
+    required this.name,
+    required this.tagline,
+    required this.primary,
+    required this.primaryDeep,
+    required this.primaryWash,
+    required this.brandStart,
+    required this.brandEnd,
+    required this.glow,
+    required this.onDarkAccent,
+    required this.background,
+    required this.surface,
+    required this.surfaceAlt,
+    required this.surfaceSunken,
+    required this.hairline,
+    required this.hairlineStrong,
+    required this.ink,
+    required this.inkSoft,
+    required this.muted,
+    required this.faint,
+    required this.chartPalette,
+  });
+}
+
+/// 内置主题定义。默认第一项「松烟 · 墨绿」。
+class RzPalettes {
+  RzPalettes._();
+
+  static const RzPalette green = RzPalette(
+    id: 'green',
+    name: '松烟 · 墨绿',
+    tagline: '沉稳安心',
+    primary: Color(0xFF0F766E),
+    primaryDeep: Color(0xFF0B5A54),
+    primaryWash: Color(0xFFE3F1EE),
+    brandStart: Color(0xFF16998C),
+    brandEnd: Color(0xFF0B5A54),
+    glow: Color(0x140F766E),
+    onDarkAccent: Color(0xFF5ED1C4),
+    background: Color(0xFFF3F6F5),
+    surface: Color(0xFFFFFFFF),
+    surfaceAlt: Color(0xFFF1F5F4),
+    surfaceSunken: Color(0xFFE7EEEC),
+    hairline: Color(0xFFE1E8E6),
+    hairlineStrong: Color(0xFFCBD9D5),
+    ink: Color(0xFF101917),
+    inkSoft: Color(0xFF33423F),
+    muted: Color(0xFF5F6F6B),
+    faint: Color(0xFF93A29E),
+    chartPalette: [
+      Color(0xFF0F766E),
+      Color(0xFF3E8E68),
+      Color(0xFFC2740A),
+      Color(0xFF6D5BD0),
+      Color(0xFFB4532A),
+      Color(0xFF64748B),
+      Color(0xFFA3BDB7),
+    ],
+  );
+
+  static const RzPalette terracotta = RzPalette(
+    id: 'terracotta',
+    name: '暖白 · 赤陶',
+    tagline: '温暖手作',
+    primary: Color(0xFFB04E28),
+    primaryDeep: Color(0xFF8A3B1D),
+    primaryWash: Color(0xFFF8E9DF),
+    brandStart: Color(0xFFC9663B),
+    brandEnd: Color(0xFF8A3B1D),
+    glow: Color(0x16B04E28),
+    onDarkAccent: Color(0xFFF0A07A),
+    background: Color(0xFFF7F4F0),
+    surface: Color(0xFFFFFFFF),
+    surfaceAlt: Color(0xFFF3EEE8),
+    surfaceSunken: Color(0xFFEAE3DB),
+    hairline: Color(0xFFE8DFD5),
+    hairlineStrong: Color(0xFFD8CABD),
+    ink: Color(0xFF1E1613),
+    inkSoft: Color(0xFF3F342E),
+    muted: Color(0xFF6E625A),
+    faint: Color(0xFFA2958B),
+    chartPalette: [
+      Color(0xFFB04E28),
+      Color(0xFF0F766E),
+      Color(0xFFC58B1B),
+      Color(0xFF5B6C8F),
+      Color(0xFF9A5B7C),
+      Color(0xFF7B736C),
+      Color(0xFFC9B5A5),
+    ],
+  );
+
+  static const RzPalette mono = RzPalette(
+    id: 'mono',
+    name: '冷白 · 墨黑',
+    tagline: '极简克制',
+    primary: Color(0xFF1D2126),
+    primaryDeep: Color(0xFF0B0D10),
+    primaryWash: Color(0xFFE8EAEC),
+    brandStart: Color(0xFF343B44),
+    brandEnd: Color(0xFF101214),
+    glow: Color(0x121D2126),
+    onDarkAccent: Color(0xFFC9CED6),
+    background: Color(0xFFF4F4F3),
+    surface: Color(0xFFFFFFFF),
+    surfaceAlt: Color(0xFFEFEFF0),
+    surfaceSunken: Color(0xFFE6E7E9),
+    hairline: Color(0xFFE3E4E6),
+    hairlineStrong: Color(0xFFCFD2D6),
+    ink: Color(0xFF111418),
+    inkSoft: Color(0xFF33373D),
+    muted: Color(0xFF5F646B),
+    faint: Color(0xFF979CA4),
+    chartPalette: [
+      Color(0xFF1D2126),
+      Color(0xFF6B7280),
+      Color(0xFFA16207),
+      Color(0xFF0F766E),
+      Color(0xFF6D5BD0),
+      Color(0xFFB4532A),
+      Color(0xFF9CA3AF),
+    ],
+  );
+
+  static const RzPalette fig = RzPalette(
+    id: 'fig',
+    name: '雾白 · 无花果',
+    tagline: '优雅个性',
+    primary: Color(0xFF6C4A9C),
+    primaryDeep: Color(0xFF53387A),
+    primaryWash: Color(0xFFEDE6F5),
+    brandStart: Color(0xFF825BB5),
+    brandEnd: Color(0xFF53387A),
+    glow: Color(0x146C4A9C),
+    onDarkAccent: Color(0xFFB9A0E0),
+    background: Color(0xFFF6F3F8),
+    surface: Color(0xFFFFFFFF),
+    surfaceAlt: Color(0xFFF2EEF6),
+    surfaceSunken: Color(0xFFE9E3F0),
+    hairline: Color(0xFFE6E0ED),
+    hairlineStrong: Color(0xFFD3CAE0),
+    ink: Color(0xFF17131D),
+    inkSoft: Color(0xFF372F43),
+    muted: Color(0xFF6D647A),
+    faint: Color(0xFF9B92A8),
+    chartPalette: [
+      Color(0xFF6C4A9C),
+      Color(0xFF0F766E),
+      Color(0xFFC2740A),
+      Color(0xFF3E6FA8),
+      Color(0xFFB4532A),
+      Color(0xFF7A7F87),
+      Color(0xFFB8A8CC),
+    ],
+  );
+
+  static const List<RzPalette> all = [green, terracotta, mono, fig];
+}
+
+/// ── 设计方向：现代效率工具风（小字号 / 高信息密度）─────────────────
+/// 以 Material 3 + Apple HIG 为底：
+///   · 冷/暖浅色背景 + 纯白卡片，只靠细边框和极浅的双层阴影分层；
+///   · 全 App 唯一强调色由当前 [RzPalette] 决定（默认松烟墨绿）；
+///   · 全部使用系统无衬线字体，数字等宽；字号整体偏小 1–2 号，间距收紧；
 ///   · 圆角统一 12 / 14 / 16，按钮高 44，行高紧凑；
 ///   · 动效短促克制（220ms 上浮淡入），尊重系统「减少动态效果」。
 class AppTheme {
   AppTheme._();
 
-  // ── 色彩令牌 ────────────────────────────────────────────────────────
-  static const Color background = Color(0xFFF4F5F7); // 冷白底
-  static const Color surface = Color(0xFFFFFFFF); // 白卡片
-  static const Color surfaceAlt = Color(0xFFF6F7F9); // 次级填充（输入框/图标底）
-  static const Color surfaceSunken = Color(0xFFEEF0F3); // 更深一档的填充
-  static const Color hairline = Color(0xFFE7E9EE); // 细边框
-  static const Color hairlineStrong = Color(0xFFD5D9E0);
+  static const String defaultPaletteId = 'green';
 
-  // ── 文字层级 ────────────────────────────────────────────────────────
-  static const Color ink = Color(0xFF111318); // 主文字
-  static const Color inkSoft = Color(0xFF3F4654); // 次级正文
-  static const Color muted = Color(0xFF6B7280); // 辅助说明（白底 4.8:1）
-  static const Color faint = Color(0xFF9AA1AC); // 占位/极弱文字
+  /// 当前配色。切主题时改这个 ValueNotifier，App 根节点会整体重建。
+  static final ValueNotifier<RzPalette> paletteNotifier =
+      ValueNotifier<RzPalette>(RzPalettes.green);
 
-  // ── 品牌强调色：钴蓝 ────────────────────────────────────────────────
-  static const Color primary = Color(0xFF2E5BFF);
-  static const Color primaryDeep = Color(0xFF1E45DB);
-  static const Color primaryWash = Color(0xFFEDF1FF);
+  static RzPalette get palette => paletteNotifier.value;
 
-  // ── 状态色 ──────────────────────────────────────────────────────────
+  static RzPalette paletteById(String? id) {
+    for (final p in RzPalettes.all) {
+      if (p.id == id) return p;
+    }
+    return RzPalettes.green;
+  }
+
+  static void applyPalette(String? id) {
+    final next = paletteById(id);
+    if (paletteNotifier.value.id == next.id) return;
+    paletteNotifier.value = next;
+  }
+
+  // ── 色彩令牌（跟随当前主题）──────────────────────────────────────────
+  static Color get background => palette.background;
+  static Color get surface => palette.surface;
+  static Color get surfaceAlt => palette.surfaceAlt;
+  static Color get surfaceSunken => palette.surfaceSunken;
+  static Color get hairline => palette.hairline;
+  static Color get hairlineStrong => palette.hairlineStrong;
+
+  static Color get ink => palette.ink;
+  static Color get inkSoft => palette.inkSoft;
+  static Color get muted => palette.muted;
+  static Color get faint => palette.faint;
+
+  static Color get primary => palette.primary;
+  static Color get primaryDeep => palette.primaryDeep;
+  static Color get primaryWash => palette.primaryWash;
+  static Color get brandStart => palette.brandStart;
+  static Color get brandEnd => palette.brandEnd;
+  static Color get glow => palette.glow;
+  static Color get onDarkAccent => palette.onDarkAccent;
+
+  static List<Color> get chartPalette => palette.chartPalette;
+
+  // ── 语义状态色（各主题保持一致，红色只用于报错/危险）──────────────────
   static const Color success = Color(0xFF0E9F6E);
   static const Color successWash = Color(0xFFE7F7F0);
   static const Color warn = Color(0xFFC2740A);
@@ -54,51 +278,41 @@ class AppTheme {
     return success;
   }
 
-  // ── 图表色板（钴蓝 → 紫 → 青 → 琥珀 → 粉 → 灰蓝） ─────────────────
-  static const List<Color> chartPalette = [
-    Color(0xFF2E5BFF),
-    Color(0xFF7C5CFC),
-    Color(0xFF12B5A5),
-    Color(0xFFF59E0B),
-    Color(0xFFEC4899),
-    Color(0xFF64748B),
-    Color(0xFFA3B3CC),
-  ];
-
   // ── 全局主题 ────────────────────────────────────────────────────────
   static ThemeData get light {
+    final p = palette;
     final scheme = ColorScheme.fromSeed(
-      seedColor: primary,
+      seedColor: p.primary,
       brightness: Brightness.light,
     ).copyWith(
-      primary: primary,
+      primary: p.primary,
       onPrimary: Colors.white,
-      primaryContainer: primaryWash,
-      onPrimaryContainer: primaryDeep,
-      secondary: ink,
+      primaryContainer: p.primaryWash,
+      onPrimaryContainer: p.primaryDeep,
+      secondary: p.ink,
       onSecondary: Colors.white,
-      secondaryContainer: primaryWash,
-      onSecondaryContainer: primaryDeep,
-      surface: surface,
-      onSurface: ink,
-      background: background,
-      onBackground: ink,
+      secondaryContainer: p.primaryWash,
+      onSecondaryContainer: p.primaryDeep,
+      surface: p.surface,
+      onSurface: p.ink,
+      background: p.background,
+      onBackground: p.ink,
       error: error,
       onError: Colors.white,
       errorContainer: errorWash,
       onErrorContainer: errorDeep,
-      surfaceVariant: surfaceAlt,
-      onSurfaceVariant: inkSoft,
-      outline: hairlineStrong,
+      surfaceVariant: p.surfaceAlt,
+      onSurfaceVariant: p.inkSoft,
+      outline: p.hairlineStrong,
     );
 
-    const inputBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-      borderSide: BorderSide(color: hairline, width: 1),
+    final inputBorder = OutlineInputBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(12)),
+      borderSide: BorderSide(color: p.hairline, width: 1),
     );
-    const inputFocused = OutlineInputBorder(
-      borderRadius: BorderRadius.all(Radius.circular(12)),
-      borderSide: BorderSide(color: primary, width: 1.5),
+    final inputFocused = OutlineInputBorder(
+      borderRadius: const BorderRadius.all(Radius.circular(12)),
+      borderSide: BorderSide(color: p.primary, width: 1.5),
     );
     const inputError = OutlineInputBorder(
       borderRadius: BorderRadius.all(Radius.circular(12)),
@@ -108,42 +322,42 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: background,
-      canvasColor: surface,
-      cardColor: surface,
-      dividerColor: hairline,
+      scaffoldBackgroundColor: p.background,
+      canvasColor: p.surface,
+      cardColor: p.surface,
+      dividerColor: p.hairline,
       splashFactory: InkRipple.splashFactory,
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.padded,
 
-      textTheme: const TextTheme(
-        bodyLarge: TextStyle(fontSize: 14, height: 1.55, color: ink),
-        bodyMedium: TextStyle(fontSize: 13, height: 1.55, color: ink),
-        bodySmall: TextStyle(fontSize: 11.5, height: 1.5, color: muted),
+      textTheme: TextTheme(
+        bodyLarge: TextStyle(fontSize: 14, height: 1.55, color: p.ink),
+        bodyMedium: TextStyle(fontSize: 13, height: 1.55, color: p.ink),
+        bodySmall: TextStyle(fontSize: 11.5, height: 1.5, color: p.muted),
         titleLarge: TextStyle(
           fontSize: 20,
           height: 1.25,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.2,
-          color: ink,
+          color: p.ink,
         ),
         titleMedium: TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w600,
-          color: ink,
+          color: p.ink,
         ),
-        labelLarge: TextStyle(
+        labelLarge: const TextStyle(
           fontSize: 13.5,
           fontWeight: FontWeight.w600,
           letterSpacing: 0.1,
         ),
-      ).apply(bodyColor: ink, displayColor: ink),
+      ).apply(bodyColor: p.ink, displayColor: p.ink),
 
-      iconTheme: const IconThemeData(color: inkSoft, size: 20),
+      iconTheme: IconThemeData(color: p.inkSoft, size: 20),
 
-      appBarTheme: const AppBarTheme(
-        backgroundColor: background,
-        foregroundColor: ink,
+      appBarTheme: AppBarTheme(
+        backgroundColor: p.background,
+        foregroundColor: p.ink,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
@@ -151,13 +365,13 @@ class AppTheme {
           fontSize: 18,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.1,
-          color: ink,
+          color: p.ink,
         ),
       ),
 
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          primary: primary,
+          primary: p.primary,
           onPrimary: Colors.white,
           elevation: 0,
           minimumSize: const Size(0, 44),
@@ -173,9 +387,9 @@ class AppTheme {
 
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          primary: ink,
-          backgroundColor: surface,
-          side: const BorderSide(color: hairlineStrong, width: 1),
+          primary: p.ink,
+          backgroundColor: p.surface,
+          side: BorderSide(color: p.hairlineStrong, width: 1),
           minimumSize: const Size(0, 44),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
@@ -189,7 +403,7 @@ class AppTheme {
 
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          primary: primary,
+          primary: p.primary,
           minimumSize: const Size(40, 40),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -201,7 +415,7 @@ class AppTheme {
       ),
 
       floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: primary,
+        backgroundColor: p.primary,
         foregroundColor: Colors.white,
         elevation: 2,
         focusElevation: 3,
@@ -210,19 +424,19 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
 
-      // Apple 风格：白底细边，聚焦时蓝色描边，比默认描边输入框更轻。
+      // Apple 风格：白底细边，聚焦时用主题强调色描边。
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: surface,
+        fillColor: p.surface,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        labelStyle: const TextStyle(fontSize: 13, color: muted),
-        floatingLabelStyle: const TextStyle(fontSize: 12.5, color: muted),
-        hintStyle: const TextStyle(fontSize: 13, color: faint),
-        helperStyle: const TextStyle(fontSize: 11.5, color: muted, height: 1.3),
+        labelStyle: TextStyle(fontSize: 13, color: p.muted),
+        floatingLabelStyle: TextStyle(fontSize: 12.5, color: p.muted),
+        hintStyle: TextStyle(fontSize: 13, color: p.faint),
+        helperStyle: TextStyle(fontSize: 11.5, color: p.muted, height: 1.3),
         errorStyle: const TextStyle(fontSize: 11.5, color: error, height: 1.3),
-        prefixIconColor: muted,
-        suffixIconColor: muted,
+        prefixIconColor: p.muted,
+        suffixIconColor: p.muted,
         border: inputBorder,
         enabledBorder: inputBorder,
         disabledBorder: inputBorder,
@@ -234,19 +448,19 @@ class AppTheme {
       ),
 
       dialogTheme: DialogTheme(
-        backgroundColor: surface,
+        backgroundColor: p.surface,
         elevation: 16,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        titleTextStyle: const TextStyle(
+        titleTextStyle: TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w700,
           letterSpacing: -0.1,
-          color: ink,
+          color: p.ink,
         ),
-        contentTextStyle: const TextStyle(
+        contentTextStyle: TextStyle(
           fontSize: 13,
           height: 1.6,
-          color: inkSoft,
+          color: p.inkSoft,
         ),
       ),
 
@@ -262,18 +476,18 @@ class AppTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       ),
 
-      dividerTheme: const DividerThemeData(
-        color: hairline,
+      dividerTheme: DividerThemeData(
+        color: p.hairline,
         thickness: 1,
         space: 1,
       ),
 
       sliderTheme: SliderThemeData(
-        activeTrackColor: primary,
-        inactiveTrackColor: surfaceSunken,
+        activeTrackColor: p.primary,
+        inactiveTrackColor: p.surfaceSunken,
         thumbColor: Colors.white,
-        overlayColor: primary.withOpacity(0.10),
-        valueIndicatorColor: ink,
+        overlayColor: p.primary.withOpacity(0.10),
+        valueIndicatorColor: p.ink,
         valueIndicatorTextStyle: const TextStyle(color: Colors.white, fontSize: 11),
         trackHeight: 4,
         thumbShape: const RoundSliderThumbShape(
@@ -285,40 +499,40 @@ class AppTheme {
 
       switchTheme: SwitchThemeData(
         thumbColor: MaterialStateProperty.resolveWith(
-          (states) => states.contains(MaterialState.selected) ? Colors.white : Colors.white,
+          (states) => Colors.white,
         ),
         trackColor: MaterialStateProperty.resolveWith(
           (states) => states.contains(MaterialState.selected)
-              ? primary
+              ? p.primary
               : const Color(0xFFDCE0E6),
         ),
       ),
 
       radioTheme: RadioThemeData(
         fillColor: MaterialStateProperty.resolveWith(
-          (states) => states.contains(MaterialState.selected) ? primary : faint,
+          (states) => states.contains(MaterialState.selected) ? p.primary : p.faint,
         ),
       ),
 
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: primary,
-        selectionColor: primary.withOpacity(0.20),
-        selectionHandleColor: primary,
+        cursorColor: p.primary,
+        selectionColor: p.primary.withOpacity(0.20),
+        selectionHandleColor: p.primary,
       ),
 
       popupMenuTheme: PopupMenuThemeData(
-        color: surface,
+        color: p.surface,
         elevation: 8,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: hairline),
+          side: BorderSide(color: p.hairline),
         ),
-        textStyle: const TextStyle(fontSize: 13, color: ink),
+        textStyle: TextStyle(fontSize: 13, color: p.ink),
       ),
 
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: surface,
-        shape: RoundedRectangleBorder(
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: p.surface,
+        shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
         ),
       ),

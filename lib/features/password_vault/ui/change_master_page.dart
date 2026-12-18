@@ -147,7 +147,7 @@ class _ChangeMasterPageState extends State<ChangeMasterPage> {
                   const SizedBox(height: 8),
                   PasswordStrengthBar(password: _newCtrl.text),
                   const SizedBox(height: 2),
-                  const Text(
+                  Text(
                     '建议混合字母、数字和符号，长度 12 位以上更安全',
                     style: TextStyle(fontSize: 10.5, color: AppTheme.muted),
                   ),

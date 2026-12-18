@@ -105,8 +105,8 @@ class _GeneratorPageState extends State<GeneratorPage> {
                         Container(
                           width: 6,
                           height: 6,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF5B7CFF),
+                          decoration: BoxDecoration(
+                            color: AppTheme.onDarkAccent,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -200,7 +200,7 @@ class _GeneratorPageState extends State<GeneratorPage> {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        const Text(
+                        Text(
                           '长度',
                           style: TextStyle(
                             fontSize: 12.5,
@@ -209,8 +209,8 @@ class _GeneratorPageState extends State<GeneratorPage> {
                           ),
                         ),
                         const SizedBox(width: 4),
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 1),
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 1),
                           child: Text(
                             '8 — 32 位',
                             style: TextStyle(fontSize: 10.5, color: AppTheme.faint),
@@ -219,7 +219,7 @@ class _GeneratorPageState extends State<GeneratorPage> {
                         const Spacer(),
                         Text(
                           '${_options.length}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
                             color: AppTheme.primary,
@@ -227,8 +227,8 @@ class _GeneratorPageState extends State<GeneratorPage> {
                             fontFeatures: AppTheme.tabular,
                           ),
                         ),
-                        const Padding(
-                          padding: EdgeInsets.only(left: 3, bottom: 1),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 3, bottom: 1),
                           child: Text(
                             '位',
                             style: TextStyle(fontSize: 11, color: AppTheme.muted),
@@ -259,7 +259,7 @@ class _GeneratorPageState extends State<GeneratorPage> {
                     const SizedBox(height: 6),
                     const Divider(height: 1),
                     const SizedBox(height: 12),
-                    const Text(
+                    Text(
                       '字符集',
                       style: TextStyle(
                         fontSize: 12.5,
