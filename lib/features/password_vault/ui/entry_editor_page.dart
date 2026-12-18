@@ -208,27 +208,15 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                             (v == null || v.trim().isEmpty) ? '请输入标题' : null,
                       ),
                       const SizedBox(height: 10),
-                      DropdownButtonFormField<String>(
+                      RzSelectField<String>(
                         value: _category,
-                        decoration: const InputDecoration(
-                          labelText: '分类',
-                          prefixIcon: Icon(Icons.sell_outlined, size: 18),
-                        ),
-                        dropdownColor: AppTheme.surface,
-                        icon: const Icon(Icons.expand_more_rounded),
-                        items: kCategories
-                            .map((c) => DropdownMenuItem(
-                                  value: c,
-                                  child: Text(
-                                    c,
-                                    style: TextStyle(
-                                      fontSize: 13.5,
-                                      color: AppTheme.ink,
-                                    ),
-                                  ),
-                                ))
+                        label: '分类',
+                        icon: Icons.sell_outlined,
+                        options: kCategories
+                            .map((c) => RzSelectOption<String>(c, c))
                             .toList(),
-                        onChanged: (v) => setState(() => _category = v ?? '其他'),
+                        onChanged: (v) =>
+                            setState(() => _category = v ?? '其他'),
                       ),
                     ],
                   ),

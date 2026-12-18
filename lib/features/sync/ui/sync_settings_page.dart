@@ -323,28 +323,13 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          DropdownButtonFormField<String>(
+                          RzSelectField<String>(
                             value: _accountId,
-                            dropdownColor: AppTheme.surface,
-                            icon: const Icon(Icons.expand_more_rounded),
-                            decoration: const InputDecoration(
-                              labelText: '使用的 WebDAV 服务器',
-                              prefixIcon: Icon(Icons.cloud_outlined, size: 18),
-                            ),
-                            items: _accounts
-                                .map(
-                                  (a) => DropdownMenuItem<String>(
-                                    value: a.id,
-                                    child: Text(
-                                      a.displayName,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        color: AppTheme.ink,
-                                      ),
-                                    ),
-                                  ),
-                                )
+                            label: '使用的 WebDAV 服务器',
+                            icon: Icons.cloud_outlined,
+                            options: _accounts
+                                .map((a) => RzSelectOption<String>(
+                                    a.id, a.displayName))
                                 .toList(),
                             onChanged: _busy
                                 ? null

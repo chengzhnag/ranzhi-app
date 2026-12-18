@@ -702,6 +702,256 @@ class RzMaskDots extends StatelessWidget {
   }
 }
 
+/// 下拉选择项。
+class RzSelectOption<T> {
+  final T value;
+  final String label;
+
+  const RzSelectOption(this.value, this.label);
+}
+
+/// 轻量下拉选择字段：字段外观与输入框一致，但弹出菜单是固定窄卡片
+/// （默认 220 宽），不会像 Material 默认 Dropdown 那样铺满整行遮挡页面。
+class RzSelectField<T> extends StatelessWidget {
+  final T? value;
+  final List<RzSelectOption<T>> options;
+  final ValueChanged<T?>? onChanged;
+  final String? label;
+  final IconData? icon;
+  final double menuWidth;
+
+  const RzSelectField({
+    Key? key,
+    this.value,
+    required this.options,
+    this.onChanged,
+    this.label,
+    this.icon,
+    this.menuWidth = 220,
+  }) : super(key: key);
+
+  Future<void> _open(BuildContext context) async {
+    if (onChanged == null) return;
+    // 打开菜单前先收起键盘，避免下拉被键盘顶起或遮挡。
+    FocusScope.of(context).unfocus();
+
+    final box = context.findRenderObject() as RenderBox?;
+    final overlayState = Overlay.of(context);
+    final overlayBox =
+        overlayState?.context.findRenderObject() as RenderBox?;
+    if (box == null || overlayBox == null || !box.hasSize) return;
+
+    final rect = box.localToGlobal(Offset.zero, ancestor: overlayBox) & box.size;
+    final width = menuWidth.clamp(140.0, rect.width).toDouble();
+    // 锚点紧贴字段下方；不传 initialValue，避免菜单自动上移盖住字段。
+    final anchor = Rect.fromLTWH(rect.left, rect.bottom + 4, rect.width, 0.5);
+    final position = RelativeRect.fromRect(anchor, Offset.zero & overlayBox.size);
+
+    final picked = await showMenu<T>(
+      context: context,
+      position: position,
+      constraints: BoxConstraints(minWidth: width, maxWidth: width),
+      color: AppTheme.surface,
+      elevation: 8,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: AppTheme.hairline),
+      ),
+      items: [
+        for (final o in options)
+          PopupMenuItem<T>(
+            value: o.value,
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    o.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight:
+                          o.value == value ? FontWeight.w600 : FontWeight.w400,
+                      color: o.value == value ? AppTheme.primary : AppTheme.ink,
+                    ),
+                  ),
+                ),
+                if (o.value == value)
+                  Icon(Icons.check_rounded, size: 15, color: AppTheme.primary),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (picked != null) onChanged?.call(picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onChanged != null;
+    String current = '';
+    for (final o in options) {
+      if (o.value == value) {
+        current = o.label;
+        break;
+      }
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: enabled ? () => _open(context) : null,
+      child: InputDecorator(
+        isEmpty: current.isEmpty,
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: icon == null ? null : Icon(icon, size: 18),
+          suffixIcon: Icon(
+            Icons.expand_more_rounded,
+            size: 20,
+            color: enabled ? AppTheme.muted : AppTheme.faint,
+          ),
+        ),
+        child: Text(
+          current,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13.5,
+            color: enabled ? AppTheme.ink : AppTheme.faint,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 左滑露出固定宽度删除按钮（默认 76），不再出现整行大红块；
+/// 点删除按钮触发回调，点卡片其余区域或向右滑回关闭。
+class RzSwipeDelete extends StatefulWidget {
+  final Widget child;
+  final Future<void> Function() onDelete;
+  final double actionWidth;
+
+  const RzSwipeDelete({
+    Key? key,
+    required this.child,
+    required this.onDelete,
+    this.actionWidth = 76,
+  }) : super(key: key);
+
+  @override
+  State<RzSwipeDelete> createState() => _RzSwipeDeleteState();
+}
+
+class _RzSwipeDeleteState extends State<RzSwipeDelete> {
+  double _offset = 0;
+  bool _dragging = false;
+
+  void _onDragStart(DragStartDetails _) {
+    setState(() => _dragging = true);
+  }
+
+  void _onDragUpdate(DragUpdateDetails d) {
+    setState(() {
+      _offset = (_offset + d.delta.dx).clamp(-widget.actionWidth, 0.0).toDouble();
+    });
+  }
+
+  void _onDragEnd(DragEndDetails d) {
+    final velocity = d.primaryVelocity ?? 0;
+    final open = _offset <= -widget.actionWidth * 0.35 || velocity < -320;
+    final close = velocity > 320;
+    setState(() {
+      _dragging = false;
+      _offset = (open && !close) ? -widget.actionWidth : 0;
+    });
+  }
+
+  void _close() {
+    if (_offset == 0) return;
+    setState(() => _offset = 0);
+  }
+
+  Future<void> _delete() async {
+    await widget.onDelete();
+    if (mounted) setState(() => _offset = 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final open = _offset != 0;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        // 右侧固定宽度的红色删除按钮，藏在卡片背后。
+        Positioned.fill(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: SizedBox(
+              width: widget.actionWidth,
+              height: double.infinity,
+              child: Material(
+                color: AppTheme.error,
+                borderRadius: BorderRadius.circular(14),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: _delete,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: const [
+                      Icon(Icons.delete_outline_rounded,
+                          color: Colors.white, size: 18),
+                      SizedBox(height: 1),
+                      Text(
+                        '删除',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        GestureDetector(
+          onHorizontalDragStart: _onDragStart,
+          onHorizontalDragUpdate: _onDragUpdate,
+          onHorizontalDragEnd: _onDragEnd,
+          child: AnimatedContainer(
+            duration: _dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            transform: Matrix4.translationValues(_offset, 0, 0),
+            child: widget.child,
+          ),
+        ),
+        // 滑开后点卡片（非删除按钮区域）只收起，不触发条目点击。
+        if (open)
+          Positioned(
+            left: 0,
+            right: widget.actionWidth,
+            top: 0,
+            bottom: 0,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _close,
+              onHorizontalDragStart: _onDragStart,
+              onHorizontalDragUpdate: _onDragUpdate,
+              onHorizontalDragEnd: _onDragEnd,
+              child: const SizedBox.expand(),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// 空态：淡蓝圆角图标块 + 标题 + 说明。
 class RzEmptyState extends StatelessWidget {
   final IconData icon;

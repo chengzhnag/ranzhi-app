@@ -57,6 +57,7 @@ class _HomeShellPageState extends State<HomeShellPage> {
               ],
             ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
                   child: _NavTab(
@@ -108,12 +109,14 @@ class _NavTab extends StatelessWidget {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
+          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? AppTheme.primaryWash : Colors.transparent,
             borderRadius: BorderRadius.circular(13),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.max,
             children: [
               Icon(icon, size: 18, color: fg),
               const SizedBox(width: 6),

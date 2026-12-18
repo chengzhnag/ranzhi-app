@@ -28,7 +28,20 @@ class RanzhiApp extends StatelessWidget {
           navigatorKey: appNavigatorKey,
           scaffoldMessengerKey: appScaffoldMessengerKey,
           // 外层监听前后台切换，离开超时自动锁定密码库。
-          builder: (context, child) => AppLockWatcher(child: child!),
+          // 同时用 AnnotatedRegion 保证所有页面（含切换主题后）状态栏都是透明沉浸式。
+          builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+            value: const SystemUiOverlayStyle(
+              statusBarColor: Colors.transparent,
+              statusBarIconBrightness: Brightness.dark,
+              statusBarBrightness: Brightness.light,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarDividerColor: Colors.transparent,
+              systemNavigationBarIconBrightness: Brightness.dark,
+              systemStatusBarContrastEnforced: false,
+              systemNavigationBarContrastEnforced: false,
+            ),
+            child: AppLockWatcher(child: child!),
+          ),
           home: const AppGate(),
         );
       },

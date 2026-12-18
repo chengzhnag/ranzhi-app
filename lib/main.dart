@@ -24,6 +24,19 @@ void main() {
       DeviceOrientation.portraitDown,
     ]);
 
+    // 沉浸式状态栏：内容延伸到状态栏下方，状态栏透明。
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: Brightness.dark,
+      statusBarBrightness: Brightness.light,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness: Brightness.dark,
+      systemStatusBarContrastEnforced: false,
+      systemNavigationBarContrastEnforced: false,
+    ));
+
     // 启动前先读回上次选择的主题，避免首帧闪一下默认配色。
     try {
       final themeId = await SecureStore.readThemeId();

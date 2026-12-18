@@ -28,6 +28,7 @@ class VaultListPage extends StatefulWidget {
 
 class _VaultListPageState extends State<VaultListPage> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   List<VaultEntry> _entries = [];
   String _keyword = '';
   bool _loading = true;
@@ -106,8 +107,17 @@ class _VaultListPageState extends State<VaultListPage> {
   @override
   void dispose() {
     _searchDebounce?.cancel();
+    _searchFocus.dispose();
     _searchController.dispose();
     super.dispose();
+  }
+
+  /// 离开本页前收起搜索框焦点与键盘：否则从详情/编辑返回时会自动
+  /// 重新获得焦点并把键盘弹起来。
+  void _dismissSearchFocus() {
+    if (_searchFocus.hasFocus) _searchFocus.unfocus();
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary != null && primary != _searchFocus) primary.unfocus();
   }
 
   /// 加载列表。[showSpinner] 只在首次进入时显示整页加载，搜索时不闪烁。
@@ -139,6 +149,7 @@ class _VaultListPageState extends State<VaultListPage> {
   }
 
   Future<void> _openEditor({VaultEntry? entry}) async {
+    _dismissSearchFocus();
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => EntryEditorPage(
@@ -152,6 +163,7 @@ class _VaultListPageState extends State<VaultListPage> {
 
   /// 点条目先看只读详情，详情页里再点编辑，避免一碰就改。
   Future<void> _openDetail(VaultEntry entry) async {
+    _dismissSearchFocus();
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => EntryDetailPage(
@@ -164,6 +176,7 @@ class _VaultListPageState extends State<VaultListPage> {
   }
 
   Future<void> _openSettings() async {
+    _dismissSearchFocus();
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const VaultSettingsPage()),
     );
@@ -239,6 +252,9 @@ class _VaultListPageState extends State<VaultListPage> {
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
             child: TextField(
               controller: _searchController,
+              focusNode: _searchFocus,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _searchFocus.unfocus(),
               decoration: InputDecoration(
                 hintText: '搜索标题、账号或备注',
                 prefixIcon: const Icon(Icons.search_rounded, size: 18),
@@ -298,6 +314,8 @@ class _VaultListPageState extends State<VaultListPage> {
                     ? _buildEmpty()
                     : ListView.builder(
                         padding: const EdgeInsets.fromLTRB(16, 2, 16, 96),
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
                         itemCount: _entries.length,
                         itemBuilder: (context, index) =>
                             _buildItem(_entries[index]),
@@ -460,37 +478,15 @@ class _VaultListPageState extends State<VaultListPage> {
       ),
     );
 
-    // 左滑删除（带确认），比长按更容易发现。
+    // 左滑露出固定宽度的删除按钮（带确认），比长按更容易发现又不挡内容。
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Dismissible(
-        key: ValueKey('entry_${entry.id}'),
-        direction: DismissDirection.endToStart,
-        confirmDismiss: (_) => _askDelete(entry),
-        onDismissed: (_) => _deleteEntry(entry),
-        background: Container(
-          padding: const EdgeInsets.only(right: 18),
-          alignment: Alignment.centerRight,
-          decoration: BoxDecoration(
-            color: AppTheme.error,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: const [
-              Icon(Icons.delete_outline_rounded, color: Colors.white, size: 18),
-              SizedBox(width: 5),
-              Text(
-                '删除',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
+      child: RzSwipeDelete(
+        key: ValueKey('swipe_${entry.id}'),
+        onDelete: () async {
+          if (!await _askDelete(entry)) return;
+          await _deleteEntry(entry);
+        },
         child: card,
       ),
     );
