@@ -114,16 +114,19 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
     final picked = await showDialog<int>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text('切到后台后自动锁定', style: AppTheme.serifText(18)),
+        title: const Text(
+          '切到后台后自动锁定',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        ),
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
             child: Text(
               '离开 App 超过所选时间后，密码库会自动上锁并清空内存里的密钥，回来需重新解锁。',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 color: Colors.grey.shade600,
-                height: 1.6,
+                height: 1.5,
               ),
             ),
           ),
@@ -132,10 +135,11 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
               value: e.key,
               groupValue: _autoLockSec,
               dense: true,
+              visualDensity: VisualDensity.compact,
               title: Text(
                 e.value,
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: 13.5,
                   fontWeight: e.key == _autoLockSec
                       ? FontWeight.w600
                       : FontWeight.w400,
@@ -145,7 +149,7 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
               onChanged: (v) => Navigator.of(ctx).pop(v),
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
         ],
       ),
     );
@@ -163,24 +167,23 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
       body: _loading
           ? const Center(
               child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.2),
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 36),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 const RzReveal(
                   delayMs: 0,
                   child: RzSectionTitle(
-                    index: '01',
                     title: '安全',
                     subtitle: '自动锁定、主密码与离线备份',
                   ),
                 ),
                 RzReveal(
-                  delayMs: 60,
+                  delayMs: 30,
                   child: RzSheet(
                     child: Column(
                       children: [
@@ -190,14 +193,14 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
                           subtitle: _autoLockLabel(_autoLockSec),
                           onTap: _pickAutoLock,
                         ),
-                        const Divider(height: 1, indent: 64),
+                        const Divider(height: 1, indent: 56),
                         RzMenuRow(
                           icon: Icons.lock_reset_rounded,
                           title: '修改主密码',
                           subtitle: '用新密码重新加密全部数据',
                           onTap: _openChangeMaster,
                         ),
-                        const Divider(height: 1, indent: 64),
+                        const Divider(height: 1, indent: 56),
                         RzMenuRow(
                           icon: Icons.backup_outlined,
                           title: '加密备份与恢复',
@@ -208,17 +211,16 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 26),
+                const SizedBox(height: 18),
                 const RzReveal(
-                  delayMs: 120,
+                  delayMs: 60,
                   child: RzSectionTitle(
-                    index: '02',
                     title: '同步',
                     subtitle: '为密码库选择全局 WebDAV 服务器和独立目录',
                   ),
                 ),
                 RzReveal(
-                  delayMs: 170,
+                  delayMs: 90,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -231,42 +233,31 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
                           onTap: _openSync,
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Padding(
-                            padding: EdgeInsets.only(top: 3),
-                            child: Icon(Icons.info_outline,
-                                size: 13, color: AppTheme.muted),
+                      const SizedBox(height: 8),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 4),
+                        child: Text(
+                          'WebDAV 服务器账号是全局配置，在底部「设置」里添加或修改；这里只决定密码库用哪个服务器、同步到哪个目录。',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.muted,
+                            height: 1.5,
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'WebDAV 服务器账号是全局配置，在底部「设置」里添加或修改；这里只决定密码库用哪个服务器、同步到哪个目录。',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey.shade600,
-                                height: 1.6,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 26),
+                const SizedBox(height: 18),
                 const RzReveal(
-                  delayMs: 220,
+                  delayMs: 120,
                   child: RzSectionTitle(
-                    index: '03',
                     title: '工具',
                     subtitle: '密码库模块常用工具',
                   ),
                 ),
                 RzReveal(
-                  delayMs: 270,
+                  delayMs: 150,
                   child: RzSheet(
                     child: Column(
                       children: [
@@ -276,9 +267,9 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
                           subtitle: '生成随机强密码，可复制使用',
                           onTap: _openGenerator,
                         ),
-                        const Divider(height: 1, indent: 64),
+                        const Divider(height: 1, indent: 56),
                         RzMenuRow(
-                          icon: Icons.bar_chart_outlined,
+                          icon: Icons.bar_chart_rounded,
                           title: '统计',
                           subtitle: '按分类查看密码数量与强度分布',
                           onTap: _openStats,

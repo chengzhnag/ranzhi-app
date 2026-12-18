@@ -8,8 +8,7 @@ import '../data/password_generator.dart';
 import '../data/vault_repository.dart';
 
 /// 统计页：密码库的分类分布 + 密码强度分布。
-/// 视觉：大号宋体总数压顶，环形图与强度刻度都换成墨/朱/赭/青色板。
-/// 用 CustomPainter 自绘，不引入 charts 依赖（保持体积与兼容性）。
+/// 视觉：三张紧凑数据小卡 + 白卡环形图 / 强度条；CustomPainter 自绘，无额外依赖。
 class StatsPage extends StatefulWidget {
   final VaultRepository repository;
   const StatsPage({Key? key, required this.repository}) : super(key: key);
@@ -60,96 +59,53 @@ class _StatsPageState extends State<StatsPage> {
       body: _loading
           ? const Center(
               child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.2),
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
             )
           : _total == 0
               ? const RzEmptyState(
-                  seal: '计',
+                  icon: Icons.bar_chart_rounded,
                   title: '还没有密码记录',
                   hint: '先去添加几条，这里会显示分类分布与密码强度',
                 )
               : ListView(
-                  padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
                   children: [
-                    // 总数：宋体大数字 + 细线
+                    // 三个紧凑总览数据卡
                     RzReveal(
                       delayMs: 0,
-                      child: Column(
+                      child: Row(
                         children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                '$_total',
-                                style: AppTheme.serifText(
-                                  62,
-                                  letterSpacing: 0,
-                                  height: 0.95,
-                                ),
-                              ),
-                              const Padding(
-                                padding: EdgeInsets.only(left: 8, bottom: 9),
-                                child: Text(
-                                  '条记录',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: AppTheme.muted,
-                                    letterSpacing: 0.8,
-                                  ),
-                                ),
-                              ),
-                              const Spacer(),
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    RzTag('${_byCategory.length} 个分类',
-                                        color: AppTheme.inkSoft),
-                                    const SizedBox(height: 5),
-                                    const Text(
-                                      '总览 / OVERVIEW',
-                                      style: TextStyle(
-                                        fontSize: 9.5,
-                                        letterSpacing: 1.4,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppTheme.muted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                          Expanded(
+                            child: _statCard('总数', '$_total', AppTheme.ink),
                           ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Container(
-                                width: 26,
-                                height: 2,
-                                color: AppTheme.cinnabar,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Container(
-                                    height: 1, color: AppTheme.hairline),
-                              ),
-                            ],
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _statCard('分类', '${_byCategory.length}',
+                                AppTheme.primary),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _statCard(
+                              '偏弱',
+                              '${_strengthBuckets[0] + _strengthBuckets[1]}',
+                              (_strengthBuckets[0] + _strengthBuckets[1]) > 0
+                                  ? AppTheme.warn
+                                  : AppTheme.success,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
                     RzReveal(
-                      delayMs: 70,
+                      delayMs: 50,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const RzSectionTitle(
-                            index: '01',
                             title: '分类分布',
                             subtitle: '按条目所属分类统计数量',
                           ),
@@ -157,14 +113,13 @@ class _StatsPageState extends State<StatsPage> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
                     RzReveal(
-                      delayMs: 130,
+                      delayMs: 100,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const RzSectionTitle(
-                            index: '02',
                             title: '密码强度分布',
                             subtitle: '很弱 / 弱 / 一般 / 强 / 很强',
                           ),
@@ -172,10 +127,41 @@ class _StatsPageState extends State<StatsPage> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    RzReveal(delayMs: 190, child: _advice()),
+                    const SizedBox(height: 12),
+                    RzReveal(delayMs: 140, child: _advice()),
                   ],
                 ),
+    );
+  }
+
+  Widget _statCard(String label, String value, Color color) {
+    return RzSheet(
+      padding: const EdgeInsets.fromLTRB(11, 9, 11, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.muted,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              height: 1.05,
+              color: color,
+              letterSpacing: -0.3,
+              fontFeatures: AppTheme.tabular,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -184,12 +170,12 @@ class _StatsPageState extends State<StatsPage> {
     final entries = _byCategory.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     return RzSheet(
-      padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       child: Row(
         children: [
           SizedBox(
-            width: 138,
-            height: 138,
+            width: 116,
+            height: 116,
             child: CustomPaint(
               painter: _DonutPainter(
                 values: entries.map((e) => e.value).toList(),
@@ -200,13 +186,19 @@ class _StatsPageState extends State<StatsPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${entries.length}',
-                      style: AppTheme.serifText(26, letterSpacing: 0, height: 1.0),
+                      '$_total',
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        height: 1.05,
+                        color: AppTheme.ink,
+                        fontFeatures: AppTheme.tabular,
+                      ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     const Text(
-                      '个分类',
-                      style: TextStyle(fontSize: 10.5, color: AppTheme.muted),
+                      '条记录',
+                      style: TextStyle(fontSize: 9.5, color: AppTheme.muted),
                     ),
                   ],
                 ),
@@ -220,35 +212,36 @@ class _StatsPageState extends State<StatsPage> {
               children: [
                 for (int i = 0; i < entries.length; i++)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.symmetric(vertical: 3),
                     child: Row(
                       children: [
                         Container(
-                          width: 8,
-                          height: 8,
+                          width: 7,
+                          height: 7,
                           decoration: BoxDecoration(
                             color: _colorsFor(entries.length)[i],
-                            borderRadius: BorderRadius.circular(1),
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 7),
                         Expanded(
                           child: Text(
                             entries[i].key,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 13,
+                              fontSize: 11.5,
                               color: AppTheme.inkSoft,
                             ),
                           ),
                         ),
                         Text(
                           '${entries[i].value}',
-                          style: AppTheme.serifText(
-                            13,
-                            letterSpacing: 0,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                             color: AppTheme.ink,
+                            fontFeatures: AppTheme.tabular,
                           ),
                         ),
                       ],
@@ -262,53 +255,54 @@ class _StatsPageState extends State<StatsPage> {
     );
   }
 
-  /// 强度分布条形图（细条 + 宋体数字）。
+  /// 强度分布条形图。
   Widget _strengthChart() {
     const labels = ['很弱', '弱', '一般', '强', '很强'];
     final max = _strengthBuckets.reduce(math.max).clamp(1, 999);
     return RzSheet(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: Column(
         children: [
           for (int i = 0; i < 5; i++)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 7),
+              padding: const EdgeInsets.symmetric(vertical: 5),
               child: Row(
                 children: [
                   SizedBox(
-                    width: 36,
+                    width: 30,
                     child: Text(
                       labels[i],
                       style: const TextStyle(
-                        fontSize: 12,
+                        fontSize: 11,
                         color: AppTheme.inkSoft,
                       ),
                     ),
                   ),
                   Expanded(
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(1),
+                      borderRadius: BorderRadius.circular(3),
                       child: LinearProgressIndicator(
                         value: _strengthBuckets[i] / max,
                         minHeight: 6,
-                        backgroundColor: AppTheme.hairline,
-                        valueColor: AlwaysStoppedAnimation(_strengthColor(i)),
+                        backgroundColor: AppTheme.surfaceSunken,
+                        valueColor:
+                            AlwaysStoppedAnimation(_strengthColor(i)),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   SizedBox(
-                    width: 26,
+                    width: 24,
                     child: Text(
                       '${_strengthBuckets[i]}',
                       textAlign: TextAlign.right,
-                      style: AppTheme.serifText(
-                        13,
-                        letterSpacing: 0,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
                         color: _strengthBuckets[i] == 0
-                            ? AppTheme.muted
+                            ? AppTheme.faint
                             : AppTheme.ink,
-                        weight: FontWeight.w400,
+                        fontFeatures: AppTheme.tabular,
                       ),
                     ),
                   ),
@@ -323,7 +317,7 @@ class _StatsPageState extends State<StatsPage> {
   Widget _advice() {
     final weak = _strengthBuckets[0] + _strengthBuckets[1];
     return RzInfoNote(
-      tone: weak > 0 ? RzNoteTone.accent : RzNoteTone.success,
+      tone: weak > 0 ? RzNoteTone.warn : RzNoteTone.success,
       text: weak > 0
           ? '有 $weak 条密码强度偏弱，建议用「强密码生成器」重新生成并更新。'
           : '很好，所有密码强度都在一般以上。继续保持！',
@@ -351,8 +345,8 @@ class _DonutPainter extends CustomPainter {
 
     final rect = Offset.zero & size;
     final center = rect.center;
-    final radius = math.min(size.width, size.height) / 2 - 4;
-    final strokeWidth = radius * 0.4;
+    final radius = math.min(size.width, size.height) / 2 - 3;
+    final strokeWidth = radius * 0.34;
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = strokeWidth
@@ -365,7 +359,7 @@ class _DonutPainter extends CustomPainter {
       canvas.drawArc(
         Rect.fromCircle(center: center, radius: radius - strokeWidth / 2),
         start,
-        sweep - 0.022, // 留一点缝隙，像分段印泥
+        sweep - 0.03,
         false,
         paint,
       );

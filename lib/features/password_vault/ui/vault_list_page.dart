@@ -17,7 +17,7 @@ import 'entry_editor_page.dart';
 import 'vault_settings_page.dart';
 
 /// 密码库列表页：搜索、条目列表、显示隐藏、一键复制、增删改入口。
-/// 视觉：每条记录是一张带序号的纸签（细线边框 + 硬投影），左滑露出朱砂删除带。
+/// 视觉：紧凑搜索框 + 白卡条目行（圆角图标块 + 两行信息 + 右侧操作）。
 class VaultListPage extends StatefulWidget {
   final VaultRepository repository;
   const VaultListPage({Key? key, required this.repository}) : super(key: key);
@@ -182,11 +182,9 @@ class _VaultListPageState extends State<VaultListPage> {
             child: const Text('取消'),
           ),
           TextButton(
+            style: TextButton.styleFrom(primary: AppTheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              '删除',
-              style: TextStyle(color: AppTheme.cinnabarDeep),
-            ),
+            child: const Text('删除'),
           ),
         ],
       ),
@@ -210,44 +208,47 @@ class _VaultListPageState extends State<VaultListPage> {
   @override
   Widget build(BuildContext context) {
     return RzScaffold(
-      eyebrow: '模块 01 · 密码库',
+      eyebrow: '模块 01',
       title: '密码库',
       actions: [
         IconButton(
           tooltip: _biometricOn ? '关闭指纹/面容解锁' : '开启指纹/面容解锁',
           icon: Icon(
             _biometricOn ? Icons.fingerprint : Icons.fingerprint_outlined,
-            color: _biometricOn ? AppTheme.cinnabar : AppTheme.inkSoft,
+            size: 21,
+            color: _biometricOn ? AppTheme.primary : AppTheme.muted,
           ),
           onPressed: _toggleBiometric,
         ),
         IconButton(
           tooltip: '密码库设置',
-          icon: const Icon(Icons.settings_outlined),
-          color: AppTheme.inkSoft,
+          icon: const Icon(Icons.settings_outlined, size: 21),
+          color: AppTheme.muted,
           onPressed: _openSettings,
         ),
       ],
       floatingActionButton: FloatingActionButton(
         tooltip: '新增密码',
         onPressed: () => _openEditor(),
-        child: const Icon(Icons.add_rounded, size: 27),
+        child: const Icon(Icons.add_rounded, size: 26),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(22, 16, 22, 0),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
                 hintText: '搜索标题、账号或备注',
-                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
                 suffixIcon: _keyword.isEmpty
                     ? null
                     : IconButton(
                         tooltip: '清空搜索',
-                        icon: const Icon(Icons.close_rounded, size: 19),
+                        icon: const Icon(Icons.close_rounded, size: 17),
                         onPressed: () {
                           _searchController.clear();
                           _keyword = '';
@@ -260,7 +261,7 @@ class _VaultListPageState extends State<VaultListPage> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+            padding: const EdgeInsets.fromLTRB(18, 9, 18, 6),
             child: Row(
               children: [
                 Text(
@@ -270,20 +271,16 @@ class _VaultListPageState extends State<VaultListPage> {
                           ? '共 ${_entries.length} 条'
                           : '找到 ${_entries.length} 条'),
                   style: const TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     color: AppTheme.inkSoft,
-                    letterSpacing: 0.6,
                     fontWeight: FontWeight.w600,
+                    fontFeatures: AppTheme.tabular,
                   ),
                 ),
                 const Spacer(),
                 const Text(
                   '最近修改在前 · 左滑删除',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: AppTheme.muted,
-                    letterSpacing: 0.3,
-                  ),
+                  style: TextStyle(fontSize: 10.5, color: AppTheme.faint),
                 ),
               ],
             ),
@@ -292,18 +289,18 @@ class _VaultListPageState extends State<VaultListPage> {
             child: _loading
                 ? const Center(
                     child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2.2),
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   )
                 : _entries.isEmpty
                     ? _buildEmpty()
                     : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(22, 4, 22, 96),
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 96),
                         itemCount: _entries.length,
                         itemBuilder: (context, index) =>
-                            _buildItem(_entries[index], index),
+                            _buildItem(_entries[index]),
                       ),
           ),
         ],
@@ -313,35 +310,24 @@ class _VaultListPageState extends State<VaultListPage> {
 
   Widget _buildEmpty() {
     return RzEmptyState(
-      seal: _keyword.isEmpty ? '空' : '寻',
+      icon: _keyword.isEmpty ? Icons.key_rounded : Icons.search_rounded,
       title: _keyword.isEmpty ? '还没有密码记录' : '没有找到匹配的记录',
       hint: _keyword.isEmpty ? '点右下角 ＋ 添加第一条' : '换个关键词试试，或清空搜索框',
     );
   }
 
-  Widget _buildItem(VaultEntry entry, int index) {
+  Widget _buildItem(VaultEntry entry) {
     final revealed = _revealed.contains(entry.id);
     final card = RzSheet(
       child: InkWell(
         onTap: () => _openDetail(entry),
         onLongPress: () => _confirmDelete(entry),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 11, 4, 11),
+          padding: const EdgeInsets.fromLTRB(10, 9, 4, 9),
           child: Row(
             children: [
-              // 每条记录一个宋体序号，像账册的页码
-              SizedBox(
-                width: 30,
-                child: Text(
-                  (index + 1).toString().padLeft(2, '0'),
-                  style: AppTheme.serifText(
-                    13,
-                    color: AppTheme.muted,
-                    letterSpacing: 0.5,
-                    weight: FontWeight.w400,
-                  ),
-                ),
-              ),
+              const RzIconBadge(icon: Icons.key_rounded, size: 34),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,29 +340,26 @@ class _VaultListPageState extends State<VaultListPage> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 15.5,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w600,
                               color: AppTheme.ink,
-                              letterSpacing: 0.3,
+                              height: 1.35,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 7),
-                        RzTag(
-                          entry.category.isEmpty ? '其他' : entry.category,
-                          color: AppTheme.muted,
-                        ),
+                        const SizedBox(width: 6),
+                        RzTag(entry.category.isEmpty ? '其他' : entry.category),
                       ],
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 1),
                     if (entry.username.isNotEmpty)
                       Tooltip(
                         message: '点击复制账号',
                         child: InkWell(
                           onTap: () => _copyAccount(entry.username),
-                          borderRadius: BorderRadius.circular(3),
+                          borderRadius: BorderRadius.circular(4),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            padding: const EdgeInsets.symmetric(vertical: 2),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -386,55 +369,61 @@ class _VaultListPageState extends State<VaultListPage> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 11.5,
                                       color: AppTheme.inkSoft,
+                                      height: 1.35,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 5),
+                                const SizedBox(width: 4),
                                 const Icon(
                                   Icons.copy_rounded,
-                                  size: 12,
-                                  color: AppTheme.muted,
+                                  size: 11,
+                                  color: AppTheme.faint,
                                 ),
                               ],
                             ),
                           ),
                         ),
                       ),
-                    const SizedBox(height: 1),
-                    Text(
-                      revealed ? entry.password : '••••••••',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.4,
-                        color: revealed ? AppTheme.cinnabarDeep : AppTheme.muted,
-                        letterSpacing: revealed ? 0.6 : 2.2,
-                        fontFamily: revealed ? AppTheme.mono : null,
-                        fontWeight:
-                            revealed ? FontWeight.w600 : FontWeight.w400,
+                    if (revealed)
+                      Text(
+                        entry.password,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          height: 1.4,
+                          color: AppTheme.primaryDeep,
+                          letterSpacing: 0.3,
+                          fontFamily: AppTheme.mono,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    else
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 5),
+                        child: RzMaskDots(),
                       ),
-                    ),
                   ],
                 ),
               ),
               SizedBox(
-                width: 92,
+                width: 76,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
                       tooltip: revealed ? '隐藏密码' : '显示密码',
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                      constraints:
+                          const BoxConstraints(minWidth: 38, minHeight: 40),
                       icon: Icon(
                         revealed
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
-                        size: 20,
-                        color: revealed ? AppTheme.cinnabar : AppTheme.muted,
+                        size: 19,
+                        color: revealed ? AppTheme.primary : AppTheme.muted,
                       ),
                       onPressed: () {
                         setState(() {
@@ -449,10 +438,11 @@ class _VaultListPageState extends State<VaultListPage> {
                     IconButton(
                       tooltip: '复制密码',
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                      constraints:
+                          const BoxConstraints(minWidth: 38, minHeight: 40),
                       icon: const Icon(
                         Icons.content_copy_rounded,
-                        size: 20,
+                        size: 18,
                         color: AppTheme.muted,
                       ),
                       onPressed: () async {
@@ -472,29 +462,29 @@ class _VaultListPageState extends State<VaultListPage> {
 
     // 左滑删除（带确认），比长按更容易发现。
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Dismissible(
         key: ValueKey('entry_${entry.id}'),
         direction: DismissDirection.endToStart,
         confirmDismiss: (_) => _askDelete(entry),
         onDismissed: (_) => _deleteEntry(entry),
         background: Container(
-          padding: const EdgeInsets.only(right: 20),
+          padding: const EdgeInsets.only(right: 18),
           alignment: Alignment.centerRight,
           decoration: BoxDecoration(
-            color: AppTheme.cinnabarDeep,
-            borderRadius: BorderRadius.circular(6),
+            color: AppTheme.error,
+            borderRadius: BorderRadius.circular(14),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: const [
-              Icon(Icons.delete_outline, color: AppTheme.surface, size: 20),
-              SizedBox(width: 6),
+              Icon(Icons.delete_outline_rounded, color: Colors.white, size: 18),
+              SizedBox(width: 5),
               Text(
                 '删除',
                 style: TextStyle(
-                  color: AppTheme.surface,
-                  letterSpacing: 1.0,
+                  color: Colors.white,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),

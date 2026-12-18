@@ -4,8 +4,8 @@ import '../../../shared/theme.dart';
 import '../../settings/ui/settings_page.dart';
 import '../../toolbox_home/ui/toolbox_home_page.dart';
 
-/// 底部悬浮 Tab 外壳：首页（全部模块） + 设置（WebDAV 等全局配置）。
-/// 视觉是一条墨色「镇纸」压在纸面底部，选中项用朱砂方点标记。
+/// 底部悬浮胶囊 Tab 外壳：首页（全部模块） + 设置（全局 WebDAV 等配置）。
+/// 白色胶囊浮在冷白背景上，选中项用淡蓝胶囊 + 钴蓝图标文字标记。
 class HomeShellPage extends StatefulWidget {
   const HomeShellPage({Key? key}) : super(key: key);
 
@@ -19,7 +19,7 @@ class _HomeShellPageState extends State<HomeShellPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppTheme.paper,
+      backgroundColor: AppTheme.background,
       // 让页面内容延伸到悬浮 Tab 下方，Tab 才显得"漂浮"在内容之上。
       extendBody: true,
       body: IndexedStack(
@@ -32,21 +32,22 @@ class _HomeShellPageState extends State<HomeShellPage> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(72, 0, 72, 12),
+          padding: const EdgeInsets.fromLTRB(28, 0, 28, 10),
           child: Container(
-            height: 58,
+            height: 54,
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              color: AppTheme.ink,
-              borderRadius: BorderRadius.circular(8),
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: AppTheme.hairline),
               boxShadow: const [
                 BoxShadow(
-                  color: Color(0x331C1A17),
-                  offset: Offset(0, 8),
-                  blurRadius: 22,
+                  color: Color(0x1A101828),
+                  offset: Offset(0, 6),
+                  blurRadius: 20,
                 ),
               ],
             ),
-            clipBehavior: Clip.antiAlias,
             child: Row(
               children: [
                 Expanded(
@@ -57,11 +58,7 @@ class _HomeShellPageState extends State<HomeShellPage> {
                     onTap: () => setState(() => _index = 0),
                   ),
                 ),
-                Container(
-                  width: 1,
-                  height: 22,
-                  color: AppTheme.surface.withOpacity(0.14),
-                ),
+                const SizedBox(width: 4),
                 Expanded(
                   child: _NavTab(
                     icon: Icons.tune_rounded,
@@ -94,44 +91,36 @@ class _NavTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = selected
-        ? AppTheme.surface
-        : AppTheme.surface.withOpacity(0.55);
-    return InkWell(
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
+    final fg = selected ? AppTheme.primary : AppTheme.muted;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(13),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.primaryWash : Colors.transparent,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 180),
-                opacity: selected ? 1 : 0,
-                child: Container(
-                  width: 5,
-                  height: 5,
-                  margin: const EdgeInsets.only(right: 6),
-                  decoration: BoxDecoration(
-                    color: AppTheme.cinnabar,
-                    borderRadius: BorderRadius.circular(1),
-                  ),
-                ),
-              ),
-              Icon(icon, size: 19, color: fg),
+              Icon(icon, size: 18, color: fg),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   color: fg,
-                  letterSpacing: 1.2,
+                  letterSpacing: 0.2,
                 ),
               ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

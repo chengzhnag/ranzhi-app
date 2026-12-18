@@ -53,29 +53,29 @@ class _ErrorScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return RzScaffold(
-      eyebrow: '诊断 · DIAGNOSTICS',
+      eyebrow: '诊断',
       title: '启动遇到问题',
       showBack: false,
       body: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
               'App 启动时遇到问题。请截图本页发给开发者：',
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: AppTheme.ink,
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Expanded(
               child: Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: AppTheme.paperDeep,
-                  borderRadius: BorderRadius.circular(4),
+                  color: AppTheme.surface,
+                  borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: AppTheme.hairline),
                 ),
                 child: SingleChildScrollView(
@@ -83,7 +83,7 @@ class _ErrorScreen extends StatelessWidget {
                     message,
                     style: const TextStyle(
                       fontFamily: AppTheme.mono,
-                      fontSize: 12,
+                      fontSize: 11.5,
                       height: 1.45,
                       color: AppTheme.inkSoft,
                     ),
@@ -91,9 +91,9 @@ class _ErrorScreen extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             OutlinedButton.icon(
-              icon: const Icon(Icons.copy_rounded, size: 19),
+              icon: const Icon(Icons.copy_rounded, size: 17),
               label: const Text('复制错误信息'),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: message));

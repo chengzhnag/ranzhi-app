@@ -1,66 +1,38 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// ── 「纸墨朱印」共享组件 ────────────────────────────────────────────
-/// 全 App 的页面骨架、标题、印章、纸面卡片、提示条、入场动效都在这里，
-/// 各页面只负责内容与交互，视觉语言由这一层统一保证。
+/// ── 「冷白 · 钴蓝」共享组件 ──────────────────────────────────────────
+/// 全 App 的页面骨架、页头、卡片、提示条、图标块与入场动效集中在这一层，
+/// 各页面只负责内容与交互，视觉语言由这里统一保证。
 
-/// 纸面底纹：右上角极淡的朱砂晕染 + 左下角墨晕 + 固定种子的稀疏纸颗粒。
-/// 用 RepaintBoundary 包住，只在尺寸变化时重绘，不影响滚动性能。
-class _PaperPainter extends CustomPainter {
-  const _PaperPainter();
+/// 页面背景：冷白底 + 顶部极淡的钴蓝光晕。用 RepaintBoundary 隔离重绘。
+class _BackdropPainter extends CustomPainter {
+  const _BackdropPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-
-    // 右上：朱砂淡晕（像印泥在纸上蹭开的一点暖色）
-    final warm = Paint()
+    final glow = Paint()
       ..shader = const RadialGradient(
-        colors: [Color(0x16B23A2B), Color(0x00B23A2B)],
+        colors: [Color(0x142E5BFF), Color(0x002E5BFF)],
         stops: [0.0, 1.0],
       ).createShader(
         Rect.fromCircle(
-          center: Offset(size.width * 0.96, size.height * 0.02),
-          radius: size.width * 0.62,
+          center: Offset(size.width * 0.92, -size.height * 0.02),
+          radius: size.width * 0.78,
         ),
       );
-    canvas.drawRect(rect, warm);
-
-    // 左下：墨色淡晕（压住整页的轻浮感）
-    final inkWash = Paint()
-      ..shader = const RadialGradient(
-        colors: [Color(0x121C1A17), Color(0x001C1A17)],
-        stops: [0.0, 1.0],
-      ).createShader(
-        Rect.fromCircle(
-          center: Offset(size.width * 0.02, size.height * 0.98),
-          radius: size.width * 0.7,
-        ),
-      );
-    canvas.drawRect(rect, inkWash);
-
-    // 纸颗粒：固定种子，低透明度的小墨点
-    final grain = Paint();
-    final rnd = math.Random(20241218);
-    for (var i = 0; i < 150; i++) {
-      final dx = rnd.nextDouble() * size.width;
-      final dy = rnd.nextDouble() * size.height;
-      final alpha = 0.015 + rnd.nextDouble() * 0.03;
-      grain.color = Color.fromRGBO(28, 26, 23, alpha);
-      canvas.drawCircle(Offset(dx, dy), 0.5 + rnd.nextDouble() * 0.9, grain);
-    }
+    canvas.drawRect(rect, glow);
   }
 
   @override
-  bool shouldRepaint(covariant _PaperPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _BackdropPainter oldDelegate) => false;
 }
 
-/// 页面骨架：统一纸面底纹 + 可选编辑风页头（眉标 / 宋体标题 / 右侧动作 / 朱砂短线规则）。
+/// 页面骨架：统一冷白底纹 + 紧凑页头 + 内容区。
 class RzScaffold extends StatelessWidget {
   final String? title;
   final String? eyebrow;
@@ -93,7 +65,7 @@ class RzScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     final canPop = Navigator.of(context).canPop();
     return Scaffold(
-      backgroundColor: AppTheme.paper,
+      backgroundColor: AppTheme.background,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       extendBody: extendBody,
       floatingActionButton: floatingActionButton,
@@ -102,7 +74,9 @@ class RzScaffold extends StatelessWidget {
         children: [
           const Positioned.fill(
             child: IgnorePointer(
-              child: RepaintBoundary(child: CustomPaint(painter: _PaperPainter())),
+              child: RepaintBoundary(
+                child: CustomPaint(painter: _BackdropPainter()),
+              ),
             ),
           ),
           Column(
@@ -124,13 +98,15 @@ class RzScaffold extends StatelessWidget {
   }
 }
 
-/// 编辑风页头：小眉标 + 宋体大标题 + 右侧动作 + 「朱砂短线 + 发丝线」规则线。
+/// 紧凑页头：可选小眉标 + 20 号粗标题 + 说明 + 右侧动作。
+/// 返回键做成 36 的圆形浅底按钮，标题不居中、不画规则线。
 class RzHeader extends StatelessWidget {
   final String title;
   final String? eyebrow;
   final String? caption;
   final List<Widget> actions;
   final bool showBack;
+  final double topPadding;
 
   const RzHeader({
     Key? key,
@@ -139,200 +115,190 @@ class RzHeader extends StatelessWidget {
     this.caption,
     this.actions = const [],
     this.showBack = false,
+    this.topPadding = 0,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.of(context).padding.top;
+    final top = topPadding > 0 ? topPadding : MediaQuery.of(context).padding.top;
     return Padding(
-      padding: EdgeInsets.only(top: top + 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (showBack)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: IconButton(
-                    tooltip: '返回',
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                    icon: const Icon(Icons.arrow_back_rounded, size: 21),
-                    color: AppTheme.ink,
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                ),
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.only(
-                    left: showBack ? 2 : 22,
-                    right: 8,
-                    top: 2,
-                    bottom: 2,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (eyebrow != null && eyebrow!.isNotEmpty) ...[
-                        Row(
-                          children: [
-                            const SealDot(),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                eyebrow!.toUpperCase(),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 10.5,
-                                  letterSpacing: 1.7,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.muted,
-                                  height: 1.2,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                      ],
-                      Text(
-                        title,
+      padding: EdgeInsets.only(top: top + 6),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(showBack ? 10 : 16, 0, 8, 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (showBack)
+              _RoundIconButton(
+                icon: Icons.arrow_back_rounded,
+                tooltip: '返回',
+                onTap: () => Navigator.of(context).maybePop(),
+              ),
+            if (showBack) const SizedBox(width: 4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (eyebrow != null && eyebrow!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        eyebrow!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: AppTheme.serifText(
-                          25,
-                          letterSpacing: 1.6,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          letterSpacing: 0.9,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primary,
                           height: 1.2,
                         ),
                       ),
-                      if (caption != null && caption!.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          caption!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppTheme.muted,
-                            height: 1.45,
-                          ),
-                        ),
-                      ],
-                    ],
+                    ),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                      height: 1.22,
+                      color: AppTheme.ink,
+                    ),
                   ),
-                ),
+                  if (caption != null && caption!.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        caption!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.muted,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 22),
-            child: Row(
-              children: [
-                Container(width: 26, height: 2, color: AppTheme.cinnabar),
-                const SizedBox(width: 6),
-                Expanded(child: Container(height: 1, color: AppTheme.hairline)),
-              ],
             ),
-          ),
-        ],
+            const SizedBox(width: 4),
+            Row(mainAxisSize: MainAxisSize.min, children: actions),
+          ],
+        ),
       ),
     );
   }
 }
 
-/// 朱砂方印：App 的记忆点。用于品牌、模块、空态。
-class SealMark extends StatelessWidget {
-  final String text;
-  final double size;
-  final bool filled;
+/// 页头/工具条上的 38 圆角图标按钮（浅底无边框，按下变深）。
+class _RoundIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
 
-  const SealMark({
+  const _RoundIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppTheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: AppTheme.hairline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Icon(icon, size: 19, color: AppTheme.ink),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 品牌标：圆角蓝底 + 白色钥匙图标，替代原来的印章。
+class RzBrandMark extends StatelessWidget {
+  final double size;
+  final IconData icon;
+
+  const RzBrandMark({
     Key? key,
-    this.text = '然',
-    this.size = 44,
-    this.filled = true,
+    this.size = 36,
+    this.icon = Icons.key_rounded,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    final fg = filled ? AppTheme.surface : AppTheme.cinnabar;
-    final bg = filled ? AppTheme.cinnabar : AppTheme.cinnabarWash;
-    final radius = BorderRadius.circular(size < 24 ? 2 : 3);
     return Container(
       width: size,
       height: size,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: radius,
-        border: Border.all(
-          color: filled ? AppTheme.cinnabarDeep : AppTheme.cinnabar,
-          width: math.max(1, size * 0.035),
+        borderRadius: BorderRadius.circular(size * 0.28),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF3D6BFF), Color(0xFF1E45DB)],
         ),
-        boxShadow: filled
-            ? const [
-                BoxShadow(
-                  color: Color(0x268E2519),
-                  offset: Offset(0, 2),
-                  blurRadius: 0,
-                ),
-              ]
-            : null,
-      ),
-      padding: EdgeInsets.all(size * 0.1),
-      child: Container(
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(1.5),
-          border: Border.all(
-            color: fg.withOpacity(size >= 30 ? 0.65 : 0),
-            width: 0.8,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x332E5BFF),
+            offset: Offset(0, 4),
+            blurRadius: 10,
           ),
-        ),
-        child: FittedBox(
-          fit: BoxFit.contain,
-          child: Text(
-            text,
-            style: AppTheme.serifText(
-              size * 0.56,
-              color: fg,
-              letterSpacing: 0,
-              height: 1.0,
-            ),
-          ),
-        ),
+        ],
       ),
+      child: Icon(icon, color: Colors.white, size: size * 0.5),
     );
   }
 }
 
-/// 眉标前的小朱砂方块。
-class SealDot extends StatelessWidget {
+/// 圆角图标块：列表行、功能入口、空态统一使用。
+class RzIconBadge extends StatelessWidget {
+  final IconData icon;
   final double size;
-  const SealDot({Key? key, this.size = 6}) : super(key: key);
+  final Color? color;
+  final Color? background;
+
+  const RzIconBadge({
+    Key? key,
+    required this.icon,
+    this.size = 34,
+    this.color,
+    this.background,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    final c = color ?? AppTheme.primary;
     return Container(
       width: size,
       height: size,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: AppTheme.cinnabar,
-        borderRadius: BorderRadius.circular(1),
+        color: background ?? c.withOpacity(0.09),
+        borderRadius: BorderRadius.circular(size * 0.3),
       ),
+      child: Icon(icon, size: size * 0.54, color: c),
     );
   }
 }
 
-/// 带编号的小节标题：「01 / 安全」+ 说明。
+/// 小节标题：蓝色短竖条 + 13 号粗标题 + 可选说明。
 class RzSectionTitle extends StatelessWidget {
   final String index;
   final String title;
@@ -340,7 +306,7 @@ class RzSectionTitle extends StatelessWidget {
 
   const RzSectionTitle({
     Key? key,
-    required this.index,
+    this.index = '',
     required this.title,
     this.subtitle,
   }) : super(key: key);
@@ -348,19 +314,17 @@ class RzSectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12, top: 4),
+      padding: const EdgeInsets.only(bottom: 8, top: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 2, right: 10),
-            child: Text(
-              index,
-              style: AppTheme.serifText(
-                12,
-                color: AppTheme.cinnabar,
-                letterSpacing: 1.2,
-              ),
+          Container(
+            width: 3,
+            height: 13,
+            margin: const EdgeInsets.only(top: 1.5, right: 7),
+            decoration: BoxDecoration(
+              color: AppTheme.primary,
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
           Expanded(
@@ -369,16 +333,22 @@ class RzSectionTitle extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: AppTheme.serifText(17, letterSpacing: 1.3),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.1,
+                    color: AppTheme.ink,
+                    height: 1.35,
+                  ),
                 ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 3),
+                if (subtitle != null && subtitle!.isNotEmpty) ...[
+                  const SizedBox(height: 2),
                   Text(
                     subtitle!,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       color: AppTheme.muted,
-                      height: 1.5,
+                      height: 1.45,
                     ),
                   ),
                 ],
@@ -391,7 +361,7 @@ class RzSectionTitle extends StatelessWidget {
   }
 }
 
-/// 纸面卡片：细线边框 + 硬投影（印刷品的「压痕」），不用大圆角。
+/// 白卡片：圆角 14、1px 细边框、极浅双层阴影。
 class RzSheet extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
@@ -413,14 +383,19 @@ class RzSheet extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: color ?? AppTheme.surface,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppTheme.hairline),
         boxShadow: shadow
             ? const [
                 BoxShadow(
-                  color: Color(0x101C1A17),
-                  offset: Offset(0, 2),
-                  blurRadius: 0,
+                  color: Color(0x0A101828),
+                  offset: Offset(0, 1),
+                  blurRadius: 2,
+                ),
+                BoxShadow(
+                  color: Color(0x08101828),
+                  offset: Offset(0, 3),
+                  blurRadius: 10,
                 ),
               ]
             : null,
@@ -430,7 +405,7 @@ class RzSheet extends StatelessWidget {
   }
 }
 
-/// 设置类菜单行：方形图标底 + 标题/摘要 + 右侧箭头。
+/// 设置类菜单行：圆角图标块 + 标题/摘要 + 右侧箭头，整体更紧凑。
 class RzMenuRow extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -451,39 +426,19 @@ class RzMenuRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final iconColor = danger
-        ? AppTheme.cinnabarDeep
+    final color = danger
+        ? AppTheme.error
         : accent
-            ? AppTheme.jade
-            : AppTheme.ink;
+            ? AppTheme.success
+            : AppTheme.primary;
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
         child: Row(
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: danger
-                    ? AppTheme.cinnabarWash
-                    : accent
-                        ? AppTheme.jadeWash
-                        : AppTheme.paperDeep,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(
-                  color: danger
-                      ? AppTheme.cinnabar.withOpacity(0.35)
-                      : accent
-                          ? AppTheme.jade.withOpacity(0.3)
-                          : AppTheme.hairline,
-                ),
-              ),
-              child: Icon(icon, size: 20, color: iconColor),
-            ),
-            const SizedBox(width: 12),
+            RzIconBadge(icon: icon, size: 34, color: color),
+            const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -491,31 +446,32 @@ class RzMenuRow extends StatelessWidget {
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 14.5,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w600,
-                      color: danger ? AppTheme.cinnabarDeep : AppTheme.ink,
-                      letterSpacing: 0.3,
+                      color: danger ? AppTheme.errorDeep : AppTheme.ink,
+                      letterSpacing: 0,
+                      height: 1.35,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 1),
                   Text(
                     subtitle,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       color: AppTheme.muted,
-                      height: 1.45,
+                      height: 1.42,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 4),
             const Icon(
               Icons.chevron_right_rounded,
-              size: 19,
-              color: AppTheme.muted,
+              size: 18,
+              color: AppTheme.faint,
             ),
           ],
         ),
@@ -524,10 +480,10 @@ class RzMenuRow extends StatelessWidget {
   }
 }
 
-/// 提示条的色调。
+/// 提示条色调。
 enum RzNoteTone { neutral, accent, success, warn }
 
-/// 提示条：淡染底 + 左侧粗竖线，替代通用圆角信息框。
+/// 提示条：淡底圆角 + 小图标，比旧版左侧粗线更轻盈。
 class RzInfoNote extends StatelessWidget {
   final String text;
   final RzNoteTone tone;
@@ -543,61 +499,62 @@ class RzInfoNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     late final Color bg;
-    late final Color rule;
+    late final Color fg;
+    late final IconData icon;
     switch (tone) {
       case RzNoteTone.accent:
-        bg = AppTheme.cinnabarWash;
-        rule = AppTheme.cinnabar;
+        bg = AppTheme.primaryWash;
+        fg = AppTheme.primaryDeep;
+        icon = Icons.info_rounded;
         break;
       case RzNoteTone.success:
-        bg = AppTheme.jadeWash;
-        rule = AppTheme.jade;
+        bg = AppTheme.successWash;
+        fg = AppTheme.success;
+        icon = Icons.check_circle_rounded;
         break;
       case RzNoteTone.warn:
-        bg = AppTheme.ochreWash;
-        rule = AppTheme.ochre;
+        bg = AppTheme.warnWash;
+        fg = AppTheme.warn;
+        icon = Icons.warning_rounded;
         break;
       case RzNoteTone.neutral:
-        bg = AppTheme.paperDeep;
-        rule = AppTheme.inkSoft;
+        bg = AppTheme.surfaceAlt;
+        fg = AppTheme.muted;
+        icon = Icons.info_rounded;
         break;
     }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(3),
-      child: Container(
+    return Container(
+      padding: EdgeInsets.fromLTRB(11, 9, trailing == null ? 12 : 4, 9),
+      decoration: BoxDecoration(
         color: bg,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 2.5, color: rule),
-              Expanded(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(12, 11, trailing == null ? 12 : 4, 11),
-                  child: Text(
-                    text,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      height: 1.65,
-                      color: AppTheme.inkSoft,
-                    ),
-                  ),
-                ),
-              ),
-              if (trailing != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 4),
-                  child: trailing,
-                ),
-            ],
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1.5),
+            child: Icon(icon, size: 14, color: fg),
           ),
-        ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 11.5,
+                height: 1.55,
+                color: AppTheme.inkSoft,
+              ),
+            ),
+          ),
+          if (trailing != null) trailing!,
+        ],
       ),
     );
   }
 }
 
-/// 小标签（分类等）。
+/// 小标签（分类等）：圆角胶囊、浅灰底，不给边框。
 class RzTag extends StatelessWidget {
   final String text;
   final Color? color;
@@ -606,28 +563,28 @@ class RzTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = color ?? AppTheme.inkSoft;
+    final c = color ?? AppTheme.muted;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(3),
-        border: Border.all(color: c.withOpacity(0.45), width: 1),
+        color: c.withOpacity(0.10),
+        borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 10.5,
+          fontSize: 10,
           height: 1.3,
           color: c,
-          letterSpacing: 0.4,
-          fontWeight: FontWeight.w500,
+          letterSpacing: 0.1,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
   }
 }
 
-/// 入场动效容器：一次编排好的错峰上浮 + 淡入（间隔 70~100ms）。
+/// 入场动效容器：短促上浮 + 淡入（220ms），可设延迟做错峰。
 /// 系统开启「减少动态效果」时直接呈现终态。
 class RzReveal extends StatefulWidget {
   final Widget child;
@@ -638,7 +595,7 @@ class RzReveal extends StatefulWidget {
     Key? key,
     required this.child,
     this.delayMs = 0,
-    this.dy = 14,
+    this.dy = 8,
   }) : super(key: key);
 
   @override
@@ -656,7 +613,7 @@ class _RzRevealState extends State<RzReveal> with SingleTickerProviderStateMixin
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 420),
+      duration: const Duration(milliseconds: 220),
     );
     _curve = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
   }
@@ -705,15 +662,50 @@ class _RzRevealState extends State<RzReveal> with SingleTickerProviderStateMixin
   }
 }
 
-/// 空态：方印 + 标题 + 说明。
+/// 密码掩码圆点：固定 8 个圆点，不暴露真实密码长度，跨字体观感一致。
+class RzMaskDots extends StatelessWidget {
+  final int count;
+  final double size;
+  final double gap;
+  final Color? color;
+
+  const RzMaskDots({
+    Key? key,
+    this.count = 8,
+    this.size = 4,
+    this.gap = 3.5,
+    this.color,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(
+        count,
+        (i) => Container(
+          width: size,
+          height: size,
+          margin: EdgeInsets.only(right: i == count - 1 ? 0 : gap),
+          decoration: BoxDecoration(
+            color: color ?? AppTheme.muted,
+            shape: BoxShape.circle,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 空态：淡蓝圆角图标块 + 标题 + 说明。
 class RzEmptyState extends StatelessWidget {
-  final String seal;
+  final IconData icon;
   final String title;
   final String? hint;
 
   const RzEmptyState({
     Key? key,
-    this.seal = '空',
+    this.icon = Icons.key_rounded,
     required this.title,
     this.hint,
   }) : super(key: key);
@@ -722,26 +714,30 @@ class RzEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(28),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SealMark(text: seal, size: 58, filled: false),
-            const SizedBox(height: 18),
+            RzIconBadge(icon: icon, size: 56),
+            const SizedBox(height: 12),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: AppTheme.serifText(18, letterSpacing: 1.3),
+              style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.ink,
+              ),
             ),
             if (hint != null) ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
                 hint!,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 12,
                   color: AppTheme.muted,
-                  height: 1.6,
+                  height: 1.5,
                 ),
               ),
             ],

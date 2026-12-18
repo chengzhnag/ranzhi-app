@@ -45,25 +45,30 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     return RzScaffold(
-      eyebrow: '全局 · GLOBAL',
+      eyebrow: '全局',
       title: '设置',
-      caption: '只放全 App 共用的服务器配置；模块自己的设置在各模块内。',
+      caption: '全 App 共用的 WebDAV 服务器；各模块在模块内设置里自行选用',
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
           : ListView(
               // 底部留白，避免最后一项被悬浮 Tab 挡住。
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 112),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
               children: [
                 const RzReveal(
                   delayMs: 0,
                   child: RzSectionTitle(
-                    index: '01',
                     title: 'WebDAV 服务器',
-                    subtitle: '全局账号，可添加多个；各模块在模块内设置里自行选用并指定目录',
+                    subtitle: '可添加多个账号，供各模块绑定并指定自己的目录',
                   ),
                 ),
                 RzReveal(
-                  delayMs: 70,
+                  delayMs: 50,
                   child: _accounts.isEmpty
                       ? const RzInfoNote(
                           text: '还没有 WebDAV 服务器，点击下方按钮添加。',
@@ -73,38 +78,43 @@ class _SettingsPageState extends State<SettingsPage> {
                             children: [
                               for (int i = 0; i < _accounts.length; i++) ...[
                                 if (i > 0)
-                                  const Divider(height: 1, indent: 64),
+                                  const Divider(height: 1, indent: 58),
                                 _accountRow(_accounts[i], i + 1),
                               ],
                             ],
                           ),
                         ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 RzReveal(
-                  delayMs: 140,
+                  delayMs: 100,
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.add, size: 20),
+                    style: OutlinedButton.styleFrom(
+                      primary: AppTheme.primary,
+                      side: const BorderSide(color: AppTheme.hairlineStrong),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text('添加 WebDAV 服务器'),
                     onPressed: () => _editAccount(),
                   ),
                 ),
-                const SizedBox(height: 26),
+                const SizedBox(height: 16),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: const [
                     Padding(
-                      padding: EdgeInsets.only(top: 3),
-                      child: Icon(Icons.info_outline, size: 14, color: AppTheme.muted),
+                      padding: EdgeInsets.only(top: 1.5),
+                      child: Icon(Icons.info_outline_rounded,
+                          size: 13, color: AppTheme.faint),
                     ),
-                    SizedBox(width: 6),
+                    SizedBox(width: 5),
                     Expanded(
                       child: Text(
-                        '模块自己的配置（同步目录、自动锁定、主密码、备份等）请进入对应模块，点右上角设置图标。',
+                        '同步目录、自动锁定、主密码、备份等属于模块配置，请进入对应模块点右上角设置图标。',
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 11,
                           color: AppTheme.muted,
-                          height: 1.6,
+                          height: 1.5,
                         ),
                       ),
                     ),
@@ -120,21 +130,11 @@ class _SettingsPageState extends State<SettingsPage> {
     return InkWell(
       onTap: () => _editAccount(account),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 13, 10, 13),
+        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
         child: Row(
           children: [
-            Container(
-              width: 38,
-              height: 38,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppTheme.paperDeep,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: AppTheme.hairline),
-              ),
-              child: const Icon(Icons.cloud_outlined, size: 20, color: AppTheme.ink),
-            ),
-            const SizedBox(width: 12),
+            const RzIconBadge(icon: Icons.cloud_outlined, size: 34),
+            const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -147,25 +147,24 @@ class _SettingsPageState extends State<SettingsPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 14.5,
+                            fontSize: 13.5,
                             fontWeight: FontWeight.w600,
                             color: AppTheme.ink,
-                            letterSpacing: 0.3,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       Text(
                         index.toString().padLeft(2, '0'),
-                        style: AppTheme.serifText(
-                          11,
-                          color: AppTheme.muted,
-                          letterSpacing: 1.0,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppTheme.faint,
+                          fontFeatures: AppTheme.tabular,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 3),
+                  const SizedBox(height: 2),
                   Text(
                     base.isEmpty
                         ? account.serverUrl
@@ -173,19 +172,19 @@ class _SettingsPageState extends State<SettingsPage> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       color: AppTheme.muted,
-                      height: 1.45,
+                      height: 1.4,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 2),
             const Icon(
               Icons.chevron_right_rounded,
-              size: 19,
-              color: AppTheme.muted,
+              size: 18,
+              color: AppTheme.faint,
             ),
           ],
         ),

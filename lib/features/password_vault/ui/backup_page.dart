@@ -94,7 +94,7 @@ class _BackupPageState extends State<BackupPage> {
             child: const Text('取消'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(primary: AppTheme.cinnabarDeep),
+            style: ElevatedButton.styleFrom(primary: AppTheme.error),
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('继续'),
           ),
@@ -162,34 +162,34 @@ class _BackupPageState extends State<BackupPage> {
               children: [
                 const Text(
                   '先验证本机当前主密码，再输入导出那份备份时用的主密码（同一台设备、没改过密码的话两者相同）。',
-                  style: TextStyle(fontSize: 13, height: 1.6),
+                  style: TextStyle(fontSize: 12.5, height: 1.55),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 TextField(
                   controller: curCtrl,
                   obscureText: obscure,
                   autofocus: true,
                   decoration: InputDecoration(
                     labelText: '本机当前主密码',
-                    prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                    prefixIcon: const Icon(Icons.lock_outline, size: 18),
                     suffixIcon: IconButton(
                       icon: Icon(
                         obscure
                             ? Icons.visibility_off_outlined
                             : Icons.visibility_outlined,
-                        size: 20,
+                        size: 18,
                       ),
                       onPressed: () => setDlgState(() => obscure = !obscure),
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 TextField(
                   controller: bakCtrl,
                   obscureText: obscure,
                   decoration: const InputDecoration(
                     labelText: '备份文件的主密码',
-                    prefixIcon: Icon(Icons.history_rounded, size: 20),
+                    prefixIcon: Icon(Icons.history_rounded, size: 18),
                   ),
                   onSubmitted: (_) => Navigator.of(ctx).pop(
                     _RestoreInput(curCtrl.text, bakCtrl.text),
@@ -231,7 +231,7 @@ class _BackupPageState extends State<BackupPage> {
             '• 安全：文件本身是密文，没有主密码任何人都打不开；\n'
             '• 恢复：选择一个备份文件，输入「本机当前主密码」和「导出备份时的主密码」，校验通过后整体覆盖本机密码库，无法撤销；\n'
             '• 换机：新手机先设一个自己的主密码，再到这里点「从备份恢复」，分别输入两个主密码即可全部还原。',
-            style: TextStyle(fontSize: 13, height: 1.7),
+            style: TextStyle(fontSize: 12.5, height: 1.6),
           ),
         ),
         actions: [
@@ -250,23 +250,25 @@ class _BackupPageState extends State<BackupPage> {
       eyebrow: '模块 01 · 安全',
       title: '加密备份',
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         children: [
           RzReveal(
             delayMs: 0,
             child: RzInfoNote(
-              text: '备份文件（.rzbak）是密码库的加密数据，没有主密码打不开。',
+              text: '备份文件（.rzbak）是加密数据，没有主密码打不开。',
               trailing: IconButton(
                 tooltip: '备份说明',
-                icon: const Icon(Icons.help_outline_rounded, size: 19),
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.help_outline_rounded, size: 17),
                 color: AppTheme.muted,
                 onPressed: _showHelp,
               ),
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 14),
           RzReveal(
-            delayMs: 70,
+            delayMs: 40,
             child: RzSheet(
               child: Column(
                 children: [
@@ -276,7 +278,7 @@ class _BackupPageState extends State<BackupPage> {
                     subtitle: '生成 .rzbak 文件，自选保存位置',
                     onTap: _busy ? null : _export,
                   ),
-                  const Divider(height: 1, indent: 64),
+                  const Divider(height: 1, indent: 56),
                   RzMenuRow(
                     icon: Icons.settings_backup_restore_rounded,
                     title: '从备份恢复',
@@ -289,40 +291,27 @@ class _BackupPageState extends State<BackupPage> {
             ),
           ),
           if (_busy) ...[
-            const SizedBox(height: 24),
+            const SizedBox(height: 18),
             const Center(
               child: SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.2),
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
           ],
           if (_status != null) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             RzInfoNote(text: _status!, tone: RzNoteTone.success),
           ],
-          const SizedBox(height: 22),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.info_outline_rounded,
-                    size: 14, color: AppTheme.muted),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  '换机时：新手机设好主密码后，点「从备份恢复」并输入备份时的主密码即可还原。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
-                    height: 1.6,
-                  ),
-                ),
-              ),
-            ],
+          const SizedBox(height: 14),
+          const Text(
+            '换机时：新手机设好主密码后，点「从备份恢复」并输入备份时的主密码即可还原。',
+            style: TextStyle(
+              fontSize: 11,
+              color: AppTheme.muted,
+              height: 1.5,
+            ),
           ),
         ],
       ),

@@ -57,11 +57,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             child: const Text('继续编辑'),
           ),
           TextButton(
+            style: TextButton.styleFrom(primary: AppTheme.error),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text(
-              '放弃',
-              style: TextStyle(color: AppTheme.cinnabarDeep),
-            ),
+            child: const Text('放弃'),
           ),
         ],
       ),
@@ -148,11 +146,9 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             child: const Text('取消'),
           ),
           TextButton(
+            style: TextButton.styleFrom(primary: AppTheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text(
-              '删除',
-              style: TextStyle(color: AppTheme.cinnabarDeep),
-            ),
+            child: const Text('删除'),
           ),
         ],
       ),
@@ -179,8 +175,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           if (_isEdit)
             IconButton(
               tooltip: '删除',
-              icon: const Icon(Icons.delete_outline),
-              color: AppTheme.cinnabarDeep,
+              icon: const Icon(Icons.delete_outline_rounded, size: 21),
+              color: AppTheme.error,
               onPressed: _delete,
             ),
         ],
@@ -189,7 +185,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           child: Form(
             key: _formKey,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
                 RzReveal(
                   delayMs: 0,
@@ -197,7 +193,6 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const RzSectionTitle(
-                        index: '01',
                         title: '基本信息',
                         subtitle: '起一个一眼认得出的名字，并选择分类',
                       ),
@@ -206,18 +201,18 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                         decoration: const InputDecoration(
                           labelText: '标题 *',
                           hintText: '例如：微信、支付宝',
-                          prefixIcon: Icon(Icons.title_rounded, size: 20),
+                          prefixIcon: Icon(Icons.title_rounded, size: 18),
                         ),
                         textInputAction: TextInputAction.next,
                         validator: (v) =>
                             (v == null || v.trim().isEmpty) ? '请输入标题' : null,
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       DropdownButtonFormField<String>(
                         value: _category,
                         decoration: const InputDecoration(
                           labelText: '分类',
-                          prefixIcon: Icon(Icons.sell_outlined, size: 20),
+                          prefixIcon: Icon(Icons.sell_outlined, size: 18),
                         ),
                         dropdownColor: AppTheme.surface,
                         icon: const Icon(Icons.expand_more_rounded),
@@ -227,7 +222,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                                   child: Text(
                                     c,
                                     style: const TextStyle(
-                                      fontSize: 14,
+                                      fontSize: 13.5,
                                       color: AppTheme.ink,
                                     ),
                                   ),
@@ -238,14 +233,13 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 18),
                 RzReveal(
-                  delayMs: 70,
+                  delayMs: 50,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const RzSectionTitle(
-                        index: '02',
                         title: '凭据',
                         subtitle: '登录账号与密码；密码可用生成器随机生成',
                       ),
@@ -254,23 +248,23 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                         decoration: const InputDecoration(
                           labelText: '账号',
                           hintText: '手机号 / 邮箱 / 用户名',
-                          prefixIcon: Icon(Icons.person_outline, size: 20),
+                          prefixIcon: Icon(Icons.person_outline, size: 18),
                         ),
                         textInputAction: TextInputAction.next,
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 10),
                       TextFormField(
                         controller: _passwordController,
                         obscureText: !_showPassword,
                         style: const TextStyle(
                           fontFamily: AppTheme.mono,
-                          fontSize: 14.5,
-                          letterSpacing: 0.6,
+                          fontSize: 13,
+                          letterSpacing: 0.3,
                           color: AppTheme.ink,
                         ),
                         decoration: InputDecoration(
                           labelText: '密码 *',
-                          prefixIcon: const Icon(Icons.key_outlined, size: 20),
+                          prefixIcon: const Icon(Icons.key_outlined, size: 18),
                           errorText: _passwordError,
                           suffixIcon: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -281,14 +275,14 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                                   _showPassword
                                       ? Icons.visibility_off_outlined
                                       : Icons.visibility_outlined,
-                                  size: 20,
+                                  size: 18,
                                 ),
                                 onPressed: () => setState(
                                     () => _showPassword = !_showPassword),
                               ),
                               IconButton(
                                 tooltip: '生成强密码',
-                                icon: const Icon(Icons.casino_outlined, size: 20),
+                                icon: const Icon(Icons.casino_outlined, size: 18),
                                 onPressed: _openGenerator,
                               ),
                             ],
@@ -300,14 +294,13 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 18),
                 RzReveal(
-                  delayMs: 130,
+                  delayMs: 100,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const RzSectionTitle(
-                        index: '03',
                         title: '备注',
                         subtitle: '安全问题、绑定信息等（可选）',
                       ),
@@ -323,12 +316,12 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 30),
+                const SizedBox(height: 20),
                 RzReveal(
-                  delayMs: 180,
+                  delayMs: 140,
                   child: ElevatedButton.icon(
                     onPressed: _save,
-                    icon: const Icon(Icons.check_rounded, size: 20),
+                    icon: const Icon(Icons.check_rounded, size: 18),
                     label: Text(_isEdit ? '保存修改' : '保存到密码库'),
                   ),
                 ),
