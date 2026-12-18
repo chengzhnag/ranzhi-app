@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/utils/secure_clipboard.dart';
 import '../../../core/utils/screen_guard.dart';
@@ -7,7 +8,10 @@ import '../data/password_generator.dart';
 
 /// 强密码生成器页：长度可调、字符类型可选、一键生成、复制或回填。
 class GeneratorPage extends StatefulWidget {
-  const GeneratorPage({Key? key}) : super(key: key);
+  /// 是否显示右上角「使用」按钮（把生成的密码回填给上一页）。
+  /// 从密码列表直接打开时没有可回填的地方，传 false 避免出现点了没反应的按钮。
+  final bool canReturn;
+  const GeneratorPage({Key? key, this.canReturn = true}) : super(key: key);
 
   @override
   State<GeneratorPage> createState() => _GeneratorPageState();
@@ -32,13 +36,17 @@ class _GeneratorPageState extends State<GeneratorPage> {
 
   Future<void> _copy() async {
     await SecureClipboard.copyWithAutoClear(_password);
+    HapticFeedback.lightImpact();
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('密码已复制，30 秒后自动清空剪贴板'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('已复制密码，30 秒后自动清空剪贴板'),
+            duration: Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
     }
   }
 
@@ -49,7 +57,7 @@ class _GeneratorPageState extends State<GeneratorPage> {
       appBar: AppBar(
         title: const Text('强密码生成器'),
         actions: [
-          if (Navigator.of(context).canPop())
+          if (widget.canReturn && Navigator.of(context).canPop())
             TextButton(
               onPressed: () => Navigator.of(context).pop(_password),
               child: const Text('使用'),

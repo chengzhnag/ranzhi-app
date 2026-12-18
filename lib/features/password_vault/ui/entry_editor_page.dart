@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/utils/screen_guard.dart';
+import '../../../shared/theme.dart';
 import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
 import 'generator_page.dart';
@@ -32,6 +33,37 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   String? _passwordError;
 
   bool get _isEdit => widget.entry != null;
+
+  /// 相比打开页面时是否有改动（返回时用来判断要不要弹"放弃修改"）。
+  bool get _isDirty {
+    final e = widget.entry;
+    return _titleController.text != (e?.title ?? '') ||
+        _usernameController.text != (e?.username ?? '') ||
+        _passwordController.text != (e?.password ?? '') ||
+        _noteController.text != (e?.note ?? '') ||
+        _category != (e?.category ?? '其他');
+  }
+
+  Future<bool> _confirmDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('放弃修改？'),
+        content: const Text('当前填写的内容还没有保存，返回后将丢失。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('继续编辑'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('放弃', style: TextStyle(color: AppTheme.error)),
+          ),
+        ],
+      ),
+    );
+    return discard == true;
+  }
 
   @override
   void initState() {
@@ -93,7 +125,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       await widget.repository.insert(entry);
     }
     if (!mounted) return;
-    Navigator.of(context).pop(true);
+    Navigator.of(context).pop('saved');
   }
 
   Future<void> _delete() async {
@@ -119,13 +151,19 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     if (ok == true) {
       await widget.repository.delete(id);
       if (!mounted) return;
-      Navigator.of(context).pop(true);
+      Navigator.of(context).pop('deleted');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return WillPopScope(
+      // 有未保存的改动时，返回前先确认，避免手滑丢失。
+      onWillPop: () async {
+        if (!_isDirty) return true;
+        return _confirmDiscard();
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(_isEdit ? '编辑密码' : '新增密码'),
         actions: [
@@ -226,6 +264,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

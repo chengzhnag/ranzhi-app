@@ -214,6 +214,30 @@ class _BackupPageState extends State<BackupPage> {
     return result;
   }
 
+  void _showHelp() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('备份说明'),
+        content: const SingleChildScrollView(
+          child: Text(
+            '• 导出：把密码库的加密数据存成一个 .rzbak 文件，你可以放到网盘、发给自己或拷到电脑；\n'
+            '• 安全：文件本身是密文，没有主密码任何人都打不开；\n'
+            '• 恢复：选择一个备份文件，输入「本机当前主密码」和「导出备份时的主密码」，校验通过后整体覆盖本机密码库，无法撤销；\n'
+            '• 换机：新手机先随便设置一个主密码，再到这里点「从备份恢复」，分别输入两个主密码即可全部还原。',
+            style: TextStyle(fontSize: 13, height: 1.6),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -222,22 +246,31 @@ class _BackupPageState extends State<BackupPage> {
         padding: const EdgeInsets.all(20),
         children: [
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
             decoration: BoxDecoration(
               color: Colors.blue.shade50,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: Colors.blue.shade100),
             ),
-            child: Text(
-              '备份文件（.rzbak）就是密码库的加密数据，可以用当前主密码还原。\n'
-              '• 导出后你可以存到网盘、发给自己或拷到电脑；\n'
-              '• 任何人拿到文件没有主密码都打不开；\n'
-              '• 恢复时要求主密码与备份时一致，详见页面底部换机说明。',
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.6,
-                color: Colors.blueGrey.shade800,
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '备份文件（.rzbak）是密码库的加密数据，没有主密码打不开。',
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.5,
+                      color: Colors.blueGrey.shade800,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '备份说明',
+                  icon: const Icon(Icons.help_outline, size: 20),
+                  color: Colors.blueGrey.shade700,
+                  onPressed: _showHelp,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 24),
@@ -277,8 +310,7 @@ class _BackupPageState extends State<BackupPage> {
           ],
           const SizedBox(height: 20),
           Text(
-            '换机恢复提示：新手机先设置一个自己的主密码，再到这里点「从备份恢复」，'
-            '文件选好备份，分别输入新手机的主密码和导出备份时的主密码，即可全部还原。',
+            '换机时：新手机设好主密码后，点「从备份恢复」并输入备份时的主密码即可还原。',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.6),
           ),
         ],

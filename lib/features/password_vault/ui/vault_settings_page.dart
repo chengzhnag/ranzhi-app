@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/storage/secure_store.dart';
+import '../../../core/storage/vault_database.dart';
 import '../../../shared/theme.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/ui/sync_settings_page.dart';
+import '../data/vault_repository.dart';
 import 'backup_page.dart';
 import 'change_master_page.dart';
+import 'generator_page.dart';
+import 'stats_page.dart';
 
 /// 密码库模块自己的设置页（从密码列表右上角进入）。
 /// 这里只放「只属于密码库」的配置：后台自动锁、主密码、备份、同步绑定；
@@ -51,6 +55,20 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
   Future<void> _openBackup() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const BackupPage()),
+    );
+  }
+
+  Future<void> _openGenerator() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const GeneratorPage(canReturn: false)),
+    );
+  }
+
+  Future<void> _openStats() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => StatsPage(repository: VaultRepository(vaultDatabase)),
+      ),
     );
   }
 
@@ -195,6 +213,35 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
                     fontSize: 12,
                     color: Colors.grey.shade600,
                     height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                _sectionTitle('工具', '密码库模块常用工具'),
+                Card(
+                  elevation: 1,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.casino_outlined,
+                            color: AppTheme.primary),
+                        title: const Text('强密码生成器'),
+                        subtitle: const Text('生成随机强密码，可复制使用'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _openGenerator,
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.bar_chart_outlined,
+                            color: AppTheme.primary),
+                        title: const Text('统计'),
+                        subtitle: const Text('按分类查看密码数量与强度分布'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _openStats,
+                      ),
+                    ],
                   ),
                 ),
               ],

@@ -25,12 +25,17 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   VaultRepository? _repo;
   int? _count;
 
+  /// 首页显示的同步状态：成功/失败/上次同步时间，避免自动同步失败用户毫无感知。
+  String? _syncNote;
+  bool _syncFailed = false;
+
   @override
   void initState() {
     super.initState();
     _repo = widget.repository ??
         (vaultDatabase.isOpen ? VaultRepository(vaultDatabase) : null);
     _loadCount();
+    _loadSyncInfo();
     _maybeAutoSync();
     // 自动锁定（切后台超时）会在任意页面触发，这里同步清掉首页的会话状态。
     Session.lockTick.addListener(_onLocked);
@@ -50,8 +55,35 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     });
   }
 
+  String _fmtTime(DateTime t) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    final now = DateTime.now();
+    final sameDay = now.year == t.year && now.month == t.month && now.day == t.day;
+    final hm = '${two(t.hour)}:${two(t.minute)}';
+    return sameDay ? hm : '${t.month}-${t.day} $hm';
+  }
+
+  /// 读取已配置同步时的上次成功时间，先给首页一个静态状态。
+  Future<void> _loadSyncInfo() async {
+    try {
+      final resolved = await SecureStore.resolveVaultSync();
+      if (resolved == null) return;
+      final time = await SecureStore.readSyncTime(resolved.remotePath);
+      if (!mounted) return;
+      setState(() {
+        _syncFailed = false;
+        _syncNote = time == null
+            ? '云同步已开启 · 尚未同步过'
+            : '云同步 · 上次成功 ${_fmtTime(time)}';
+      });
+    } catch (_) {
+      // 读取失败不影响首页展示
+    }
+  }
+
   /// 若已配置密码库同步且开启自动同步（本次会话已解锁、内存有密钥），
-  /// 静默同步一次本地改动。冲突时不弹窗、直接取消，交给用户手动处理。
+  /// 静默同步一次本地改动。冲突时不弹窗、直接取消，交给用户手动处理；
+  /// 无论成功失败都在首页显示状态，避免失败无感知。
   Future<void> _maybeAutoSync() async {
     final resolved = await SecureStore.resolveVaultSync();
     if (resolved == null || !resolved.autoSync) return;
@@ -71,6 +103,25 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         resolveConflict: () async => ConflictChoice.cancel,
       );
       debugPrint('[自动同步] ${result.message}');
+      if (!mounted) return;
+      setState(() {
+        if (result.success) {
+          _syncFailed = false;
+          _syncNote = result.decision == SyncDecision.upToDate
+              ? '云同步 · ${_fmtTime(DateTime.now())} 已是最新'
+              : '云同步 · 上次成功 ${_fmtTime(DateTime.now())}';
+        } else {
+          _syncFailed = true;
+          _syncNote = '自动同步失败：${result.message}';
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _syncFailed = true;
+          _syncNote = '自动同步失败：$e';
+        });
+      }
     } finally {
       repo.close();
     }
@@ -160,7 +211,35 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
               '数据只存在本机，安全由你掌控',
               style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
             ),
-            const SizedBox(height: 24),
+            if (_syncNote != null) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Icon(
+                    _syncFailed
+                        ? Icons.cloud_off_outlined
+                        : Icons.cloud_done_outlined,
+                    size: 15,
+                    color: _syncFailed ? AppTheme.error : AppTheme.accent,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _syncNote!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: _syncFailed
+                            ? AppTheme.error
+                            : Colors.grey.shade600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 20),
             Expanded(
               child: GridView.count(
                 crossAxisCount: 2,

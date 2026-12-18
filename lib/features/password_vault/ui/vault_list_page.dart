@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
@@ -9,9 +11,8 @@ import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
 import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
+import 'entry_detail_page.dart';
 import 'entry_editor_page.dart';
-import 'generator_page.dart';
-import 'stats_page.dart';
 import 'vault_settings_page.dart';
 
 /// 密码库列表页：搜索、条目列表、显示隐藏、一键复制、增删改入口。
@@ -29,6 +30,7 @@ class _VaultListPageState extends State<VaultListPage> {
   String _keyword = '';
   bool _loading = true;
   bool _biometricOn = false;
+  Timer? _searchDebounce;
   final Set<int> _revealed = {}; // 记录哪些条目的密码被临时显示
   final LocalAuthentication _localAuth = LocalAuthentication();
 
@@ -36,7 +38,7 @@ class _VaultListPageState extends State<VaultListPage> {
   void initState() {
     super.initState();
     ScreenGuard.enable();
-    _load();
+    _load(showSpinner: true);
     _loadBiometricState();
   }
 
@@ -82,19 +84,33 @@ class _VaultListPageState extends State<VaultListPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> _copyAccount(String username) async {
+    await Clipboard.setData(ClipboardData(text: username));
+    HapticFeedback.lightImpact();
+    _toast('已复制账号');
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    setState(() => _loading = true);
+  /// 加载列表。[showSpinner] 只在首次进入时显示整页加载，搜索时不闪烁。
+  Future<void> _load({bool showSpinner = false}) async {
+    if (showSpinner) setState(() => _loading = true);
     final list = await widget.repository.queryAll(keyword: _keyword);
     if (mounted) {
       setState(() {
@@ -104,8 +120,24 @@ class _VaultListPageState extends State<VaultListPage> {
     }
   }
 
+  /// 搜索输入防抖：停下来 150ms 再查，避免每敲一个字都刷新一次。
+  void _onSearchChanged(String value) {
+    _keyword = value;
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 150), () {
+      if (mounted) _load();
+    });
+  }
+
+  void _onResult(String? result) {
+    if (result == null) return;
+    _load();
+    _toast(result == 'deleted' ? '已删除' : '已保存');
+  }
+
   Future<void> _openEditor({VaultEntry? entry}) async {
-    final result = await Navigator.of(context).push<bool>(
+    final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => EntryEditorPage(
           repository: widget.repository,
@@ -113,14 +145,20 @@ class _VaultListPageState extends State<VaultListPage> {
         ),
       ),
     );
-    // 返回 true 表示有改动（新增/编辑/删除），刷新列表。
-    if (result == true) _load();
+    _onResult(result);
   }
 
-  Future<void> _openGenerator() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const GeneratorPage()),
+  /// 点条目先看只读详情，详情页里再点编辑，避免一碰就改。
+  Future<void> _openDetail(VaultEntry entry) async {
+    final result = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => EntryDetailPage(
+          repository: widget.repository,
+          entry: entry,
+        ),
+      ),
     );
+    _onResult(result);
   }
 
   Future<void> _openSettings() async {
@@ -129,13 +167,8 @@ class _VaultListPageState extends State<VaultListPage> {
     );
   }
 
-  Future<void> _openStats() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => StatsPage(repository: widget.repository)),
-    );
-  }
-
-  Future<void> _confirmDelete(VaultEntry entry) async {
+  /// 弹确认框；确认返回 true。
+  Future<bool> _askDelete(VaultEntry entry) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -153,10 +186,20 @@ class _VaultListPageState extends State<VaultListPage> {
         ],
       ),
     );
-    if (ok == true && entry.id != null) {
-      await widget.repository.delete(entry.id!);
-      _load();
-    }
+    return ok == true;
+  }
+
+  Future<void> _deleteEntry(VaultEntry entry) async {
+    if (entry.id == null) return;
+    await widget.repository.delete(entry.id!);
+    _load();
+    _toast('已删除「${entry.title}」');
+  }
+
+  /// 长按删除：先确认再删。
+  Future<void> _confirmDelete(VaultEntry entry) async {
+    if (!await _askDelete(entry)) return;
+    await _deleteEntry(entry);
   }
 
   @override
@@ -174,16 +217,6 @@ class _VaultListPageState extends State<VaultListPage> {
               color: _biometricOn ? AppTheme.primary : null,
             ),
             onPressed: _toggleBiometric,
-          ),
-          IconButton(
-            tooltip: '统计',
-            icon: const Icon(Icons.bar_chart_outlined),
-            onPressed: _openStats,
-          ),
-          IconButton(
-            tooltip: '强密码生成器',
-            icon: const Icon(Icons.casino_outlined),
-            onPressed: _openGenerator,
           ),
           IconButton(
             tooltip: '密码库设置',
@@ -207,15 +240,13 @@ class _VaultListPageState extends State<VaultListPage> {
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           _searchController.clear();
-                          setState(() => _keyword = '');
+                          _keyword = '';
+                          setState(() {});
                           _load();
                         },
                       ),
               ),
-              onChanged: (value) {
-                setState(() => _keyword = value);
-                _load();
-              },
+              onChanged: _onSearchChanged,
             ),
           ),
           Expanded(
@@ -262,7 +293,7 @@ class _VaultListPageState extends State<VaultListPage> {
 
   Widget _buildItem(VaultEntry entry) {
     final revealed = _revealed.contains(entry.id);
-    return Card(
+    final card = Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
         leading: CircleAvatar(
@@ -277,7 +308,30 @@ class _VaultListPageState extends State<VaultListPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (entry.username.isNotEmpty)
-              Text(entry.username, style: const TextStyle(fontSize: 12)),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      entry.username,
+                      style: const TextStyle(fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () => _copyAccount(entry.username),
+                    child: Padding(
+                      padding: const EdgeInsets.all(3),
+                      child: Icon(
+                        Icons.copy_rounded,
+                        size: 14,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             const SizedBox(height: 2),
             Text(
               revealed ? entry.password : '••••••••',
@@ -290,7 +344,7 @@ class _VaultListPageState extends State<VaultListPage> {
           ],
         ),
         isThreeLine: entry.username.isNotEmpty,
-        onTap: () => _openEditor(entry: entry),
+        onTap: () => _openDetail(entry),
         trailing: SizedBox(
           width: 96,
           child: Row(
@@ -314,14 +368,8 @@ class _VaultListPageState extends State<VaultListPage> {
                 icon: const Icon(Icons.copy_all_outlined),
                 onPressed: () async {
                   await SecureClipboard.copyWithAutoClear(entry.password);
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('密码已复制，30 秒后自动清空剪贴板'),
-                        duration: Duration(seconds: 2),
-                      ),
-                    );
-                  }
+                  HapticFeedback.lightImpact();
+                  _toast('已复制密码，30 秒后自动清空剪贴板');
                 },
               ),
             ],
@@ -329,6 +377,32 @@ class _VaultListPageState extends State<VaultListPage> {
         ),
         onLongPress: () => _confirmDelete(entry),
       ),
+    );
+
+    // 左滑删除（带确认），比长按更容易发现。
+    return Dismissible(
+      key: ValueKey('entry_${entry.id}'),
+      direction: DismissDirection.endToStart,
+      confirmDismiss: (_) => _askDelete(entry),
+      onDismissed: (_) => _deleteEntry(entry),
+      background: Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        alignment: Alignment.centerRight,
+        decoration: BoxDecoration(
+          color: AppTheme.error,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: const [
+            Icon(Icons.delete_outline, color: Colors.white),
+            SizedBox(width: 6),
+            Text('删除', style: TextStyle(color: Colors.white)),
+          ],
+        ),
+      ),
+      child: card,
     );
   }
 }
