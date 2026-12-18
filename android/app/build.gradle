@@ -90,4 +90,6 @@ flutter {
 
 dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
+    // FlutterFragmentActivity + Theme.MaterialComponents 必需，否则启动闪退
+    implementation 'com.google.android.material:material:1.6.1'
 }

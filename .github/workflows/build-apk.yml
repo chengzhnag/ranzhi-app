@@ -110,7 +110,7 @@ jobs:
           cd build/app/outputs/flutter-apk
           for f in app-*-release.apk; do
             abi=$(echo "$f" | sed -E 's/app-(.*)-release\.apk/\1/')
-            mv "$f" "然之-${VERSION}-${abi}.apk"
+            mv "$f" "ranzhi-${VERSION}-${abi}.apk"
           done
           ls -lh
 
