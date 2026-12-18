@@ -64,16 +64,6 @@ android {
         versionName flutterVersionName
     }
 
-    // 关键修复：强制解压 native so 到文件系统再加载。
-    // 默认 false（直接从 APK mmap 加载）会导致 libsqlcipher.so 在部分机型
-    // 加载时 native 崩溃（SIGSEGV），App 一启动就闪退且无 Java 日志。
-    // 与 AndroidManifest 的 android:extractNativeLibs="true" 双保险。
-    packagingOptions {
-        jniLibs {
-            useLegacyPackaging true
-        }
-    }
-
     signingConfigs {
         release {
             if (keystorePropertiesFile.exists()) {

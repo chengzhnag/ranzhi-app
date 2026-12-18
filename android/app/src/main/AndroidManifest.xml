@@ -10,8 +10,7 @@
         android:name=".RanzhiApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
-        android:fullBackupContent="false"
-        android:extractNativeLibs="true">
+        android:fullBackupContent="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"

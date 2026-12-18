@@ -26,30 +26,14 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        RanzhiApplication.mark("configureFlutterEngine 进入（诊断版：手动逐个注册）")
+        RanzhiApplication.mark("configureFlutterEngine 进入")
 
-        // 故意不调用 super.configureFlutterEngine()，改为手动逐个注册，便于定位。
-        // Flutter 3.0 中 super 的默认实现就是 GeneratedPluginRegistrant.registerWith()。
+        // 默认自动注册所有插件（v1.0.7 起已移除 sqflite_sqlcipher，
+        // 只剩 flutter_secure_storage / path_provider 等安全插件）。
+        super.configureFlutterEngine(flutterEngine)
+        RanzhiApplication.mark("configureFlutterEngine 插件注册完成")
 
-        RanzhiApplication.mark("准备注册 [1/3] flutter_secure_storage")
-        flutterEngine.plugins.add(
-            com.it_nomads.fluttersecurestorage.FlutterSecureStoragePlugin()
-        )
-        RanzhiApplication.mark("[1/3] flutter_secure_storage 注册完成")
-
-        RanzhiApplication.mark("准备注册 [2/3] path_provider_android")
-        flutterEngine.plugins.add(
-            io.flutter.plugins.pathprovider.PathProviderPlugin()
-        )
-        RanzhiApplication.mark("[2/3] path_provider_android 注册完成")
-
-        RanzhiApplication.mark("准备注册 [3/3] sqflite_sqlcipher")
-        flutterEngine.plugins.add(
-            com.davidmartos96.sqflite_sqlcipher.SqfliteSqlCipherPlugin()
-        )
-        RanzhiApplication.mark("[3/3] sqflite_sqlcipher 注册完成")
-
-        RanzhiApplication.mark("所有插件注册完成，注册 screen_guard 通道")
+        RanzhiApplication.mark("注册 screen_guard 通道")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {

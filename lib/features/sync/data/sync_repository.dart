@@ -73,12 +73,10 @@ class SyncRepository {
     required Future<ConflictChoice> Function() resolveConflict,
   }) async {
     try {
-      // 1. 确保本地数据库已落盘（先把 WAL 检查点合并进主文件）。
+      // 1. 确保本地密码库文件已落盘（每次保存都是整体原子写入，无需额外检查点）。
       if (!database.isOpen) {
         return SyncResult.fail('密码库未解锁，请先解锁');
       }
-      final db = await database.database;
-      await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
       final localPath = await database.dbFilePath;
       final localFile = File(localPath);
       if (!await localFile.exists()) {
@@ -181,10 +179,16 @@ class SyncRepository {
     final tempFile = File(tempPath)..writeAsBytesSync(bytes);
 
     try {
-      final testDb = await database.openFileWithKey(tempPath, dbKey);
-      await testDb.close();
+      final ok = await database.verifyFileWithKey(tempPath, dbKey);
+      if (!ok) {
+        // 试解密失败：主密码与云端数据不匹配，绝不覆盖本地。
+        tempFile.deleteSync();
+        return SyncResult.fail(
+          '云端数据无法用当前主密码解开，已保留本地数据不变',
+        );
+      }
     } catch (_) {
-      // 试解密失败：主密码与云端数据不匹配，绝不覆盖本地。
+      // 试解密过程出错：同样绝不覆盖本地。
       tempFile.deleteSync();
       return SyncResult.fail(
         '云端数据无法用当前主密码解开，已保留本地数据不变',

@@ -1,17 +1,25 @@
-import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite_sqlcipher/sqflite.dart';
 
-/// 加密数据库封装：用 SQLCipher 打开一个 AES-256 加密的 SQLite 文件。
-/// 关键点：打开时必须传入 dbKey（由主密码派生），密码不对就打不开——
-/// 这意味着即使别人拿到 db 文件，没有主密码也读不出任何内容。
+import '../../features/password_vault/data/vault_entry.dart';
+import 'vault_cipher.dart';
+
+/// 密码库本地存储封装：整个密码库是一个 AES-256-GCM 加密文件。
+///
+/// 设计要点：
+///  - 不再依赖 sqflite_sqlcipher / libsqlcipher.so（原生库在部分机型上加载即崩）；
+///  - 解锁时用 dbKey 解密整个文件，把条目读进内存；每次增删改后整体重新加密、
+///    原子写盘（先写临时文件再改名，避免写入中断损坏文件）；
+///  - 文件本身始终是密文，WebDAV 同步搬运的就是这个加密文件，密钥不出设备。
 class VaultDatabase {
-  Database? _db;
+  List<VaultEntry>? _entries;
+  String? _dbKey;
   String? _dbPath;
 
-  /// 加密数据库文件的完整路径（WebDAV 同步要搬运的就是这个文件）。
+  /// 加密密码库文件的完整路径（WebDAV 同步要搬运的就是这个文件）。
   Future<String> get dbFilePath async {
     if (_dbPath != null) return _dbPath!;
     final dir = await getApplicationDocumentsDirectory();
@@ -19,76 +27,75 @@ class VaultDatabase {
     return _dbPath!;
   }
 
-  /// 用外部传入的密钥打开数据库（单例）。
-  Future<Database> open(String dbKey) async {
-    if (_db != null && _db!.isOpen) return _db!;
+  /// 用外部传入的密钥打开密码库（单例）。
+  ///
+  /// 若文件已存在但密钥错误/文件损坏，解密会抛异常，解锁页据此提示"密码错误"。
+  Future<void> open(String dbKey) async {
+    final path = await dbFilePath;
+    final file = File(path);
+
+    List<VaultEntry> entries = [];
+    if (await file.exists()) {
+      final bytes = await file.readAsBytes();
+      if (bytes.isNotEmpty) {
+        final plain = VaultCipher.decrypt(bytes, dbKey);
+        final decoded = json.decode(plain) as List<dynamic>;
+        entries = decoded
+            .map((e) => VaultEntry.fromMap(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+    }
+
+    _entries = entries;
+    _dbKey = dbKey;
+  }
+
+  /// 当前内存中的全部条目（只读视图）。
+  List<VaultEntry> get entries {
+    final list = _entries;
+    if (list == null) {
+      throw StateError('密码库未打开，请先用密钥调用 open()');
+    }
+    return List.unmodifiable(list);
+  }
+
+  /// 整体保存：用内存中的密钥重新加密并原子写盘。
+  Future<void> save(List<VaultEntry> entries) async {
+    final dbKey = _dbKey;
+    if (dbKey == null) {
+      throw StateError('密码库未打开，无法保存');
+    }
+    final plain = json.encode(entries.map((e) => e.toMap()).toList());
+    final bytes = VaultCipher.encrypt(plain, dbKey);
 
     final path = await dbFilePath;
+    final tmp = File('$path.tmp');
+    await tmp.writeAsBytes(bytes, flush: true);
+    // rename 在同一目录下是原子操作：要么旧文件完整，要么新文件完整。
+    await tmp.rename(path);
 
-    _db = await openDatabase(
-      path,
-      password: dbKey, // SQLCipher 加密密码
-      version: 1,
-      onCreate: _onCreate,
-      onOpen: (db) async {
-        // 打开后做一次校验读，若密码错误这里会抛异常（解锁页据此提示"密码错误"）。
-        await db.rawQuery('SELECT count(*) FROM vault_entries');
-      },
-    );
-    return _db!;
+    _entries = List<VaultEntry>.from(entries);
   }
 
-  /// 建表：密码条目表 + 元数据表（预留 future 用）。
-  Future<void> _onCreate(Database db, int version) async {
-    await db.execute('''
-      CREATE TABLE vault_entries (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        title TEXT NOT NULL,
-        username TEXT NOT NULL DEFAULT '',
-        password TEXT NOT NULL,
-        category TEXT NOT NULL DEFAULT '其他',
-        note TEXT NOT NULL DEFAULT '',
-        created_at INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL
-      )
-    ''');
-    // 索引：按修改时间排序、按标题搜索会更快。
-    await db.execute(
-      'CREATE INDEX idx_vault_updated ON vault_entries(updated_at DESC)',
-    );
-  }
-
-  /// 用指定密钥打开"任意路径"的加密库做校验（同步下载后试解密用）。
-  /// 这里刻意不用单例字段，避免污染当前已打开的主库。
-  Future<Database> openFileWithKey(String path, String dbKey) async {
-    return await openDatabase(
-      path,
-      password: dbKey,
-      version: 1,
-      singleInstance: false,
-      onOpen: (db) async {
-        // 能查到表说明密钥正确；密码错会在这里抛异常。
-        await db.rawQuery('SELECT count(*) FROM vault_entries');
-      },
-    );
-  }
-
-  /// 取已打开的数据库实例。
-  Future<Database> get database async {
-    if (_db != null && _db!.isOpen) return _db!;
-    throw StateError('数据库未打开，请先用密钥调用 open()');
-  }
-
-  /// 关闭数据库（登出/锁定时调用）。
-  Future<void> close() async {
-    if (_db != null && _db!.isOpen) {
-      await _db!.close();
+  /// 校验"任意路径"的加密文件能否用指定密钥解开（同步下载后试解密用）。
+  Future<bool> verifyFileWithKey(String path, String dbKey) async {
+    try {
+      final bytes = await File(path).readAsBytes();
+      VaultCipher.decrypt(bytes, dbKey);
+      return true;
+    } catch (_) {
+      return false;
     }
-    _db = null;
   }
 
-  bool get isOpen => _db != null && _db!.isOpen;
+  /// 关闭密码库（登出/锁定时调用），清空内存中的条目与密钥。
+  Future<void> close() async {
+    _entries = null;
+    _dbKey = null;
+  }
+
+  bool get isOpen => _entries != null && _dbKey != null;
 }
 
-/// 全局单例：整个 App 共用一个数据库封装对象。
+/// 全局单例：整个 App 共用一个密码库封装对象。
 final VaultDatabase vaultDatabase = VaultDatabase();
