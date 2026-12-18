@@ -354,7 +354,7 @@ class _UnlockPageState extends State<UnlockPage> {
     final bottomInset =
         keyboardVisible ? MediaQuery.of(context).viewInsets.bottom : 0.0;
 
-    final canPop = Navigator.of(context).canPop();
+    final canPop = ModalRoute.of(context)?.canPop ?? false;
     return RzScaffold(
       header: false,
       resizeToAvoidBottomInset: false,

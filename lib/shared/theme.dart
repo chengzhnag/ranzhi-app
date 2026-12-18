@@ -330,6 +330,13 @@ class AppTheme {
       splashFactory: InkRipple.splashFactory,
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.padded,
+      // 用无黑色遮罩的轻量转场替换系统 Zoom 转场（后者切页时四周会暗一下）。
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: RzPageTransitionsBuilder(),
+          TargetPlatform.iOS: RzPageTransitionsBuilder(),
+        },
+      ),
 
       textTheme: TextTheme(
         bodyLarge: TextStyle(fontSize: 14, height: 1.55, color: p.ink),
@@ -536,6 +543,35 @@ class AppTheme {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
         ),
+      ),
+    );
+  }
+}
+
+
+/// 轻量页面转场：新页面淡入并从右侧轻微滑入（3.5%），旧页面保持静止。
+/// 不使用系统 Zoom 转场的 60% 黑色遮罩与页面缩放，避免切页时整屏或四周
+/// 发黑一下；返回时新页面淡出滑回，旧页面始终在下方可见。
+class RzPageTransitionsBuilder extends PageTransitionsBuilder {
+  const RzPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+    return FadeTransition(
+      opacity: curved,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0.035, 0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: child,
       ),
     );
   }

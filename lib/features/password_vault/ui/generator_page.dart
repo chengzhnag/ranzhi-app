@@ -64,7 +64,7 @@ class _GeneratorPageState extends State<GeneratorPage> {
       eyebrow: '密码库 · 工具',
       title: '强密码生成器',
       actions: [
-        if (widget.canReturn && Navigator.of(context).canPop())
+        if (widget.canReturn && (ModalRoute.of(context)?.canPop ?? false))
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: TextButton(

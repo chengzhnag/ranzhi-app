@@ -66,7 +66,10 @@ class RzScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final canPop = Navigator.of(context).canPop();
+    // 用当前路由自己的 canPop（ModalRoute 会随路由状态变化重建），
+    // 不用 Navigator.canPop()：它看的是整个栈，首页在退场动画期间会被误判为可返回，
+    // 导致从密码库回到首页后顶部残留返回按钮。
+    final canPop = ModalRoute.of(context)?.canPop ?? false;
     // 系统底部导航栏（三键/手势条）高度：内容区主动让出这块空间，
     // 三键导航机型上最后一项和底部按钮也不会被导航栏压住。
     final bottomInset = MediaQuery.of(context).viewPadding.bottom;
@@ -760,7 +763,25 @@ class RzSelectField<T> extends StatelessWidget {
     if (box == null || overlayBox == null || !box.hasSize) return;
 
     final rect = box.localToGlobal(Offset.zero, ancestor: overlayBox) & box.size;
-    final width = menuWidth.clamp(140.0, rect.width).toDouble();
+    // 菜单宽度以 menuWidth 为下限，按最长选项自适应变宽（不超屏宽留边），
+    // 避免较长的选项名称被省略号截断。
+    double widestLabel = 0;
+    for (final o in options) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: o.label,
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+        maxLines: 1,
+        textDirection: Directionality.of(context),
+        textScaleFactor: MediaQuery.textScaleFactorOf(context),
+      )..layout();
+      if (painter.width > widestLabel) widestLabel = painter.width;
+    }
+    final maxMenuWidth = overlayBox.size.width - 24;
+    final width = (widestLabel + 56)
+        .clamp(menuWidth, maxMenuWidth < menuWidth ? menuWidth : maxMenuWidth)
+        .toDouble();
     // 锚点紧贴字段下方；不传 initialValue，避免菜单自动上移盖住字段。
     final anchor = Rect.fromLTWH(rect.left, rect.bottom + 4, rect.width, 0.5);
     final position = RelativeRect.fromRect(anchor, Offset.zero & overlayBox.size);
@@ -820,10 +841,11 @@ class RzSelectField<T> extends StatelessWidget {
       button: true,
       enabled: enabled,
       label: label == null ? current : '$label，$current',
+      // 不能给 Material 加 clipBehavior：浮动后的 label 会超出字段上边约 4px，
+      // 被圆角裁剪后顶部显示不全。水波纹交给 InkWell 的 borderRadius 限制即可。
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: enabled ? () => _open(context) : null,
