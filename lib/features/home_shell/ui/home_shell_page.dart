@@ -5,6 +5,7 @@ import '../../settings/ui/settings_page.dart';
 import '../../toolbox_home/ui/toolbox_home_page.dart';
 
 /// 底部悬浮 Tab 外壳：首页（全部模块） + 设置（WebDAV 等全局配置）。
+/// 视觉是一条墨色「镇纸」压在纸面底部，选中项用朱砂方点标记。
 class HomeShellPage extends StatefulWidget {
   const HomeShellPage({Key? key}) : super(key: key);
 
@@ -18,6 +19,7 @@ class _HomeShellPageState extends State<HomeShellPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppTheme.paper,
       // 让页面内容延伸到悬浮 Tab 下方，Tab 才显得"漂浮"在内容之上。
       extendBody: true,
       body: IndexedStack(
@@ -30,38 +32,45 @@ class _HomeShellPageState extends State<HomeShellPage> {
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(56, 0, 56, 12),
-          child: Material(
-            elevation: 10,
-            shadowColor: Colors.black38,
-            borderRadius: BorderRadius.circular(32),
-            color: Colors.white,
-            child: Container(
-              height: 60,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(32),
-                border: Border.all(color: Colors.grey.shade200),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _NavTab(
-                      icon: Icons.grid_view_rounded,
-                      label: '首页',
-                      selected: _index == 0,
-                      onTap: () => setState(() => _index = 0),
-                    ),
+          padding: const EdgeInsets.fromLTRB(72, 0, 72, 12),
+          child: Container(
+            height: 58,
+            decoration: BoxDecoration(
+              color: AppTheme.ink,
+              borderRadius: BorderRadius.circular(8),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x331C1A17),
+                  offset: Offset(0, 8),
+                  blurRadius: 22,
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Row(
+              children: [
+                Expanded(
+                  child: _NavTab(
+                    icon: Icons.grid_view_rounded,
+                    label: '首页',
+                    selected: _index == 0,
+                    onTap: () => setState(() => _index = 0),
                   ),
-                  Expanded(
-                    child: _NavTab(
-                      icon: Icons.settings_outlined,
-                      label: '设置',
-                      selected: _index == 1,
-                      onTap: () => setState(() => _index = 1),
-                    ),
+                ),
+                Container(
+                  width: 1,
+                  height: 22,
+                  color: AppTheme.surface.withOpacity(0.14),
+                ),
+                Expanded(
+                  child: _NavTab(
+                    icon: Icons.tune_rounded,
+                    label: '设置',
+                    selected: _index == 1,
+                    onTap: () => setState(() => _index = 1),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -85,22 +94,42 @@ class _NavTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppTheme.primary : Colors.grey.shade500;
+    final fg = selected
+        ? AppTheme.surface
+        : AppTheme.surface.withOpacity(0.55);
     return InkWell(
-      borderRadius: BorderRadius.circular(32),
       onTap: onTap,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, size: 22, color: color),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-              color: color,
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedOpacity(
+                duration: const Duration(milliseconds: 180),
+                opacity: selected ? 1 : 0,
+                child: Container(
+                  width: 5,
+                  height: 5,
+                  margin: const EdgeInsets.only(right: 6),
+                  decoration: BoxDecoration(
+                    color: AppTheme.cinnabar,
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+              ),
+              Icon(icon, size: 19, color: fg),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: fg,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ],
           ),
         ],
       ),

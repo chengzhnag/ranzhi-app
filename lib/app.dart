@@ -6,6 +6,7 @@ import 'core/utils/error_reporter.dart';
 import 'features/home_shell/ui/home_shell_page.dart';
 import 'features/toolbox_home/ui/toolbox_home_page.dart';
 import 'shared/theme.dart';
+import 'shared/widgets/rz_ui.dart';
 
 /// 根 Widget：打开 App 直接进入工具箱首页（不解锁）。
 /// 解锁发生在"点进密码库"时，由 ToolboxHomePage 跳转 UnlockPage。
@@ -51,41 +52,48 @@ class _ErrorScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: const Text('诊断信息'),
-        backgroundColor: Colors.red.shade700,
-      ),
+    return RzScaffold(
+      eyebrow: '诊断 · DIAGNOSTICS',
+      title: '启动遇到问题',
+      showBack: false,
       body: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
               'App 启动时遇到问题。请截图本页发给开发者：',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.ink,
+              ),
             ),
             const SizedBox(height: 12),
             Expanded(
               child: Container(
                 padding: const EdgeInsets.all(12),
-                color: Colors.grey.shade100,
+                decoration: BoxDecoration(
+                  color: AppTheme.paperDeep,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: AppTheme.hairline),
+                ),
                 child: SingleChildScrollView(
                   child: SelectableText(
                     message,
                     style: const TextStyle(
-                      fontFamily: 'monospace',
+                      fontFamily: AppTheme.mono,
                       fontSize: 12,
-                      height: 1.4,
+                      height: 1.45,
+                      color: AppTheme.inkSoft,
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             OutlinedButton.icon(
-              icon: const Icon(Icons.copy),
+              icon: const Icon(Icons.copy_rounded, size: 19),
               label: const Text('复制错误信息'),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: message));

@@ -5,6 +5,7 @@ import '../../../core/storage/session.dart';
 import '../../../core/storage/vault_database.dart';
 import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
 import '../../password_vault/ui/vault_list_page.dart';
@@ -12,6 +13,7 @@ import '../../sync/data/sync_config.dart';
 import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：模块入口。V1 只有密码库可用，其余模块占位。
+/// 视觉构成：宋体宣言式标题 + 破格的大字「然」水印 + 墨色密码库主卡 + 细线占位列表。
 /// 架构上以后加模块只需在这里加一张卡片 + 一个 feature 文件夹。
 class ToolboxHomePage extends StatefulWidget {
   final VaultRepository? repository;
@@ -182,161 +184,299 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('然之'),
-        actions: [
-          IconButton(
-            tooltip: '锁定密码库',
-            icon: const Icon(Icons.lock_outline),
-            onPressed: _lock,
+    return RzScaffold(
+      title: '然之',
+      eyebrow: '私人工具箱 · PRIVATE TOOLBOX',
+      actions: [
+        IconButton(
+          tooltip: '锁定密码库',
+          icon: const Icon(Icons.lock_outline_rounded),
+          color: AppTheme.ink,
+          onPressed: _lock,
+        ),
+      ],
+      body: Stack(
+        children: [
+          // 破格元素：巨大的「然」字水印从右侧冲出纸面，只在首页出现。
+          Positioned(
+            right: -36,
+            top: -14,
+            child: IgnorePointer(
+              child: Text(
+                '然',
+                style: AppTheme.serifText(
+                  236,
+                  color: AppTheme.ink.withOpacity(0.045),
+                  letterSpacing: 0,
+                  height: 1.0,
+                ),
+              ),
+            ),
+          ),
+          ListView(
+            padding: const EdgeInsets.fromLTRB(22, 20, 22, 112),
+            children: [
+              RzReveal(
+                delayMs: 0,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '把重要的事，\n收进一方私印。',
+                      style: AppTheme.serifText(30, height: 1.4, letterSpacing: 1.8),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      '数据只存在本机，安全由你掌控',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.muted,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_syncNote != null) ...[
+                const SizedBox(height: 16),
+                RzReveal(delayMs: 70, child: _buildSyncStatus()),
+              ],
+              const SizedBox(height: 24),
+              RzReveal(delayMs: 130, child: _buildVaultCard()),
+              const SizedBox(height: 28),
+              RzReveal(
+                delayMs: 200,
+                child: Row(
+                  children: const [
+                    SealDot(size: 5),
+                    SizedBox(width: 6),
+                    Text(
+                      '即将上线 / 更多模块',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: 1.6,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
+              RzReveal(
+                delayMs: 260,
+                child: _buildUpcoming('02', '备忘录', Icons.note_alt_outlined),
+              ),
+              RzReveal(
+                delayMs: 320,
+                child: _buildUpcoming('03', '记账', Icons.receipt_long_outlined),
+              ),
+              RzReveal(
+                delayMs: 380,
+                child: _buildUpcoming('04', '待办', Icons.checklist_rounded),
+              ),
+            ],
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              '你的私人工具箱',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.bold,
-                color: AppTheme.primaryDark,
+    );
+  }
+
+  Widget _buildSyncStatus() {
+    return Row(
+      children: [
+        Icon(
+          _syncFailed ? Icons.cloud_off_outlined : Icons.cloud_done_outlined,
+          size: 15,
+          color: _syncFailed ? AppTheme.error : AppTheme.jade,
+        ),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            _syncNote!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: _syncFailed ? AppTheme.error : AppTheme.muted,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 主页唯一的「墨色大卡」：与下方细线占位行形成强对比，突出唯一可用模块。
+  Widget _buildVaultCard() {
+    final hasCount = _count != null;
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(6),
+        boxShadow: const [
+          BoxShadow(color: Color(0x2E1C1A17), offset: Offset(0, 4), blurRadius: 0),
+        ],
+      ),
+      child: Material(
+        color: AppTheme.ink,
+        borderRadius: BorderRadius.circular(6),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _openVault,
+          child: Container(
+            height: 180,
+            padding: const EdgeInsets.fromLTRB(20, 18, 18, 18),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF27231D), Color(0xFF161411)],
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              '数据只存在本机，安全由你掌控',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-            ),
-            if (_syncNote != null) ...[
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Icon(
-                    _syncFailed
-                        ? Icons.cloud_off_outlined
-                        : Icons.cloud_done_outlined,
-                    size: 15,
-                    color: _syncFailed ? AppTheme.error : AppTheme.accent,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _syncNote!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: _syncFailed
-                            ? AppTheme.error
-                            : Colors.grey.shade600,
-                      ),
+            child: Stack(
+              children: [
+                // 淡墨大字「密」压在右下角，像暗纹
+                Positioned(
+                  right: -8,
+                  bottom: -26,
+                  child: Text(
+                    '密',
+                    style: AppTheme.serifText(
+                      126,
+                      color: AppTheme.surface.withOpacity(0.05),
+                      letterSpacing: 0,
+                      height: 1.0,
                     ),
                   ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 20),
-            Expanded(
-              child: GridView.count(
-                crossAxisCount: 2,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                // 底部留白，避免最后一行被底部悬浮 Tab 遮挡。
-                padding: const EdgeInsets.only(bottom: 100),
-                children: [
-                  _ModuleCard(
-                    icon: Icons.password,
-                    title: '密码库',
-                    subtitle: _count == null ? '点击查看' : '共 $_count 条记录',
-                    enabled: true,
-                    color: AppTheme.primary,
-                    onTap: _openVault,
-                  ),
-                  const _ModuleCard(
-                    icon: Icons.note_alt_outlined,
-                    title: '备忘录',
-                    subtitle: '即将上线',
-                    enabled: false,
-                    color: Colors.grey,
-                  ),
-                  const _ModuleCard(
-                    icon: Icons.calculate_outlined,
-                    title: '记账',
-                    subtitle: '即将上线',
-                    enabled: false,
-                    color: Colors.grey,
-                  ),
-                  const _ModuleCard(
-                    icon: Icons.checklist_outlined,
-                    title: '待办',
-                    subtitle: '即将上线',
-                    enabled: false,
-                    color: Colors.grey,
-                  ),
-                ],
-              ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(width: 20, height: 2, color: AppTheme.cinnabar),
+                        const SizedBox(width: 8),
+                        Text(
+                          '模块 01 · 已启用',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            letterSpacing: 1.6,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.surface.withOpacity(0.72),
+                          ),
+                        ),
+                        const Spacer(),
+                        const SealMark(text: '密', size: 32),
+                      ],
+                    ),
+                    const Spacer(),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          hasCount ? '$_count' : '密码库',
+                          style: hasCount
+                              ? AppTheme.serifText(
+                                  54,
+                                  color: AppTheme.surface,
+                                  letterSpacing: 0,
+                                  height: 0.95,
+                                )
+                              : AppTheme.serifText(
+                                  30,
+                                  color: AppTheme.surface,
+                                  letterSpacing: 2,
+                                  height: 1.0,
+                                ),
+                        ),
+                        if (hasCount)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8, bottom: 8),
+                            child: Text(
+                              '条记录',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppTheme.surface.withOpacity(0.65),
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: Icon(
+                            Icons.call_made_rounded,
+                            color: AppTheme.cinnabar,
+                            size: 26,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      hasCount ? '密码库 · 点击进入' : '点击解锁并进入',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppTheme.surface.withOpacity(0.84),
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
-}
 
-/// 单个模块卡片。
-class _ModuleCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool enabled;
-  final Color color;
-  final VoidCallback? onTap;
-
-  const _ModuleCard({
-    Key? key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.enabled,
-    required this.color,
-    this.onTap,
-  }) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: enabled ? 3 : 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(icon, size: 40, color: enabled ? color : Colors.grey.shade400),
-              const Spacer(),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                  color: enabled ? Colors.black87 : Colors.grey,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-              ),
-            ],
+  Widget _buildUpcoming(String index, String title, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 15),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppTheme.hairline)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 32,
+            child: Text(
+              index,
+              style: AppTheme.serifText(13, color: AppTheme.muted, letterSpacing: 1.0),
+            ),
           ),
-        ),
+          Icon(icon, size: 19, color: AppTheme.inkSoft),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.inkSoft,
+                letterSpacing: 0.8,
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              border: Border.all(color: AppTheme.hairline),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: const Text(
+              '筹备中',
+              style: TextStyle(
+                fontSize: 10.5,
+                color: AppTheme.muted,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

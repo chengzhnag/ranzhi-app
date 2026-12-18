@@ -11,11 +11,15 @@ import '../../../core/utils/password_strength.dart';
 import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/password_strength_bar.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../data/vault_repository.dart';
 import 'vault_list_page.dart';
 
 /// 解锁页：首次进入 = 设置主密码；之后进入 = 主密码或指纹/面容解锁。
 /// 打开 App 先到工具箱首页，只有点「密码库」时才进入本页做身份验证。
+///
+/// 视觉：整页像一张待钤印的信笺 —— 中央一枚线框「密」印，
+/// 下方是宋体大标题与唯一的朱砂主按钮。
 class UnlockPage extends StatefulWidget {
   final bool firstSetup;
   const UnlockPage({Key? key, this.firstSetup = false}) : super(key: key);
@@ -351,7 +355,8 @@ class _UnlockPageState extends State<UnlockPage> {
     final bottomInset =
         keyboardVisible ? MediaQuery.of(context).viewInsets.bottom : 0.0;
 
-    return Scaffold(
+    return RzScaffold(
+      header: false,
       resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: LayoutBuilder(
@@ -365,130 +370,284 @@ class _UnlockPageState extends State<UnlockPage> {
                 constraints: BoxConstraints(minHeight: minHeight),
                 child: Center(
                   child: Padding(
-                    padding: const EdgeInsets.all(28),
+                    padding: const EdgeInsets.fromLTRB(28, 24, 28, 28),
                     child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Icon(Icons.lock_outline, size: 72, color: AppTheme.primary),
-                const SizedBox(height: 16),
-                Text(
-                  isSetup ? '设置主密码' : '解锁密码库',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  isSetup
-                      ? '主密码用于加密你的所有数据，忘记后无法找回，请务必牢记。'
-                      : '请输入主密码，或使用指纹 / 面容解锁。',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-                ),
-                const SizedBox(height: 32),
-                if (showBiometric) ...[
-                  ElevatedButton.icon(
-                    onPressed: _busy ? null : () => _unlockWithBiometric(),
-                    icon: const Icon(Icons.fingerprint),
-                    label: const Text('使用指纹 / 面容解锁'),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(child: Divider(color: Colors.grey.shade300)),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Text(
-                          '或输入主密码',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey.shade500,
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // 品牌角标：朱砂「然」印 + 小字
+                        RzReveal(
+                          delayMs: 0,
+                          child: Row(
+                            children: [
+                              const SealMark(text: '然', size: 34),
+                              const SizedBox(width: 10),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '然之',
+                                    style: AppTheme.serifText(
+                                      16,
+                                      letterSpacing: 2.4,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 1),
+                                  const Text(
+                                    '密码库 · PRIVATE VAULT',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      letterSpacing: 1.4,
+                                      color: AppTheme.muted,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      Expanded(child: Divider(color: Colors.grey.shade300)),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                ],
-                TextField(
-                  controller: _pwdController,
-                  focusNode: _focus,
-                  obscureText: _obscure,
-                  enabled: !_inCooldown,
-                  autofocus: !isSetup && !showBiometric,
-                  keyboardType: TextInputType.visiblePassword,
-                  decoration: InputDecoration(
-                    labelText: isSetup ? '设置主密码（至少 8 位）' : '主密码',
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _obscure ? Icons.visibility_off : Icons.visibility,
-                      ),
-                      onPressed: () =>
-                          setState(() => _obscure = !_obscure),
-                    ),
-                  ),
-                  onSubmitted: (_) => isSetup ? null : _unlockWithPassword(),
-                ),
-                if (isSetup) ...[
-                  if (_pwdController.text.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    PasswordStrengthBar(password: _pwdController.text),
-                    const SizedBox(height: 4),
-                    Text(
-                      '建议混合字母、数字和符号，长度 12 位以上更安全',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade500,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  TextField(
-                    controller: _confirmController,
-                    focusNode: _confirmFocus,
-                    obscureText: _obscure,
-                    decoration: const InputDecoration(
-                      labelText: '再次确认主密码',
-                      prefixIcon: Icon(Icons.lock_outline),
-                    ),
-                  ),
-                ],
-                if (_error != null) ...[
-                  const SizedBox(height: 14),
-                  Text(
-                    _error!,
-                    style: const TextStyle(color: AppTheme.error, fontSize: 13),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-                const SizedBox(height: 24),
-                _busy
-                    ? const Center(child: CircularProgressIndicator())
-                    : ElevatedButton.icon(
-                        onPressed: (isSetup || !_inCooldown)
-                            ? (isSetup ? _setup : _unlockWithPassword)
-                            : null,
-                        icon: Icon(
-                          isSetup
-                              ? Icons.check
-                              : (_inCooldown
-                                  ? Icons.timer_outlined
-                                  : Icons.lock_open),
+                        const SizedBox(height: 30),
+                        // 中央线框「密」印：像信笺上盖了一半的印
+                        RzReveal(
+                          delayMs: 60,
+                          child: Center(
+                            child: Transform.rotate(
+                              angle: -0.035,
+                              child: Container(
+                                width: 92,
+                                height: 92,
+                                decoration: BoxDecoration(
+                                  color: AppTheme.surface,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: AppTheme.hairline,
+                                    width: 1,
+                                  ),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x121C1A17),
+                                      offset: Offset(0, 3),
+                                      blurRadius: 0,
+                                    ),
+                                  ],
+                                ),
+                                padding: const EdgeInsets.all(8),
+                                child: Container(
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(3),
+                                    border: Border.all(
+                                      color: AppTheme.cinnabar,
+                                      width: 1.4,
+                                    ),
+                                    color: AppTheme.cinnabarWash.withOpacity(0.5),
+                                  ),
+                                  child: Text(
+                                    '密',
+                                    style: AppTheme.serifText(
+                                      40,
+                                      color: AppTheme.cinnabar,
+                                      letterSpacing: 0,
+                                      height: 1.0,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                        label: Text(
-                          isSetup
-                              ? '完成设置'
-                              : (_inCooldown
-                                  ? '请等待 $_cooldownSecondsLeft 秒'
-                                  : '解锁'),
+                        const SizedBox(height: 26),
+                        RzReveal(
+                          delayMs: 110,
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const SealDot(),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    isSetup ? '首次使用 · 建立私钥' : '身份验证 · VERIFY',
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      letterSpacing: 1.7,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                isSetup ? '设置主密码' : '解锁密码库',
+                                textAlign: TextAlign.center,
+                                style: AppTheme.serifText(
+                                  30,
+                                  letterSpacing: 2.2,
+                                  height: 1.25,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                isSetup
+                                    ? '主密码用于加密你的全部数据，忘记后无法找回。'
+                                    : '请输入主密码，或使用指纹 / 面容解锁。',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppTheme.muted,
+                                  height: 1.65,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-              ],
+                        const SizedBox(height: 26),
+                        RzReveal(
+                          delayMs: 160,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (showBiometric) ...[
+                                OutlinedButton.icon(
+                                  onPressed: _busy
+                                      ? null
+                                      : () => _unlockWithBiometric(),
+                                  icon: const Icon(Icons.fingerprint, size: 21),
+                                  label: const Text('使用指纹 / 面容解锁'),
+                                ),
+                                const SizedBox(height: 18),
+                                Row(
+                                  children: [
+                                    const Expanded(
+                                      child: Divider(color: AppTheme.hairline),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10),
+                                      child: Text(
+                                        '或输入主密码',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          letterSpacing: 0.6,
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                    ),
+                                    const Expanded(
+                                      child: Divider(color: AppTheme.hairline),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 18),
+                              ],
+                              TextField(
+                                controller: _pwdController,
+                                focusNode: _focus,
+                                obscureText: _obscure,
+                                enabled: !_inCooldown,
+                                autofocus: !isSetup && !showBiometric,
+                                keyboardType: TextInputType.visiblePassword,
+                                decoration: InputDecoration(
+                                  labelText:
+                                      isSetup ? '设置主密码（至少 8 位）' : '主密码',
+                                  prefixIcon: const Icon(Icons.lock_outline, size: 20),
+                                  suffixIcon: IconButton(
+                                    tooltip: _obscure ? '显示密码' : '隐藏密码',
+                                    icon: Icon(
+                                      _obscure
+                                          ? Icons.visibility_off_outlined
+                                          : Icons.visibility_outlined,
+                                      size: 20,
+                                    ),
+                                    onPressed: () =>
+                                        setState(() => _obscure = !_obscure),
+                                  ),
+                                ),
+                                onSubmitted: (_) =>
+                                    isSetup ? null : _unlockWithPassword(),
+                              ),
+                              if (isSetup) ...[
+                                if (_pwdController.text.isNotEmpty) ...[
+                                  const SizedBox(height: 12),
+                                  PasswordStrengthBar(
+                                      password: _pwdController.text),
+                                  const SizedBox(height: 4),
+                                  const Text(
+                                    '建议混合字母、数字和符号，长度 12 位以上更安全',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.muted,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 16),
+                                TextField(
+                                  controller: _confirmController,
+                                  focusNode: _confirmFocus,
+                                  obscureText: _obscure,
+                                  decoration: const InputDecoration(
+                                    labelText: '再次确认主密码',
+                                    prefixIcon: Icon(Icons.lock_outline, size: 20),
+                                  ),
+                                ),
+                              ],
+                              if (_error != null) ...[
+                                const SizedBox(height: 14),
+                                _errorBox(_error!),
+                              ],
+                              const SizedBox(height: 22),
+                              _busy
+                                  ? const Padding(
+                                      padding: EdgeInsets.symmetric(vertical: 14),
+                                      child: Center(
+                                        child: SizedBox(
+                                          width: 24,
+                                          height: 24,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                          ),
+                                        ),
+                                      ),
+                                    )
+                                  : ElevatedButton.icon(
+                                      onPressed: (isSetup || !_inCooldown)
+                                          ? (isSetup ? _setup : _unlockWithPassword)
+                                          : null,
+                                      icon: Icon(
+                                        isSetup
+                                            ? Icons.check_rounded
+                                            : (_inCooldown
+                                                ? Icons.timer_outlined
+                                                : Icons.lock_open_rounded),
+                                        size: 20,
+                                      ),
+                                      label: Text(
+                                        isSetup
+                                            ? '完成设置'
+                                            : (_inCooldown
+                                                ? '请等待 $_cooldownSecondsLeft 秒'
+                                                : '解锁'),
+                                      ),
+                                    ),
+                              if (isSetup) ...[
+                                const SizedBox(height: 14),
+                                const Text(
+                                  '主密码只用于本机加解密与云端密文，不会上传到任何服务器。',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.muted,
+                                    height: 1.5,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -496,6 +655,40 @@ class _UnlockPageState extends State<UnlockPage> {
             );
           },
         ),
+      ),
+    );
+  }
+
+  /// 错误提示条：朱砂淡染底 + 深朱砂文字，比一行红字更醒目也更有秩序。
+  Widget _errorBox(String message) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: AppTheme.cinnabarWash,
+        borderRadius: BorderRadius.circular(3),
+        border: Border.all(color: AppTheme.cinnabar.withOpacity(0.35)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: Icon(Icons.error_outline_rounded,
+                size: 16, color: AppTheme.cinnabarDeep),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: AppTheme.cinnabarDeep,
+                fontSize: 12.5,
+                height: 1.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

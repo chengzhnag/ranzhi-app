@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/vault_database.dart';
 import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/ui/sync_settings_page.dart';
 import '../data/vault_repository.dart';
@@ -113,16 +114,16 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
     final picked = await showDialog<int>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('切到后台后自动锁定'),
+        title: Text('切到后台后自动锁定', style: AppTheme.serifText(18)),
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
             child: Text(
               '离开 App 超过所选时间后，密码库会自动上锁并清空内存里的密钥，回来需重新解锁。',
               style: TextStyle(
                 fontSize: 12,
                 color: Colors.grey.shade600,
-                height: 1.5,
+                height: 1.6,
               ),
             ),
           ),
@@ -131,10 +132,20 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
               value: e.key,
               groupValue: _autoLockSec,
               dense: true,
-              title: Text(e.value),
+              title: Text(
+                e.value,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: e.key == _autoLockSec
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                  color: AppTheme.ink,
+                ),
+              ),
               onChanged: (v) => Navigator.of(ctx).pop(v),
             ),
           ),
+          const SizedBox(height: 6),
         ],
       ),
     );
@@ -145,131 +156,139 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('密码库设置')),
+    return RzScaffold(
+      eyebrow: '模块 01 · 设置',
+      title: '密码库设置',
+      caption: '以下配置只属于密码库模块',
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              ),
+            )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 36),
               children: [
-                _sectionTitle('安全', '只对密码库模块生效'),
-                Card(
-                  elevation: 1,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+                const RzReveal(
+                  delayMs: 0,
+                  child: RzSectionTitle(
+                    index: '01',
+                    title: '安全',
+                    subtitle: '自动锁定、主密码与离线备份',
                   ),
+                ),
+                RzReveal(
+                  delayMs: 60,
+                  child: RzSheet(
+                    child: Column(
+                      children: [
+                        RzMenuRow(
+                          icon: Icons.timer_outlined,
+                          title: '后台自动锁定',
+                          subtitle: _autoLockLabel(_autoLockSec),
+                          onTap: _pickAutoLock,
+                        ),
+                        const Divider(height: 1, indent: 64),
+                        RzMenuRow(
+                          icon: Icons.lock_reset_rounded,
+                          title: '修改主密码',
+                          subtitle: '用新密码重新加密全部数据',
+                          onTap: _openChangeMaster,
+                        ),
+                        const Divider(height: 1, indent: 64),
+                        RzMenuRow(
+                          icon: Icons.backup_outlined,
+                          title: '加密备份与恢复',
+                          subtitle: '导出 .rzbak 文件，换机或误删时还原',
+                          onTap: _openBackup,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 26),
+                const RzReveal(
+                  delayMs: 120,
+                  child: RzSectionTitle(
+                    index: '02',
+                    title: '同步',
+                    subtitle: '为密码库选择全局 WebDAV 服务器和独立目录',
+                  ),
+                ),
+                RzReveal(
+                  delayMs: 170,
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      ListTile(
-                        leading: const Icon(Icons.timer_outlined,
-                            color: AppTheme.primary),
-                        title: const Text('后台自动锁定'),
-                        subtitle: Text(_autoLockLabel(_autoLockSec)),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _pickAutoLock,
+                      RzSheet(
+                        child: RzMenuRow(
+                          icon: Icons.cloud_sync_outlined,
+                          title: '密码库同步',
+                          subtitle: _syncSubtitle(),
+                          accent: true,
+                          onTap: _openSync,
+                        ),
                       ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.lock_reset,
-                            color: AppTheme.primary),
-                        title: const Text('修改主密码'),
-                        subtitle: const Text('用新密码重新加密全部数据'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _openChangeMaster,
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.backup_outlined,
-                            color: AppTheme.primary),
-                        title: const Text('加密备份与恢复'),
-                        subtitle: const Text('导出 .rzbak 文件，换机或误删时还原'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _openBackup,
+                      const SizedBox(height: 10),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 3),
+                            child: Icon(Icons.info_outline,
+                                size: 13, color: AppTheme.muted),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'WebDAV 服务器账号是全局配置，在底部「设置」里添加或修改；这里只决定密码库用哪个服务器、同步到哪个目录。',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                                height: 1.6,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 28),
-                _sectionTitle('同步', '为密码库选择全局 WebDAV 服务器和独立目录'),
-                Card(
-                  elevation: 1,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: ListTile(
-                    leading: const Icon(Icons.cloud_sync_outlined,
-                        color: AppTheme.accent),
-                    title: const Text('密码库同步'),
-                    subtitle: Text(_syncSubtitle()),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: _openSync,
+                const SizedBox(height: 26),
+                const RzReveal(
+                  delayMs: 220,
+                  child: RzSectionTitle(
+                    index: '03',
+                    title: '工具',
+                    subtitle: '密码库模块常用工具',
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  'WebDAV 服务器账号是全局配置，在底部「设置」里添加或修改；'
-                  '这里只决定密码库用哪个服务器、同步到哪个目录。',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.grey.shade600,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 28),
-                _sectionTitle('工具', '密码库模块常用工具'),
-                Card(
-                  elevation: 1,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.casino_outlined,
-                            color: AppTheme.primary),
-                        title: const Text('强密码生成器'),
-                        subtitle: const Text('生成随机强密码，可复制使用'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _openGenerator,
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        leading: const Icon(Icons.bar_chart_outlined,
-                            color: AppTheme.primary),
-                        title: const Text('统计'),
-                        subtitle: const Text('按分类查看密码数量与强度分布'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: _openStats,
-                      ),
-                    ],
+                RzReveal(
+                  delayMs: 270,
+                  child: RzSheet(
+                    child: Column(
+                      children: [
+                        RzMenuRow(
+                          icon: Icons.casino_outlined,
+                          title: '强密码生成器',
+                          subtitle: '生成随机强密码，可复制使用',
+                          onTap: _openGenerator,
+                        ),
+                        const Divider(height: 1, indent: 64),
+                        RzMenuRow(
+                          icon: Icons.bar_chart_outlined,
+                          title: '统计',
+                          subtitle: '按分类查看密码数量与强度分布',
+                          onTap: _openStats,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
-    );
-  }
-
-  Widget _sectionTitle(String title, String subtitle) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: AppTheme.primaryDark,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            subtitle,
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-          ),
-        ],
-      ),
     );
   }
 }

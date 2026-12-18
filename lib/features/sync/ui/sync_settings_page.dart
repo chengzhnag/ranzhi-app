@@ -4,6 +4,7 @@ import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/session.dart';
 import '../../../core/storage/vault_database.dart';
 import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../data/sync_config.dart';
 import '../data/sync_repository.dart';
 import '../data/webdav_account.dart';
@@ -98,9 +99,11 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+      );
   }
 
   Future<void> _save() async {
@@ -271,158 +274,221 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
         ? null
         : joinRemotePath([acc.basePath, dir, 'vault.db']);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('密码库同步'),
-        actions: [
-          IconButton(
-            tooltip: '解除密码库同步',
-            icon: const Icon(Icons.link_off),
-            onPressed: _busy ? null : _unbind,
-          ),
-        ],
-      ),
+    return RzScaffold(
+      eyebrow: '模块 01 · 同步',
+      title: '密码库同步',
+      actions: [
+        IconButton(
+          tooltip: '解除密码库同步',
+          icon: const Icon(Icons.link_off_rounded),
+          color: AppTheme.inkSoft,
+          onPressed: _busy ? null : _unbind,
+        ),
+      ],
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              ),
+            )
           : SingleChildScrollView(
-              padding: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 36),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppTheme.primary.withOpacity(0.06),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      '同步的是密码库“已加密”的文件：密钥永远留在手机上，云端只看到密文。'
-                      '密码库使用全局 WebDAV 配置，并追加自己的目录（默认 ranzhi），'
-                      '远程文件为 <全局根目录>/<模块目录>/vault.db。',
-                      style: TextStyle(fontSize: 13, height: 1.5),
+                  const RzReveal(
+                    delayMs: 0,
+                    child: RzInfoNote(
+                      text: '同步的是密码库“已加密”的文件，密钥永远留在手机上，云端只看到密文。\n'
+                          '密码库使用全局 WebDAV 配置，并追加自己的目录（默认 ranzhi），'
+                          '远程文件为 <全局根目录>/<模块目录>/vault.db。',
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 22),
                   if (_accounts.isEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Text(
-                        '还没有 WebDAV 服务器配置。请先在「设置 → WebDAV 服务器」添加，或点下面按钮直接添加。',
-                        style: TextStyle(fontSize: 13),
-                      ),
+                    const RzInfoNote(
+                      tone: RzNoteTone.accent,
+                      text: '还没有 WebDAV 服务器配置。请先在「设置 → WebDAV 服务器」添加，或点下面按钮直接添加。',
                     ),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
-                      icon: const Icon(Icons.add),
+                      icon: const Icon(Icons.add, size: 20),
                       label: const Text('添加 WebDAV 服务器'),
                       onPressed: _addAccount,
                     ),
                   ] else ...[
-                    DropdownButtonFormField<String>(
-                      value: _accountId,
-                      decoration: const InputDecoration(
-                        labelText: '使用的 WebDAV 服务器',
-                        prefixIcon: Icon(Icons.cloud_outlined),
-                      ),
-                      items: _accounts
-                          .map(
-                            (a) => DropdownMenuItem<String>(
-                              value: a.id,
-                              child: Text(
-                                a.displayName,
-                                overflow: TextOverflow.ellipsis,
+                    RzReveal(
+                      delayMs: 70,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          DropdownButtonFormField<String>(
+                            value: _accountId,
+                            dropdownColor: AppTheme.surface,
+                            icon: const Icon(Icons.expand_more_rounded),
+                            decoration: const InputDecoration(
+                              labelText: '使用的 WebDAV 服务器',
+                              prefixIcon: Icon(Icons.cloud_outlined, size: 20),
+                            ),
+                            items: _accounts
+                                .map(
+                                  (a) => DropdownMenuItem<String>(
+                                    value: a.id,
+                                    child: Text(
+                                      a.displayName,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        color: AppTheme.ink,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: _busy
+                                ? null
+                                : (v) async {
+                                    setState(() => _accountId = v);
+                                    final p =
+                                        _resolvedPath(_accounts, v, _dirCtrl.text);
+                                    final last = p == null
+                                        ? null
+                                        : await SecureStore.readSyncTime(p);
+                                    if (mounted) setState(() => _lastSync = last);
+                                  },
+                          ),
+                          const SizedBox(height: 14),
+                          TextField(
+                            controller: _dirCtrl,
+                            decoration: const InputDecoration(
+                              labelText: '额外配置目录（模块专用）',
+                              hintText: 'ranzhi',
+                              prefixIcon: Icon(Icons.folder_outlined, size: 20),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                          ),
+                          if (remotePath != null) ...[
+                            const SizedBox(height: 12),
+                            const Text(
+                              '远程文件路径 / REMOTE PATH',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                letterSpacing: 1.3,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.muted,
                               ),
                             ),
-                          )
-                          .toList(),
-                      onChanged: _busy
-                          ? null
-                          : (v) async {
-                              setState(() => _accountId = v);
-                              final p = _resolvedPath(_accounts, v, _dirCtrl.text);
-                              final last =
-                                  p == null ? null : await SecureStore.readSyncTime(p);
-                              if (mounted) setState(() => _lastSync = last);
-                            },
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _dirCtrl,
-                      decoration: const InputDecoration(
-                        labelText: '额外配置目录（模块专用）',
-                        hintText: 'ranzhi',
-                        prefixIcon: Icon(Icons.folder_outlined),
-                      ),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                    const SizedBox(height: 14),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('解锁后自动同步'),
-                      subtitle: const Text('开启后，每次解锁密码库会上传本地改动；冲突时不自动覆盖'),
-                      value: _autoSync,
-                      onChanged: _busy
-                          ? null
-                          : (v) => setState(() => _autoSync = v),
-                    ),
-                    if (remotePath != null) ...[
-                      const SizedBox(height: 6),
-                      Text(
-                        '远程文件路径：$remotePath',
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                      ),
-                    ],
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.wifi_find),
-                            label: const Text('测试连接'),
-                            onPressed: _busy ? null : _test,
+                            const SizedBox(height: 5),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 9),
+                              decoration: BoxDecoration(
+                                color: AppTheme.paperDeep,
+                                borderRadius: BorderRadius.circular(3),
+                                border: Border.all(color: AppTheme.hairline),
+                              ),
+                              child: SelectableText(
+                                remotePath,
+                                style: const TextStyle(
+                                  fontFamily: AppTheme.mono,
+                                  fontSize: 12,
+                                  color: AppTheme.inkSoft,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+                          RzSheet(
+                            shadow: false,
+                            child: SwitchListTile(
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 0),
+                              dense: true,
+                              title: const Text(
+                                '解锁后自动同步',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.ink,
+                                ),
+                              ),
+                              subtitle: const Text(
+                                '开启后，每次解锁密码库会上传本地改动；冲突时不自动覆盖',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppTheme.muted,
+                                  height: 1.5,
+                                ),
+                              ),
+                              value: _autoSync,
+                              onChanged: _busy
+                                  ? null
+                                  : (v) => setState(() => _autoSync = v),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.save_outlined),
-                            label: const Text('保存配置'),
-                            onPressed: _busy ? null : _save,
+                          const SizedBox(height: 20),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.wifi_find, size: 19),
+                                  label: const Text('测试连接'),
+                                  onPressed: _busy ? null : _test,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.save_outlined, size: 19),
+                                  label: const Text('保存配置'),
+                                  onPressed: _busy ? null : _save,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ElevatedButton.icon(
-                      icon: const Icon(Icons.sync),
-                      label: const Text('立即同步'),
-                      onPressed: _busy ? null : _syncNow,
+                          const SizedBox(height: 10),
+                          ElevatedButton.icon(
+                            icon: const Icon(Icons.sync_rounded, size: 20),
+                            label: const Text('立即同步'),
+                            onPressed: _busy ? null : _syncNow,
+                          ),
+                        ],
+                      ),
                     ),
                     if (_busy) ...[
-                      const SizedBox(height: 12),
-                      const Center(child: CircularProgressIndicator()),
+                      const SizedBox(height: 16),
+                      const Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2.2),
+                        ),
+                      ),
                     ],
                     if (_status != null) ...[
                       const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppTheme.accent.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(_status!, style: const TextStyle(fontSize: 13)),
-                      ),
+                      RzInfoNote(text: _status!),
                     ],
                     if (_lastSync != null) ...[
                       const SizedBox(height: 12),
-                      Text(
-                        '上次同步：${_lastSync!.toLocal()}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.schedule_rounded,
+                              size: 13, color: AppTheme.muted),
+                          const SizedBox(width: 5),
+                          Text(
+                            '上次同步：${_lastSync!.toLocal()}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.muted,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ],

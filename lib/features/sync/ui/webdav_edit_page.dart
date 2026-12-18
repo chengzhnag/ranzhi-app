@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../../core/storage/secure_store.dart';
+import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/data/webdav_client.dart';
 
@@ -49,9 +51,11 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
 
   void _toast(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+      );
   }
 
   WebDavAccount _buildAccount() {
@@ -141,7 +145,10 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
+            child: const Text(
+              '删除',
+              style: TextStyle(color: AppTheme.cinnabarDeep),
+            ),
           ),
         ],
       ),
@@ -156,113 +163,146 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.account != null;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isEdit ? '编辑 WebDAV' : '添加 WebDAV'),
-        actions: [
-          if (isEdit)
-            IconButton(
-              tooltip: '删除',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: _busy ? null : _delete,
-            ),
-        ],
-      ),
+    return RzScaffold(
+      eyebrow: '全局 · WEBDAV',
+      title: isEdit ? '编辑 WebDAV' : '添加 WebDAV',
+      actions: [
+        if (isEdit)
+          IconButton(
+            tooltip: '删除',
+            icon: const Icon(Icons.delete_outline),
+            color: AppTheme.cinnabarDeep,
+            onPressed: _busy ? null : _delete,
+          ),
+      ],
       body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 36),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-              controller: _nameCtrl,
-              decoration: const InputDecoration(
-                labelText: '名称（便于识别）',
-                hintText: '如：坚果云 / 家里 NAS',
-                prefixIcon: Icon(Icons.label_outline),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _serverCtrl,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: 'WebDAV 服务器地址',
-                hintText: 'https://dav.jianguoyun.com/dav/',
-                prefixIcon: Icon(Icons.cloud_outlined),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _baseCtrl,
-              decoration: const InputDecoration(
-                labelText: '全局根目录（可选）',
-                hintText: '如 mytools，留空则直接用服务器根目录',
-                prefixIcon: Icon(Icons.home_outlined),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _userCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(
-                labelText: '账号',
-                hintText: '邮箱或用户名',
-                prefixIcon: Icon(Icons.person_outline),
-              ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _passwordCtrl,
-              obscureText: _obscure,
-              decoration: InputDecoration(
-                labelText: '密码 / 应用密码',
-                hintText: '坚果云等请填“应用密码”',
-                prefixIcon: const Icon(Icons.key_outlined),
-                suffixIcon: IconButton(
-                  icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility),
-                  onPressed: () => setState(() => _obscure = !_obscure),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '密码只保存在本机系统保险箱，不会上传；各模块会在此基础上再追加自己的同步目录。',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.5),
-            ),
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.wifi_find),
-                    label: const Text('测试连接'),
-                    onPressed: _busy ? null : _test,
+            RzReveal(
+              delayMs: 0,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '名称（便于识别）',
+                      hintText: '如：坚果云 / 家里 NAS',
+                      prefixIcon: Icon(Icons.label_outline, size: 20),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    icon: const Icon(Icons.save_outlined),
-                    label: const Text('保存'),
-                    onPressed: _busy ? null : _save,
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _serverCtrl,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'WebDAV 服务器地址',
+                      hintText: 'https://dav.jianguoyun.com/dav/',
+                      prefixIcon: Icon(Icons.cloud_outlined, size: 20),
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _baseCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '全局根目录（可选）',
+                      hintText: '如 mytools，留空则直接用服务器根目录',
+                      prefixIcon: Icon(Icons.home_outlined, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _userCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: '账号',
+                      hintText: '邮箱或用户名',
+                      prefixIcon: Icon(Icons.person_outline, size: 20),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: _passwordCtrl,
+                    obscureText: _obscure,
+                    decoration: InputDecoration(
+                      labelText: '密码 / 应用密码',
+                      hintText: '坚果云等请填“应用密码”',
+                      prefixIcon: const Icon(Icons.key_outlined, size: 20),
+                      suffixIcon: IconButton(
+                        tooltip: _obscure ? '显示密码' : '隐藏密码',
+                        icon: Icon(
+                          _obscure
+                              ? Icons.visibility_off_outlined
+                              : Icons.visibility_outlined,
+                          size: 20,
+                        ),
+                        onPressed: () => setState(() => _obscure = !_obscure),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: Icon(Icons.lock_outline,
+                            size: 13, color: AppTheme.muted),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '密码只保存在本机系统保险箱，不会上传；各模块会在此基础上再追加自己的同步目录。',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.grey.shade600,
+                            height: 1.55,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+            RzReveal(
+              delayMs: 70,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      icon: const Icon(Icons.wifi_find, size: 19),
+                      label: const Text('测试连接'),
+                      onPressed: _busy ? null : _test,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.check_rounded, size: 20),
+                      label: const Text('保存'),
+                      onPressed: _busy ? null : _save,
+                    ),
+                  ),
+                ],
+              ),
             ),
             if (_busy) ...[
-              const SizedBox(height: 14),
-              const Center(child: CircularProgressIndicator()),
+              const SizedBox(height: 18),
+              const Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.2),
+                ),
+              ),
             ],
             if (_status != null) ...[
               const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.blueGrey.withOpacity(0.08),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(_status!, style: const TextStyle(fontSize: 13)),
-              ),
+              RzInfoNote(text: _status!),
             ],
           ],
         ),

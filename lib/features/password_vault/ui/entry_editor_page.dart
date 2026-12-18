@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
 import 'generator_page.dart';
@@ -57,7 +58,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('放弃', style: TextStyle(color: AppTheme.error)),
+            child: const Text(
+              '放弃',
+              style: TextStyle(color: AppTheme.cinnabarDeep),
+            ),
           ),
         ],
       ),
@@ -97,9 +101,11 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         _showPassword = true;
         _passwordError = null;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已填入生成的强密码')),
-      );
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(content: Text('已填入生成的强密码')),
+        );
     }
   }
 
@@ -143,7 +149,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
+            child: const Text(
+              '删除',
+              style: TextStyle(color: AppTheme.cinnabarDeep),
+            ),
           ),
         ],
       ),
@@ -163,108 +172,170 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         if (!_isDirty) return true;
         return _confirmDiscard();
       },
-      child: Scaffold(
-      appBar: AppBar(
-        title: Text(_isEdit ? '编辑密码' : '新增密码'),
+      child: RzScaffold(
+        eyebrow: _isEdit ? '模块 01 · 编辑' : '模块 01 · 新增',
+        title: _isEdit ? '编辑密码' : '新增密码',
         actions: [
           if (_isEdit)
             IconButton(
               tooltip: '删除',
-              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              icon: const Icon(Icons.delete_outline),
+              color: AppTheme.cinnabarDeep,
               onPressed: _delete,
             ),
         ],
-      ),
-      body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              TextFormField(
-                controller: _titleController,
-                decoration: const InputDecoration(
-                  labelText: '标题 *',
-                  hintText: '例如：微信、支付宝',
-                  prefixIcon: Icon(Icons.title),
-                ),
-                textInputAction: TextInputAction.next,
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? '请输入标题' : null,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _usernameController,
-                decoration: const InputDecoration(
-                  labelText: '账号',
-                  hintText: '手机号 / 邮箱 / 用户名',
-                  prefixIcon: Icon(Icons.person_outline),
-                ),
-                textInputAction: TextInputAction.next,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _passwordController,
-                obscureText: !_showPassword,
-                decoration: InputDecoration(
-                  labelText: '密码 *',
-                  prefixIcon: const Icon(Icons.password),
-                  errorText: _passwordError,
-                  suffixIcon: Row(
-                    mainAxisSize: MainAxisSize.min,
+        body: SafeArea(
+          top: false,
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
+              children: [
+                RzReveal(
+                  delayMs: 0,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      IconButton(
-                        tooltip: _showPassword ? '隐藏' : '显示',
-                        icon: Icon(
-                          _showPassword
-                              ? Icons.visibility_off
-                              : Icons.visibility,
-                        ),
-                        onPressed: () =>
-                            setState(() => _showPassword = !_showPassword),
+                      const RzSectionTitle(
+                        index: '01',
+                        title: '基本信息',
+                        subtitle: '起一个一眼认得出的名字，并选择分类',
                       ),
-                      IconButton(
-                        tooltip: '生成强密码',
-                        icon: const Icon(Icons.casino_outlined),
-                        onPressed: _openGenerator,
+                      TextFormField(
+                        controller: _titleController,
+                        decoration: const InputDecoration(
+                          labelText: '标题 *',
+                          hintText: '例如：微信、支付宝',
+                          prefixIcon: Icon(Icons.title_rounded, size: 20),
+                        ),
+                        textInputAction: TextInputAction.next,
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? '请输入标题' : null,
+                      ),
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<String>(
+                        value: _category,
+                        decoration: const InputDecoration(
+                          labelText: '分类',
+                          prefixIcon: Icon(Icons.sell_outlined, size: 20),
+                        ),
+                        dropdownColor: AppTheme.surface,
+                        icon: const Icon(Icons.expand_more_rounded),
+                        items: kCategories
+                            .map((c) => DropdownMenuItem(
+                                  value: c,
+                                  child: Text(
+                                    c,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      color: AppTheme.ink,
+                                    ),
+                                  ),
+                                ))
+                            .toList(),
+                        onChanged: (v) => setState(() => _category = v ?? '其他'),
                       ),
                     ],
                   ),
                 ),
-                validator: (v) => (v == null || v.isEmpty) ? '请输入密码' : null,
-              ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: _category,
-                decoration: const InputDecoration(
-                  labelText: '分类',
-                  prefixIcon: Icon(Icons.category_outlined),
+                const SizedBox(height: 24),
+                RzReveal(
+                  delayMs: 70,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const RzSectionTitle(
+                        index: '02',
+                        title: '凭据',
+                        subtitle: '登录账号与密码；密码可用生成器随机生成',
+                      ),
+                      TextFormField(
+                        controller: _usernameController,
+                        decoration: const InputDecoration(
+                          labelText: '账号',
+                          hintText: '手机号 / 邮箱 / 用户名',
+                          prefixIcon: Icon(Icons.person_outline, size: 20),
+                        ),
+                        textInputAction: TextInputAction.next,
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _passwordController,
+                        obscureText: !_showPassword,
+                        style: const TextStyle(
+                          fontFamily: AppTheme.mono,
+                          fontSize: 14.5,
+                          letterSpacing: 0.6,
+                          color: AppTheme.ink,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: '密码 *',
+                          prefixIcon: const Icon(Icons.key_outlined, size: 20),
+                          errorText: _passwordError,
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: _showPassword ? '隐藏密码' : '显示密码',
+                                icon: Icon(
+                                  _showPassword
+                                      ? Icons.visibility_off_outlined
+                                      : Icons.visibility_outlined,
+                                  size: 20,
+                                ),
+                                onPressed: () => setState(
+                                    () => _showPassword = !_showPassword),
+                              ),
+                              IconButton(
+                                tooltip: '生成强密码',
+                                icon: const Icon(Icons.casino_outlined, size: 20),
+                                onPressed: _openGenerator,
+                              ),
+                            ],
+                          ),
+                        ),
+                        validator: (v) =>
+                            (v == null || v.isEmpty) ? '请输入密码' : null,
+                      ),
+                    ],
+                  ),
                 ),
-                items: kCategories
-                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                    .toList(),
-                onChanged: (v) => setState(() => _category = v ?? '其他'),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _noteController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: '备注',
-                  hintText: '安全问题、绑定信息等（可选）',
-                  prefixIcon: Icon(Icons.notes),
+                const SizedBox(height: 24),
+                RzReveal(
+                  delayMs: 130,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const RzSectionTitle(
+                        index: '03',
+                        title: '备注',
+                        subtitle: '安全问题、绑定信息等（可选）',
+                      ),
+                      TextFormField(
+                        controller: _noteController,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: '备注',
+                          hintText: '例如：密保邮箱、绑定的手机号…',
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 32),
-              ElevatedButton.icon(
-                onPressed: _save,
-                icon: const Icon(Icons.save_outlined),
-                label: Text(_isEdit ? '保存修改' : '保存到密码库'),
-              ),
-            ],
+                const SizedBox(height: 30),
+                RzReveal(
+                  delayMs: 180,
+                  child: ElevatedButton.icon(
+                    onPressed: _save,
+                    icon: const Icon(Icons.check_rounded, size: 20),
+                    label: Text(_isEdit ? '保存修改' : '保存到密码库'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }

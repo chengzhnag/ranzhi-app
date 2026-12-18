@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
 import 'entry_editor_page.dart';
@@ -68,7 +69,10 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除', style: TextStyle(color: AppTheme.error)),
+            child: const Text(
+              '删除',
+              style: TextStyle(color: AppTheme.cinnabarDeep),
+            ),
           ),
         ],
       ),
@@ -96,103 +100,110 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         Navigator.of(context).pop();
         return false;
       },
-      child: Scaffold(
-        resizeToAvoidBottomInset: false,
-        appBar: AppBar(
-          title: Text(e.title),
-          actions: [
-            IconButton(
-              tooltip: '编辑',
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: _openEditor,
-            ),
-          ],
-        ),
-        body: SafeArea(
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Row(
+      child: RzScaffold(
+        eyebrow: '模块 01 · 密码库',
+        title: '记录详情',
+        actions: [
+          IconButton(
+            tooltip: '编辑',
+            icon: const Icon(Icons.edit_outlined),
+            color: AppTheme.ink,
+            onPressed: _openEditor,
+          ),
+        ],
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 30),
+          children: [
+            // 标题区：分类标签 + 宋体大标题
+            RzReveal(
+              delayMs: 0,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  CircleAvatar(
-                    radius: 26,
-                    backgroundColor: AppTheme.primary.withOpacity(0.12),
-                    child: const Icon(Icons.key_rounded,
-                        color: AppTheme.primary, size: 26),
+                  Row(
+                    children: [
+                      RzTag(e.category.isEmpty ? '其他' : e.category),
+                      const SizedBox(width: 8),
+                      Text(
+                        '# ${e.id ?? '—'}',
+                        style: AppTheme.serifText(
+                          11,
+                          color: AppTheme.muted,
+                          letterSpacing: 1.0,
+                          weight: FontWeight.w400,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          e.title,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppTheme.primary.withOpacity(0.1),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            e.category.isEmpty ? '其他' : e.category,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.primaryDark,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: 10),
+                  Text(
+                    e.title,
+                    style: AppTheme.serifText(27, height: 1.3, letterSpacing: 1.6),
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              _fieldCard(
-                label: '账号',
-                value: e.username.isEmpty ? '（未填写）' : e.username,
-                mono: e.username.isNotEmpty,
-                onCopy: e.username.isEmpty
-                    ? null
-                    : () => _copy(e.username, '账号'),
+            ),
+            const SizedBox(height: 22),
+            RzReveal(
+              delayMs: 70,
+              child: Column(
+                children: [
+                  _fieldSheet(
+                    label: '账号 / ACCOUNT',
+                    value: e.username.isEmpty ? '（未填写）' : e.username,
+                    placeholder: e.username.isEmpty,
+                    mono: true,
+                    onCopy: e.username.isEmpty
+                        ? null
+                        : () => _copy(e.username, '账号'),
+                  ),
+                  const SizedBox(height: 12),
+                  _fieldSheet(
+                    label: '密码 / PASSWORD',
+                    // 隐藏时固定显示 10 个圆点，不暴露密码长度，也不会因长密码换行。
+                    value: _showPassword
+                        ? e.password
+                        : List.filled(10, '•').join(),
+                    mono: _showPassword,
+                    obscured: !_showPassword,
+                    onToggle: () => setState(() => _showPassword = !_showPassword),
+                    onCopy: () => _copy(e.password, '密码'),
+                  ),
+                  if (e.note.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _fieldSheet(
+                      label: '备注 / NOTE',
+                      value: e.note,
+                      mono: false,
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(height: 14),
-              _fieldCard(
-                label: '密码',
-                value: _showPassword
-                    ? e.password
-                    : List.filled(e.password.length, '•').join(),
-                mono: true,
-                obscured: !_showPassword,
-                onToggle: () => setState(() => _showPassword = !_showPassword),
-                onCopy: () => _copy(e.password, '密码'),
-              ),
-              if (e.note.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                _fieldCard(
-                  label: '备注',
-                  value: e.note,
-                  mono: false,
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                const Icon(Icons.schedule_rounded, size: 13, color: AppTheme.muted),
+                const SizedBox(width: 5),
+                Text(
+                  '最近修改 ${_formatTime(e.updatedAt)}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppTheme.muted,
+                    letterSpacing: 0.4,
+                  ),
                 ),
               ],
-              const SizedBox(height: 20),
-              Text(
-                '最近修改：${_formatTime(e.updatedAt)}',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
-              ),
-              const SizedBox(height: 28),
-              Row(
+            ),
+            const SizedBox(height: 28),
+            RzReveal(
+              delayMs: 130,
+              child: Row(
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: _openEditor,
-                      icon: const Icon(Icons.edit_outlined),
+                      icon: const Icon(Icons.edit_outlined, size: 19),
                       label: const Text('编辑'),
                     ),
                   ),
@@ -200,37 +211,36 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   Expanded(
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        primary: AppTheme.error,
+                        primary: AppTheme.cinnabarDeep,
+                        side: BorderSide(
+                          color: AppTheme.cinnabar.withOpacity(0.55),
+                        ),
                       ),
                       onPressed: _delete,
-                      icon: const Icon(Icons.delete_outline),
+                      icon: const Icon(Icons.delete_outline, size: 19),
                       label: const Text('删除'),
                     ),
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _fieldCard({
+  Widget _fieldSheet({
     required String label,
     required String value,
     required bool mono,
     bool obscured = false,
+    bool placeholder = false,
     VoidCallback? onCopy,
     VoidCallback? onToggle,
   }) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
+    return RzSheet(
+      padding: const EdgeInsets.fromLTRB(14, 11, 6, 11),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -240,17 +250,23 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               children: [
                 Text(
                   label,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                  style: const TextStyle(
+                    fontSize: 10,
+                    letterSpacing: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.muted,
+                  ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Text(
                   value,
                   style: TextStyle(
-                    fontSize: mono ? 15 : 14,
-                    height: 1.4,
-                    fontFamily: mono ? 'monospace' : null,
-                    letterSpacing: obscured ? 2 : 0,
-                    color: Colors.black87,
+                    fontSize: obscured ? 14.5 : 15,
+                    height: 1.5,
+                    fontFamily: mono || obscured ? AppTheme.mono : null,
+                    letterSpacing: obscured ? 2 : (mono ? 0.4 : 0.2),
+                    color: placeholder ? AppTheme.muted : AppTheme.ink,
+                    fontStyle: placeholder ? FontStyle.italic : FontStyle.normal,
                   ),
                 ),
               ],
@@ -259,15 +275,19 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           if (onToggle != null)
             IconButton(
               tooltip: obscured ? '显示密码' : '隐藏密码',
-              icon: Icon(obscured
-                  ? Icons.visibility_outlined
-                  : Icons.visibility_off_outlined),
+              icon: Icon(
+                obscured
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+                size: 20,
+                color: obscured ? AppTheme.muted : AppTheme.cinnabar,
+              ),
               onPressed: onToggle,
             ),
           if (onCopy != null)
             IconButton(
-              tooltip: '复制$label',
-              icon: const Icon(Icons.copy_rounded, size: 20),
+              tooltip: '复制${label.split(' / ').first}',
+              icon: const Icon(Icons.copy_rounded, size: 19, color: AppTheme.muted),
               onPressed: onCopy,
             ),
         ],
