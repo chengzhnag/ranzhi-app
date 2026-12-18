@@ -9,13 +9,21 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 /// 这意味着即使别人拿到 db 文件，没有主密码也读不出任何内容。
 class VaultDatabase {
   Database? _db;
+  String? _dbPath;
+
+  /// 加密数据库文件的完整路径（WebDAV 同步要搬运的就是这个文件）。
+  Future<String> get dbFilePath async {
+    if (_dbPath != null) return _dbPath!;
+    final dir = await getApplicationDocumentsDirectory();
+    _dbPath = p.join(dir.path, 'ranzhi_vault.db');
+    return _dbPath!;
+  }
 
   /// 用外部传入的密钥打开数据库（单例）。
   Future<Database> open(String dbKey) async {
     if (_db != null && _db!.isOpen) return _db!;
 
-    final dir = await getApplicationDocumentsDirectory();
-    final path = p.join(dir.path, 'ranzhi_vault.db');
+    final path = await dbFilePath;
 
     _db = await openDatabase(
       path,
@@ -47,6 +55,21 @@ class VaultDatabase {
     // 索引：按修改时间排序、按标题搜索会更快。
     await db.execute(
       'CREATE INDEX idx_vault_updated ON vault_entries(updated_at DESC)',
+    );
+  }
+
+  /// 用指定密钥打开"任意路径"的加密库做校验（同步下载后试解密用）。
+  /// 这里刻意不用单例字段，避免污染当前已打开的主库。
+  Future<Database> openFileWithKey(String path, String dbKey) async {
+    return await openDatabase(
+      path,
+      password: dbKey,
+      version: 1,
+      singleInstance: false,
+      onOpen: (db) async {
+        // 能查到表说明密钥正确；密码错会在这里抛异常。
+        await db.rawQuery('SELECT count(*) FROM vault_entries');
+      },
     );
   }
 

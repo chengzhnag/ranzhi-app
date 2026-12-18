@@ -11,6 +11,7 @@ import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
 import 'entry_editor_page.dart';
 import 'generator_page.dart';
+import 'stats_page.dart';
 
 /// 密码库列表页：搜索、条目列表、显示隐藏、一键复制、增删改入口。
 class VaultListPage extends StatefulWidget {
@@ -121,6 +122,12 @@ class _VaultListPageState extends State<VaultListPage> {
     );
   }
 
+  Future<void> _openStats() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => StatsPage(repository: widget.repository)),
+    );
+  }
+
   Future<void> _confirmDelete(VaultEntry entry) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -158,6 +165,11 @@ class _VaultListPageState extends State<VaultListPage> {
               color: _biometricOn ? AppTheme.primary : null,
             ),
             onPressed: _toggleBiometric,
+          ),
+          IconButton(
+            tooltip: '统计',
+            icon: const Icon(Icons.bar_chart_outlined),
+            onPressed: _openStats,
           ),
           IconButton(
             tooltip: '强密码生成器',

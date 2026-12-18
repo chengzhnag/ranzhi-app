@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/session.dart';
 import '../../../core/storage/vault_database.dart';
 import '../../../shared/theme.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
 import '../../password_vault/ui/vault_list_page.dart';
+import '../../sync/data/sync_config.dart';
+import '../../sync/data/sync_repository.dart';
+import '../../sync/ui/sync_settings_page.dart';
 
 /// 工具箱首页：模块入口。V1 只有密码库可用，其余模块占位。
 /// 架构上以后加模块只需在这里加一张卡片 + 一个 feature 文件夹。
@@ -20,6 +24,7 @@ class ToolboxHomePage extends StatefulWidget {
 class _ToolboxHomePageState extends State<ToolboxHomePage> {
   VaultRepository? _repo;
   int? _count;
+  bool _syncConfigured = false;
 
   @override
   void initState() {
@@ -27,6 +32,37 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _repo = widget.repository ??
         (vaultDatabase.isOpen ? VaultRepository(vaultDatabase) : null);
     _loadCount();
+    _loadSyncState();
+  }
+
+  Future<void> _loadSyncState() async {
+    final configured = await SecureStore.isSyncConfigured();
+    if (mounted) setState(() => _syncConfigured = configured);
+
+    // 若开启自动同步且本次是主密码解锁（内存有密钥），静默上传一次本地改动。
+    final cfgMap = await SecureStore.readWebDavConfig();
+    if (cfgMap['autoSync'] == '1' && configured) {
+      final dbKey = Session.dbKey;
+      if (dbKey != null && vaultDatabase.isOpen) {
+        final cfg = SyncConfig(
+          serverUrl: cfgMap['server'] ?? '',
+          username: cfgMap['user'] ?? '',
+          password: cfgMap['password'] ?? '',
+          remotePath: cfgMap['remotePath'] ?? 'ranzhi/vault.db',
+        );
+        final repo = SyncRepository(config: cfg, database: vaultDatabase);
+        try {
+          final result = await repo.sync(
+            dbKey: dbKey,
+            // 自动同步遇冲突不弹窗：直接取消，交给用户手动处理，绝不擅自覆盖。
+            resolveConflict: () async => ConflictChoice.cancel,
+          );
+          debugPrint('[自动同步] ${result.message}');
+        } finally {
+          repo.close();
+        }
+      }
+    }
   }
 
   Future<void> _loadCount() async {
@@ -53,6 +89,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         (route) => false,
       );
     }
+  }
+
+  /// 打开同步设置页（需要已解锁的内存密钥）。
+  void _openSync() {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const SyncSettingsPage()),
+    );
   }
 
   /// 锁定：关闭数据库，回到解锁页。
@@ -126,12 +169,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     enabled: false,
                     color: Colors.grey,
                   ),
-                  const _ModuleCard(
-                    icon: Icons.extension_outlined,
-                    title: '更多工具',
-                    subtitle: '敬请期待',
-                    enabled: false,
-                    color: Colors.grey,
+                  _ModuleCard(
+                    icon: Icons.cloud_done_outlined,
+                    title: '云同步',
+                    subtitle: _syncConfigured ? '已配置 WebDAV' : '点击设置',
+                    enabled: true,
+                    color: AppTheme.accent,
+                    onTap: _openSync,
                   ),
                 ],
               ),

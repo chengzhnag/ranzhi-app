@@ -64,4 +64,23 @@ class VaultRepository {
     final result = await db.rawQuery('SELECT COUNT(*) AS c FROM vault_entries');
     return (result.first['c'] as int?) ?? 0;
   }
+
+  /// V2 统计：按分类统计条目数。
+  Future<Map<String, int>> countByCategory() async {
+    final db = await _db;
+    final rows = await db.rawQuery(
+      'SELECT category, COUNT(*) AS c FROM vault_entries GROUP BY category',
+    );
+    return {
+      for (final r in rows)
+        (r['category'] as String? ?? '其他'): (r['c'] as int?) ?? 0,
+    };
+  }
+
+  /// V2 统计：取所有密码用于强度分布分析。
+  Future<List<String>> allPasswords() async {
+    final db = await _db;
+    final rows = await db.rawQuery('SELECT password FROM vault_entries');
+    return rows.map((r) => r['password'] as String).toList();
+  }
 }
