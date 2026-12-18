@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import '../../../core/storage/secure_store.dart';
@@ -59,6 +60,16 @@ class SyncRepository {
       return SyncResult.ok('连接成功');
     } on WebDavException catch (e) {
       return SyncResult.fail(e.message);
+    } on SocketException catch (e) {
+      return SyncResult.fail(
+        '网络连接失败（${e.osError?.message ?? e.message}）：请检查网络，以及服务器地址/端口是否正确',
+      );
+    } on HandshakeException {
+      return SyncResult.fail('HTTPS 证书握手失败：请检查服务器地址协议（http/https）是否正确');
+    } on TimeoutException {
+      return SyncResult.fail('连接超时：服务器无响应，请检查网络或服务器地址');
+    } on FormatException {
+      return SyncResult.fail('服务器地址格式不正确，请填写完整地址（含 http:// 或 https://）');
     } catch (e) {
       return SyncResult.fail('连接失败：$e');
     }

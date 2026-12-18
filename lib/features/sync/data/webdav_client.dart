@@ -56,15 +56,48 @@ class WebDavClient {
         .where((s) => s.isNotEmpty)
         .map(Uri.encodeComponent)
         .join('/');
+    if (segments.isEmpty) return Uri.parse('$root/');
     return Uri.parse('$root/$segments');
   }
 
-  Future<HttpClientRequest> _prepare(String method, Uri uri) async {
-    final req = await _http.openUrl(method, uri);
-    req.headers.set('Authorization', _authHeader);
-    req.followRedirects = true;
-    req.maxRedirects = 5;
-    return req;
+  /// 发一次请求并手动处理重定向。
+  ///
+  /// dart:io 的自动重定向只对 GET/HEAD 生效，而 WebDAV 的 PROPFIND/PUT/MKCOL
+  /// 经常遇到 301/302（比如地址少了结尾斜杠、http 跳 https），必须手动跟随，
+  /// 否则会被误判为"无法连接服务器（301）"。
+  Future<HttpClientResponse> _send(
+    String method,
+    Uri uri, {
+    Map<String, String>? headers,
+    List<int>? body,
+  }) async {
+    var current = uri;
+    for (var i = 0; i <= 5; i++) {
+      final req = await _http.openUrl(method, current).timeout(timeout);
+      req.followRedirects = false;
+      req.headers.set('Authorization', _authHeader);
+      headers?.forEach((k, v) => req.headers.set(k, v));
+      if (body != null) {
+        req.contentLength = body.length;
+        req.add(body);
+      } else {
+        req.contentLength = 0;
+      }
+      final res = await req.close().timeout(timeout);
+      final code = res.statusCode;
+      final isRedirect =
+          code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+      if (isRedirect) {
+        final loc = res.headers.value(HttpHeaders.locationHeader);
+        await res.drain<void>();
+        if (loc != null && i < 5) {
+          current = current.resolve(loc.trim());
+          continue;
+        }
+      }
+      return res;
+    }
+    throw const WebDavException('服务器重定向次数过多');
   }
 
   /// 确保远程目录存在（MKCOL）。已存在(405)视为成功。
@@ -85,9 +118,7 @@ class WebDavClient {
   }
 
   Future<void> _mkcol(String path) async {
-    final req = await _prepare('MKCOL', _buildUri(path));
-    req.contentLength = 0;
-    final res = await req.close().timeout(timeout);
+    final res = await _send('MKCOL', _buildUri(path));
     await res.drain<void>();
     final code = res.statusCode;
     // 201 Created / 405 Method Not Allowed(已存在) / 409(父级待建) 均放过。
@@ -98,17 +129,27 @@ class WebDavClient {
 
   /// 测试连接：对根目录发一次 PROPFIND，能连通且认证通过即成功。
   Future<void> testConnection() async {
-    final req = await _prepare('PROPFIND', _buildUri(''));
-    req.headers.set('Depth', '0');
-    req.headers.set('Content-Type', 'application/xml; charset=utf-8');
-    req.contentLength = 0;
-    final res = await req.close().timeout(timeout);
+    final res = await _send(
+      'PROPFIND',
+      _buildUri(''),
+      headers: {
+        'Depth': '0',
+        'Content-Type': 'application/xml; charset=utf-8',
+      },
+    );
     final body = await utf8.decoder.bind(res).join();
-    if (res.statusCode == 401 || res.statusCode == 403) {
-      throw WebDavException('账号或应用密码不正确（${res.statusCode}）');
+    final code = res.statusCode;
+    if (code == 401 || code == 403) {
+      throw WebDavException('账号或应用密码不正确（$code）');
     }
-    if (res.statusCode != 200 && res.statusCode != 207) {
-      throw WebDavException('无法连接服务器（${res.statusCode}），请检查地址');
+    if (code == 404) {
+      throw const WebDavException('地址不存在（404），请检查服务器地址是否填对');
+    }
+    if (code == 405) {
+      throw const WebDavException('该地址不支持 WebDAV（405），请确认地址是 WebDAV 根地址');
+    }
+    if (code != 200 && code != 207) {
+      throw WebDavException('无法连接服务器（$code），请检查地址');
     }
     // 故意引用一下 body，避免 lint 报未使用（也确认真读到了响应）。
     assert(body.isNotEmpty || body.isEmpty);
@@ -116,11 +157,14 @@ class WebDavClient {
 
   /// 查询远端文件的 ETag（版本号）。文件不存在返回 null。
   Future<String?> fetchEtag(String remotePath) async {
-    final req = await _prepare('PROPFIND', _buildUri(remotePath));
-    req.headers.set('Depth', '0');
-    req.headers.set('Content-Type', 'application/xml; charset=utf-8');
-    req.contentLength = 0;
-    final res = await req.close().timeout(timeout);
+    final res = await _send(
+      'PROPFIND',
+      _buildUri(remotePath),
+      headers: {
+        'Depth': '0',
+        'Content-Type': 'application/xml; charset=utf-8',
+      },
+    );
     final body = await utf8.decoder.bind(res).join();
 
     if (res.statusCode == 404) return null;
@@ -149,8 +193,7 @@ class WebDavClient {
 
   /// 下载远端文件为字节。文件不存在返回 null。
   Future<List<int>?> download(String remotePath) async {
-    final req = await _prepare('GET', _buildUri(remotePath));
-    final res = await req.close().timeout(timeout);
+    final res = await _send('GET', _buildUri(remotePath));
     if (res.statusCode == 404) return null;
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw WebDavException('认证失败（${res.statusCode}）');
@@ -174,14 +217,18 @@ class WebDavClient {
     List<int> bytes, {
     String? ifMatch,
   }) async {
-    final req = await _prepare('PUT', _buildUri(remotePath));
-    req.headers.set('Content-Type', 'application/octet-stream');
+    final headers = <String, String>{
+      'Content-Type': 'application/octet-stream',
+    };
     if (ifMatch != null && ifMatch.isNotEmpty) {
-      req.headers.set('If-Match', ifMatch);
+      headers['If-Match'] = ifMatch;
     }
-    req.contentLength = bytes.length;
-    req.add(bytes);
-    final res = await req.close().timeout(timeout);
+    final res = await _send(
+      'PUT',
+      _buildUri(remotePath),
+      headers: headers,
+      body: bytes,
+    );
     await res.drain<void>();
 
     if (res.statusCode == 412) {
@@ -201,8 +248,7 @@ class WebDavClient {
 
   /// 删除远端文件（冲突时"用本地覆盖"的第一步）。
   Future<void> delete(String remotePath) async {
-    final req = await _prepare('DELETE', _buildUri(remotePath));
-    final res = await req.close().timeout(timeout);
+    final res = await _send('DELETE', _buildUri(remotePath));
     await res.drain<void>();
     if (res.statusCode != 200 &&
         res.statusCode != 202 &&

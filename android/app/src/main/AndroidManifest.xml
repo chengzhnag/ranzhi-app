@@ -1,8 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.ranzhi.ranzhi_app">
-    <!-- 指纹/面容解锁（生物识别）所需权限，V1 唯一需要的系统权限 -->
+    <!-- 指纹/面容解锁（生物识别）所需权限 -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.USE_FINGERPRINT"/>
+    <!-- WebDAV 同步需要联网权限；Flutter 模板只在 debug/profile 清单里加了它，
+         发布版必须在这里显式声明，否则所有网络请求都会直接失败 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
 
     <!-- 诊断版：注册自定义 Application，用于启动打点与崩溃日志落盘。定位后改回 ${applicationName} -->
     <application
@@ -10,7 +13,8 @@
         android:name=".RanzhiApplication"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
-        android:fullBackupContent="false">
+        android:fullBackupContent="false"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"
