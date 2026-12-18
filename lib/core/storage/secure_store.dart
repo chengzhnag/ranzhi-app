@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../features/sync/data/webdav_account.dart';
 import '../crypto/key_derivation.dart';
 
 /// 安全存储封装：把敏感的东西放进系统「保险箱」。
@@ -27,13 +28,20 @@ class SecureStore {
   static const String _kBiometricOn = 'vault_biometric_on';
 
   // ---- V2 WebDAV 同步相关 ----
+  // 全局可配置多个 WebDAV 服务器；模块（如密码库）选择其一并附加自己的同步目录。
+  static const String _kWdavAccounts = 'wdav_accounts'; // JSON 列表
+  static const String _kVaultBinding = 'vault_sync_binding'; // JSON 对象
+  static const String _kSyncEtagPrefix = 'sync_last_etag:';
+  static const String _kSyncTimePrefix = 'sync_last_time:';
+
+  // 旧版单配置键（仅用于老版本升级迁移）
   static const String _kWdavServer = 'wdav_server';
   static const String _kWdavUser = 'wdav_user';
   static const String _kWdavPassword = 'wdav_password';
   static const String _kWdavPath = 'wdav_remote_path';
   static const String _kWdavAutoSync = 'wdav_auto_sync';
-  static const String _kSyncEtag = 'sync_last_etag';
-  static const String _kSyncTime = 'sync_last_time';
+
+  static bool _legacyChecked = false;
 
   /// 是否已经设置过主密码（决定进 App 走「设置」还是「解锁」流程）。
   static Future<bool> isMasterSet() async {
@@ -96,69 +104,199 @@ class SecureStore {
     await _storage.deleteAll();
   }
 
-  // ============ V2 WebDAV 同步配置（凭据同样进 Keystore）============
+  // ============ WebDAV 全局配置（可多个，凭据进 Keystore）============
 
-  /// 是否配置过 WebDAV（有服务器地址即视为配置过）。
-  static Future<bool> isSyncConfigured() async {
-    final server = await _storage.read(key: _kWdavServer);
-    return server != null && server.isNotEmpty;
-  }
-
-  static Future<void> saveWebDavConfig({
-    required String server,
-    required String user,
-    required String password,
-    required String remotePath,
-    required bool autoSync,
-  }) async {
-    await _storage.write(key: _kWdavServer, value: server);
-    await _storage.write(key: _kWdavUser, value: user);
-    await _storage.write(key: _kWdavPassword, value: password);
-    await _storage.write(key: _kWdavPath, value: remotePath);
-    await _storage.write(key: _kWdavAutoSync, value: autoSync ? '1' : '0');
-  }
-
-  /// 读取配置（密码仅在此处返回，调用方不得打印/落盘）。
-  static Future<Map<String, String>> readWebDavConfig() async {
-    final values = await _storage.readAll();
-    return {
-      'server': values[_kWdavServer] ?? '',
-      'user': values[_kWdavUser] ?? '',
-      'password': values[_kWdavPassword] ?? '',
-      'remotePath': values[_kWdavPath] ?? 'ranzhi/vault.db',
-      'autoSync': values[_kWdavAutoSync] ?? '0',
-    };
-  }
-
-  static Future<void> clearWebDavConfig() async {
-    for (final key in [
-      _kWdavServer,
-      _kWdavUser,
-      _kWdavPassword,
-      _kWdavPath,
-      _kWdavAutoSync,
-      _kSyncEtag,
-      _kSyncTime,
-    ]) {
-      await _storage.delete(key: key);
+  /// 读取全部 WebDAV 服务器配置。首次读取时自动迁移旧版单配置。
+  static Future<List<WebDavAccount>> readWebDavAccounts() async {
+    await _migrateLegacyIfNeeded();
+    final raw = await _storage.read(key: _kWdavAccounts);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list
+          .whereType<Map>()
+          .map((e) => WebDavAccount.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    } catch (_) {
+      return [];
     }
   }
 
-  /// 记录上次成功同步时的远端 ETag 与时间。
-  static Future<void> saveSyncState(String etag) async {
-    await _storage.write(key: _kSyncEtag, value: etag);
+  static Future<void> saveWebDavAccounts(List<WebDavAccount> accounts) async {
     await _storage.write(
-      key: _kSyncTime,
+      key: _kWdavAccounts,
+      value: jsonEncode(accounts.map((a) => a.toJson()).toList()),
+    );
+  }
+
+  /// 新增或更新一个 WebDAV 配置。
+  static Future<void> upsertWebDavAccount(WebDavAccount account) async {
+    final list = await readWebDavAccounts();
+    final idx = list.indexWhere((a) => a.id == account.id);
+    if (idx >= 0) {
+      list[idx] = account;
+    } else {
+      list.add(account);
+    }
+    await saveWebDavAccounts(list);
+  }
+
+  /// 删除一个 WebDAV 配置；若密码库正绑定它，同时解除绑定。
+  static Future<void> deleteWebDavAccount(String id) async {
+    final list = await readWebDavAccounts();
+    list.removeWhere((a) => a.id == id);
+    await saveWebDavAccounts(list);
+    final binding = await readVaultSyncBinding();
+    if (binding != null && binding.accountId == id) {
+      await clearVaultSyncBinding();
+    }
+  }
+
+  // ============ 模块同步绑定（目前仅密码库）============
+
+  static Future<VaultSyncBinding?> readVaultSyncBinding() async {
+    await _migrateLegacyIfNeeded();
+    final raw = await _storage.read(key: _kVaultBinding);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return VaultSyncBinding.fromJson(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveVaultSyncBinding(VaultSyncBinding binding) async {
+    await _storage.write(
+      key: _kVaultBinding,
+      value: jsonEncode(binding.toJson()),
+    );
+  }
+
+  static Future<void> clearVaultSyncBinding() async {
+    await _storage.delete(key: _kVaultBinding);
+  }
+
+  /// 解析密码库当前生效的同步配置：绑定的账号 + 完整远程路径。
+  /// 返回 null 表示未配置或绑定的账号已被删除。
+  static Future<VaultSyncResolved?> resolveVaultSync() async {
+    final binding = await readVaultSyncBinding();
+    if (binding == null) return null;
+    final accounts = await readWebDavAccounts();
+    WebDavAccount? account;
+    for (final a in accounts) {
+      if (a.id == binding.accountId) {
+        account = a;
+        break;
+      }
+    }
+    if (account == null) return null;
+    final remotePath = joinRemotePath([
+      account.basePath,
+      binding.directory,
+      'vault.db',
+    ]);
+    return VaultSyncResolved(
+      account: account,
+      remotePath: remotePath,
+      autoSync: binding.autoSync,
+    );
+  }
+
+  /// 是否已配置密码库同步。
+  static Future<bool> isSyncConfigured() async {
+    return (await resolveVaultSync()) != null;
+  }
+
+  /// 清除密码库同步绑定与同步记录（不删除全局 WebDAV 配置）。
+  static Future<void> clearVaultSyncState() async {
+    await _storage.delete(key: _kVaultBinding);
+  }
+
+  /// 记录某远程路径上次成功同步时的 ETag 与时间。
+  static Future<void> saveSyncState(String path, String etag) async {
+    await _storage.write(key: '$_kSyncEtagPrefix$path', value: etag);
+    await _storage.write(
+      key: '$_kSyncTimePrefix$path',
       value: DateTime.now().millisecondsSinceEpoch.toString(),
     );
   }
 
-  static Future<String?> readSyncEtag() => _storage.read(key: _kSyncEtag);
+  static Future<String?> readSyncEtag(String path) =>
+      _storage.read(key: '$_kSyncEtagPrefix$path');
 
-  static Future<DateTime?> readSyncTime() async {
-    final value = await _storage.read(key: _kSyncTime);
+  static Future<DateTime?> readSyncTime(String path) async {
+    final value = await _storage.read(key: '$_kSyncTimePrefix$path');
     if (value == null) return null;
     return DateTime.fromMillisecondsSinceEpoch(int.tryParse(value) ?? 0);
+  }
+
+  /// 老版本只有一套 WebDAV 配置，升级后自动转成「一个账号 + 密码库绑定」。
+  static Future<void> _migrateLegacyIfNeeded() async {
+    if (_legacyChecked) return;
+    _legacyChecked = true;
+    try {
+      final existing = await _storage.read(key: _kWdavAccounts);
+      if (existing != null && existing.isNotEmpty) return;
+      final server = await _storage.read(key: _kWdavServer);
+      if (server == null || server.trim().isEmpty) return;
+
+      final user = await _storage.read(key: _kWdavUser) ?? '';
+      final pwd = await _storage.read(key: _kWdavPassword) ?? '';
+      final oldPath = await _storage.read(key: _kWdavPath) ?? 'ranzhi/vault.db';
+      final auto = (await _storage.read(key: _kWdavAutoSync)) == '1';
+
+      final parts = oldPath
+          .split('/')
+          .where((s) => s.trim().isNotEmpty)
+          .map((s) => s.trim())
+          .toList();
+      String dir = 'ranzhi';
+      String file = 'vault.db';
+      if (parts.isNotEmpty) {
+        file = parts.last;
+        dir = parts.take(parts.length - 1).join('/');
+        if (dir.isEmpty) dir = 'ranzhi';
+      }
+
+      final account = WebDavAccount(
+        id: 'wdav_${DateTime.now().millisecondsSinceEpoch}',
+        name: '默认 WebDAV',
+        serverUrl: server,
+        username: user,
+        password: pwd,
+      );
+      await saveWebDavAccounts([account]);
+      await saveVaultSyncBinding(
+        VaultSyncBinding(accountId: account.id, directory: dir, autoSync: auto),
+      );
+
+      // 迁移旧同步状态到按路径存放的新键。
+      final oldEtag = await _storage.read(key: 'sync_last_etag');
+      final oldTime = await _storage.read(key: 'sync_last_time');
+      final newPath = joinRemotePath([account.basePath, dir, file]);
+      if (oldEtag != null) {
+        await _storage.write(key: '$_kSyncEtagPrefix$newPath', value: oldEtag);
+      }
+      if (oldTime != null) {
+        await _storage.write(key: '$_kSyncTimePrefix$newPath', value: oldTime);
+      }
+
+      for (final key in [
+        _kWdavServer,
+        _kWdavUser,
+        _kWdavPassword,
+        _kWdavPath,
+        _kWdavAutoSync,
+        'sync_last_etag',
+        'sync_last_time',
+      ]) {
+        await _storage.delete(key: key);
+      }
+    } catch (_) {
+      // 迁移失败不影响正常使用（按未配置处理）。
+    }
   }
 
   /// 生成安全随机字节（Random.secure 来自系统熵源，不可预测）。

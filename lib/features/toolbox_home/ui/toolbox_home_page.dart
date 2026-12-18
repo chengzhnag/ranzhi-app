@@ -10,7 +10,6 @@ import '../../password_vault/ui/unlock_page.dart';
 import '../../password_vault/ui/vault_list_page.dart';
 import '../../sync/data/sync_config.dart';
 import '../../sync/data/sync_repository.dart';
-import '../../sync/ui/sync_settings_page.dart';
 
 /// 工具箱首页：模块入口。V1 只有密码库可用，其余模块占位。
 /// 架构上以后加模块只需在这里加一张卡片 + 一个 feature 文件夹。
@@ -25,7 +24,6 @@ class ToolboxHomePage extends StatefulWidget {
 class _ToolboxHomePageState extends State<ToolboxHomePage> {
   VaultRepository? _repo;
   int? _count;
-  bool _syncConfigured = false;
 
   @override
   void initState() {
@@ -33,36 +31,32 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _repo = widget.repository ??
         (vaultDatabase.isOpen ? VaultRepository(vaultDatabase) : null);
     _loadCount();
-    _loadSyncState();
+    _maybeAutoSync();
   }
 
-  Future<void> _loadSyncState() async {
-    final configured = await SecureStore.isSyncConfigured();
-    if (mounted) setState(() => _syncConfigured = configured);
-
-    // 若开启自动同步且本次是主密码解锁（内存有密钥），静默上传一次本地改动。
-    final cfgMap = await SecureStore.readWebDavConfig();
-    if (cfgMap['autoSync'] == '1' && configured) {
-      final dbKey = Session.dbKey;
-      if (dbKey != null && vaultDatabase.isOpen) {
-        final cfg = SyncConfig(
-          serverUrl: cfgMap['server'] ?? '',
-          username: cfgMap['user'] ?? '',
-          password: cfgMap['password'] ?? '',
-          remotePath: cfgMap['remotePath'] ?? 'ranzhi/vault.db',
-        );
-        final repo = SyncRepository(config: cfg, database: vaultDatabase);
-        try {
-          final result = await repo.sync(
-            dbKey: dbKey,
-            // 自动同步遇冲突不弹窗：直接取消，交给用户手动处理，绝不擅自覆盖。
-            resolveConflict: () async => ConflictChoice.cancel,
-          );
-          debugPrint('[自动同步] ${result.message}');
-        } finally {
-          repo.close();
-        }
-      }
+  /// 若已配置密码库同步且开启自动同步（本次会话已解锁、内存有密钥），
+  /// 静默同步一次本地改动。冲突时不弹窗、直接取消，交给用户手动处理。
+  Future<void> _maybeAutoSync() async {
+    final resolved = await SecureStore.resolveVaultSync();
+    if (resolved == null || !resolved.autoSync) return;
+    final dbKey = Session.dbKey;
+    if (dbKey == null || !vaultDatabase.isOpen) return;
+    final cfg = SyncConfig(
+      serverUrl: resolved.account.serverUrl,
+      username: resolved.account.username,
+      password: resolved.account.password,
+      remotePath: resolved.remotePath,
+      autoSync: true,
+    );
+    final repo = SyncRepository(config: cfg, database: vaultDatabase);
+    try {
+      final result = await repo.sync(
+        dbKey: dbKey,
+        resolveConflict: () async => ConflictChoice.cancel,
+      );
+      debugPrint('[自动同步] ${result.message}');
+    } finally {
+      repo.close();
     }
   }
 
@@ -85,8 +79,9 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       await Navigator.of(context).push(
         MaterialPageRoute(builder: (_) => VaultListPage(repository: _repo!)),
       );
-      // 从列表返回后刷新条目数（可能在列表里做了增删改）。
+      // 从列表返回后刷新条目数（可能在列表里做了增删改），并尝试自动同步。
       _loadCount();
+      _maybeAutoSync();
       return;
     }
 
@@ -105,13 +100,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
     // 解锁成功会 pushReplacement 到列表页；若用户中途返回则刷新卡片。
     _loadCount();
-  }
-
-  /// 打开同步设置页（需要已解锁的内存密钥）。
-  void _openSync() {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const SyncSettingsPage()),
-    );
+    _maybeAutoSync();
   }
 
   /// 锁定：关闭数据库、清内存密钥，停留在工具箱首页（下次点密码库需重新解锁）。
@@ -166,6 +155,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 crossAxisCount: 2,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
+                // 底部留白，避免最后一行被底部悬浮 Tab 遮挡。
+                padding: const EdgeInsets.only(bottom: 100),
                 children: [
                   _ModuleCard(
                     icon: Icons.password,
@@ -189,13 +180,12 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     enabled: false,
                     color: Colors.grey,
                   ),
-                  _ModuleCard(
-                    icon: Icons.cloud_done_outlined,
-                    title: '云同步',
-                    subtitle: _syncConfigured ? '已配置 WebDAV' : '点击设置',
-                    enabled: true,
-                    color: AppTheme.accent,
-                    onTap: _openSync,
+                  const _ModuleCard(
+                    icon: Icons.checklist_outlined,
+                    title: '待办',
+                    subtitle: '即将上线',
+                    enabled: false,
+                    color: Colors.grey,
                   ),
                 ],
               ),

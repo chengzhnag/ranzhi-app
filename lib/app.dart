@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'core/utils/error_reporter.dart';
+import 'features/home_shell/ui/home_shell_page.dart';
 import 'features/toolbox_home/ui/toolbox_home_page.dart';
 import 'shared/theme.dart';
 
@@ -32,7 +33,7 @@ class AppGate extends StatelessWidget {
       valueListenable: ErrorReporter.lastError,
       builder: (context, error, _) {
         if (error != null) return _ErrorScreen(message: error);
-        return const ToolboxHomePage();
+        return const HomeShellPage();
       },
     );
   }

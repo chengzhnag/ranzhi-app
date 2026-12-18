@@ -104,8 +104,8 @@ class SyncRepository {
       }
 
       // 4. 有远端文件 → 对比上次同步的 ETag 与本地修改时间。
-      final lastEtag = await SecureStore.readSyncEtag();
-      final lastSyncTime = await SecureStore.readSyncTime();
+      final lastEtag = await SecureStore.readSyncEtag(config.remotePath);
+      final lastSyncTime = await SecureStore.readSyncTime(config.remotePath);
       final localModified = await localFile.lastModified();
 
       // 远端 ETag 与上次同步一致：远端没变动。
@@ -169,7 +169,10 @@ class SyncRepository {
       bytes,
       ifMatch: ifMatch,
     );
-    await SecureStore.saveSyncState(newEtag ?? 'unknown-etag');
+    await SecureStore.saveSyncState(
+      config.remotePath,
+      newEtag ?? 'unknown-etag',
+    );
     return SyncResult.ok('已上传到云端', decision: SyncDecision.upload);
   }
 
@@ -215,7 +218,7 @@ class SyncRepository {
 
     await database.close();
     await database.open(dbKey);
-    await SecureStore.saveSyncState(remoteEtag);
+    await SecureStore.saveSyncState(config.remotePath, remoteEtag);
 
     // 备份保留一份即可，删除上次留下的旧备份（本次已覆盖）。
     return SyncResult.ok('已从云端恢复', decision: SyncDecision.download);

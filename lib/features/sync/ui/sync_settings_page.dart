@@ -6,21 +6,23 @@ import '../../../core/storage/vault_database.dart';
 import '../../../shared/theme.dart';
 import '../data/sync_config.dart';
 import '../data/sync_repository.dart';
+import '../data/webdav_account.dart';
+import '../data/webdav_client.dart';
+import 'webdav_edit_page.dart';
 
-/// 同步设置页：配置 WebDAV、测试连接、立即同步、冲突处理。
-class SyncSettingsPage extends StatefulWidget {
-  const SyncSettingsPage({Key? key}) : super(key: key);
+/// 密码库模块的同步设置：选用哪个全局 WebDAV 配置 + 额外同步目录。
+class VaultSyncSettingsPage extends StatefulWidget {
+  const VaultSyncSettingsPage({Key? key}) : super(key: key);
 
   @override
-  State<SyncSettingsPage> createState() => _SyncSettingsPageState();
+  State<VaultSyncSettingsPage> createState() => _VaultSyncSettingsPageState();
 }
 
-class _SyncSettingsPageState extends State<SyncSettingsPage> {
-  final _serverCtrl = TextEditingController();
-  final _userCtrl = TextEditingController();
-  final _passwordCtrl = TextEditingController();
-  final _pathCtrl = TextEditingController(text: 'ranzhi/vault.db');
+class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
+  final _dirCtrl = TextEditingController(text: 'ranzhi');
 
+  List<WebDavAccount> _accounts = [];
+  String? _accountId;
   bool _autoSync = false;
   bool _loading = true;
   bool _busy = false;
@@ -30,85 +32,189 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
   @override
   void initState() {
     super.initState();
-    _loadConfig();
+    _load();
   }
 
-  Future<void> _loadConfig() async {
-    final cfg = await SecureStore.readWebDavConfig();
-    _serverCtrl.text = cfg['server'] ?? '';
-    _userCtrl.text = cfg['user'] ?? '';
-    _passwordCtrl.text = cfg['password'] ?? '';
-    _pathCtrl.text = cfg['remotePath'] ?? 'ranzhi/vault.db';
-    _autoSync = cfg['autoSync'] == '1';
-    _lastSync = await SecureStore.readSyncTime();
-    if (mounted) setState(() => _loading = false);
+  @override
+  void dispose() {
+    _dirCtrl.dispose();
+    super.dispose();
   }
 
-  SyncConfig _buildConfig() {
-    return SyncConfig(
-      serverUrl: _serverCtrl.text.trim(),
-      username: _userCtrl.text.trim(),
-      password: _passwordCtrl.text,
-      remotePath: _pathCtrl.text.trim().isEmpty
-          ? 'ranzhi/vault.db'
-          : _pathCtrl.text.trim(),
-      autoSync: _autoSync,
+  Future<void> _load() async {
+    final accounts = await SecureStore.readWebDavAccounts();
+    final binding = await SecureStore.readVaultSyncBinding();
+    String? selected;
+    if (binding != null &&
+        accounts.any((a) => a.id == binding.accountId)) {
+      selected = binding.accountId;
+    } else if (accounts.isNotEmpty) {
+      selected = accounts.first.id;
+    }
+    if (binding != null) {
+      _dirCtrl.text = binding.directory;
+      _autoSync = binding.autoSync;
+    }
+    final path = _resolvedPath(accounts, selected, _dirCtrl.text);
+    final last = path == null ? null : await SecureStore.readSyncTime(path);
+    if (!mounted) return;
+    setState(() {
+      _accounts = accounts;
+      _accountId = selected;
+      _lastSync = last;
+      _loading = false;
+    });
+  }
+
+  WebDavAccount? _selectedAccount() {
+    for (final a in _accounts) {
+      if (a.id == _accountId) return a;
+    }
+    return null;
+  }
+
+  String? _resolvedPath(
+    List<WebDavAccount> accounts,
+    String? accountId,
+    String dir,
+  ) {
+    WebDavAccount? acc;
+    for (final a in accounts) {
+      if (a.id == accountId) {
+        acc = a;
+        break;
+      }
+    }
+    if (acc == null) return null;
+    return joinRemotePath([acc.basePath, dir, 'vault.db']);
+  }
+
+  Future<void> _addAccount() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const WebDavEditPage()),
+    );
+    _load();
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
     );
   }
 
   Future<void> _save() async {
-    final cfg = _buildConfig();
-    if (!cfg.isValid) {
-      _toast('请填写完整的服务器地址、账号、密码');
+    final acc = _selectedAccount();
+    if (acc == null) {
+      _toast('请先选择或添加一个 WebDAV 服务器');
       return;
     }
-    await SecureStore.saveWebDavConfig(
-      server: cfg.serverUrl,
-      user: cfg.username,
-      password: cfg.password,
-      remotePath: cfg.remotePath,
-      autoSync: cfg.autoSync,
+    final dir = _dirCtrl.text.trim().isEmpty ? 'ranzhi' : _dirCtrl.text.trim();
+    await SecureStore.saveVaultSyncBinding(
+      VaultSyncBinding(
+        accountId: acc.id,
+        directory: dir,
+        autoSync: _autoSync,
+      ),
     );
-    _toast('配置已保存（凭据存于系统保险箱）');
+    final path = joinRemotePath([acc.basePath, dir, 'vault.db']);
+    final last = await SecureStore.readSyncTime(path);
+    if (!mounted) return;
+    setState(() {
+      _dirCtrl.text = dir;
+      _lastSync = last;
+      _status = '配置已保存';
+    });
+    _toast('配置已保存');
+  }
+
+  Future<void> _unbind() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('解除密码库同步？'),
+        content: const Text('只解除本机的同步绑定，不会删除云端文件，也不会影响全局 WebDAV 配置和本地密码库数据。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('解除'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    await SecureStore.clearVaultSyncState();
+    if (!mounted) return;
+    _toast('已解除密码库同步');
+    Navigator.of(context).pop();
   }
 
   Future<void> _test() async {
-    final cfg = _buildConfig();
-    if (!cfg.isValid) {
-      _toast('请先填写完整配置');
+    final acc = _selectedAccount();
+    if (acc == null) {
+      _toast('请先选择或添加一个 WebDAV 服务器');
       return;
     }
     setState(() {
       _busy = true;
       _status = '正在测试连接…';
     });
-    final repo = SyncRepository(config: cfg, database: vaultDatabase);
+    final client = WebDavClient(
+      baseUrl: acc.serverUrl,
+      username: acc.username,
+      password: acc.password,
+    );
+    String message;
     try {
-      final result = await repo.testConnection();
-      setState(() => _status = result.message);
-      _toast(result.message);
+      await client.testConnection();
+      message = '连接成功';
+    } on WebDavException catch (e) {
+      message = e.message;
+    } catch (e) {
+      message = '连接失败：$e';
     } finally {
-      repo.close();
-      if (mounted) setState(() => _busy = false);
+      client.close();
     }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _status = message;
+    });
+    _toast(message);
   }
 
-  /// 立即同步。冲突时弹窗让用户三选一。
   Future<void> _syncNow() async {
     final dbKey = Session.dbKey;
-    if (dbKey == null) {
-      _toast('请先解锁密码库再同步');
+    if (dbKey == null || !vaultDatabase.isOpen) {
+      _toast('请先进入密码库并解锁，再回来同步');
       return;
     }
-    final cfg = _buildConfig();
-    if (!cfg.isValid) {
-      _toast('请先填写完整配置并保存');
+    final acc = _selectedAccount();
+    if (acc == null) {
+      _toast('请先选择或添加一个 WebDAV 服务器');
       return;
     }
+    final dir = _dirCtrl.text.trim().isEmpty ? 'ranzhi' : _dirCtrl.text.trim();
+    final remotePath = joinRemotePath([acc.basePath, dir, 'vault.db']);
+    await SecureStore.saveVaultSyncBinding(
+      VaultSyncBinding(accountId: acc.id, directory: dir, autoSync: _autoSync),
+    );
+
     setState(() {
       _busy = true;
       _status = '正在同步…';
     });
+    final cfg = SyncConfig(
+      serverUrl: acc.serverUrl,
+      username: acc.username,
+      password: acc.password,
+      remotePath: remotePath,
+      autoSync: _autoSync,
+    );
     final repo = SyncRepository(config: cfg, database: vaultDatabase);
     try {
       final result = await repo.sync(
@@ -116,7 +222,8 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
         resolveConflict: _askConflict,
       );
       if (result.success) {
-        _lastSync = await SecureStore.readSyncTime();
+        final last = await SecureStore.readSyncTime(remotePath);
+        if (mounted) setState(() => _lastSync = last);
       }
       if (mounted) setState(() => _status = result.message);
       _toast(result.message);
@@ -156,63 +263,22 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
     return choice ?? ConflictChoice.cancel;
   }
 
-  Future<void> _clearConfig() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清除同步配置？'),
-        content: const Text('将删除本机保存的 WebDAV 凭据与同步记录，本地密码库不受影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清除'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true) return;
-    await SecureStore.clearWebDavConfig();
-    _serverCtrl.clear();
-    _userCtrl.clear();
-    _passwordCtrl.clear();
-    setState(() {
-      _autoSync = false;
-      _lastSync = null;
-      _status = '已清除同步配置';
-    });
-    _toast('已清除同步配置');
-  }
-
-  void _toast(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
-  }
-
-  @override
-  void dispose() {
-    _serverCtrl.dispose();
-    _userCtrl.dispose();
-    _passwordCtrl.dispose();
-    _pathCtrl.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
+    final acc = _selectedAccount();
+    final dir = _dirCtrl.text.trim().isEmpty ? 'ranzhi' : _dirCtrl.text.trim();
+    final remotePath = acc == null
+        ? null
+        : joinRemotePath([acc.basePath, dir, 'vault.db']);
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('WebDAV 同步'),
+        title: const Text('密码库同步'),
         actions: [
           IconButton(
-            tooltip: '清除配置',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: _busy ? null : _clearConfig,
+            tooltip: '解除密码库同步',
+            icon: const Icon(Icons.link_off),
+            onPressed: _busy ? null : _unbind,
           ),
         ],
       ),
@@ -223,124 +289,146 @@ class _SyncSettingsPageState extends State<SyncSettingsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildIntro(),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primary.withOpacity(0.06),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      '同步的是密码库“已加密”的文件：密钥永远留在手机上，云端只看到密文。'
+                      '密码库使用全局 WebDAV 配置，并追加自己的目录（默认 ranzhi），'
+                      '远程文件为 <全局根目录>/<模块目录>/vault.db。',
+                      style: TextStyle(fontSize: 13, height: 1.5),
+                    ),
+                  ),
                   const SizedBox(height: 20),
-                  TextField(
-                    controller: _serverCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'WebDAV 服务器地址',
-                      hintText: 'https://dav.example.com/dav/',
-                      prefixIcon: Icon(Icons.cloud_outlined),
-                    ),
-                    keyboardType: TextInputType.url,
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _userCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '账号',
-                      hintText: '邮箱或用户名',
-                      prefixIcon: Icon(Icons.person_outline),
-                    ),
-                    keyboardType: TextInputType.emailAddress,
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _passwordCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '密码 / 应用密码',
-                      hintText: '坚果云等请填"应用密码"',
-                      prefixIcon: Icon(Icons.key_outlined),
-                    ),
-                    obscureText: true,
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: _pathCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '远程文件路径',
-                      hintText: 'ranzhi/vault.db',
-                      prefixIcon: Icon(Icons.folder_outlined),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    title: const Text('解锁后自动同步'),
-                    subtitle: const Text('开启后，每次解锁自动上传本地改动'),
-                    value: _autoSync,
-                    onChanged: (v) => setState(() => _autoSync = v),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          icon: const Icon(Icons.wifi_find),
-                          label: const Text('测试连接'),
-                          onPressed: _busy ? null : _test,
-                        ),
+                  if (_accounts.isEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          icon: const Icon(Icons.save_outlined),
-                          label: const Text('保存配置'),
-                          onPressed: _busy ? null : _save,
-                        ),
+                      child: const Text(
+                        '还没有 WebDAV 服务器配置。请先在「设置 → WebDAV 服务器」添加，或点下面按钮直接添加。',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.add),
+                      label: const Text('添加 WebDAV 服务器'),
+                      onPressed: _addAccount,
+                    ),
+                  ] else ...[
+                    DropdownButtonFormField<String>(
+                      value: _accountId,
+                      decoration: const InputDecoration(
+                        labelText: '使用的 WebDAV 服务器',
+                        prefixIcon: Icon(Icons.cloud_outlined),
+                      ),
+                      items: _accounts
+                          .map(
+                            (a) => DropdownMenuItem<String>(
+                              value: a.id,
+                              child: Text(
+                                a.displayName,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: _busy
+                          ? null
+                          : (v) async {
+                              setState(() => _accountId = v);
+                              final p = _resolvedPath(_accounts, v, _dirCtrl.text);
+                              final last =
+                                  p == null ? null : await SecureStore.readSyncTime(p);
+                              if (mounted) setState(() => _lastSync = last);
+                            },
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: _dirCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '额外配置目录（模块专用）',
+                        hintText: 'ranzhi',
+                        prefixIcon: Icon(Icons.folder_outlined),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 14),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('解锁后自动同步'),
+                      subtitle: const Text('开启后，每次解锁密码库会上传本地改动；冲突时不自动覆盖'),
+                      value: _autoSync,
+                      onChanged: _busy
+                          ? null
+                          : (v) => setState(() => _autoSync = v),
+                    ),
+                    if (remotePath != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '远程文件路径：$remotePath',
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 16),
-                  ElevatedButton.icon(
-                    icon: const Icon(Icons.sync),
-                    label: const Text('立即同步'),
-                    onPressed: _busy ? null : _syncNow,
-                  ),
-                  if (_busy) ...[
-                    const SizedBox(height: 12),
-                    const Center(child: CircularProgressIndicator()),
-                  ],
-                  if (_status != null) ...[
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accent.withOpacity(0.08),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        _status!,
-                        style: const TextStyle(fontSize: 13),
-                      ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.wifi_find),
+                            label: const Text('测试连接'),
+                            onPressed: _busy ? null : _test,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            icon: const Icon(Icons.save_outlined),
+                            label: const Text('保存配置'),
+                            onPressed: _busy ? null : _save,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                  if (_lastSync != null) ...[
                     const SizedBox(height: 12),
-                    Text(
-                      '上次同步：${_lastSync!.toLocal()}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                    ElevatedButton.icon(
+                      icon: const Icon(Icons.sync),
+                      label: const Text('立即同步'),
+                      onPressed: _busy ? null : _syncNow,
                     ),
+                    if (_busy) ...[
+                      const SizedBox(height: 12),
+                      const Center(child: CircularProgressIndicator()),
+                    ],
+                    if (_status != null) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accent.withOpacity(0.08),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(_status!, style: const TextStyle(fontSize: 13)),
+                      ),
+                    ],
+                    if (_lastSync != null) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        '上次同步：${_lastSync!.toLocal()}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+                      ),
+                    ],
                   ],
                 ],
               ),
             ),
-    );
-  }
-
-  Widget _buildIntro() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppTheme.primary.withOpacity(0.06),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: const Text(
-        '同步的是"已加密"的数据库文件：密钥永远留在手机上，云端只看到密文。'
-        '支持坚果云、Nextcloud、群晖 NAS 等任何 WebDAV 服务。'
-        '多设备改动冲突时会让你自己选择，绝不自动合并。',
-        style: TextStyle(fontSize: 13, height: 1.5),
-      ),
     );
   }
 }
