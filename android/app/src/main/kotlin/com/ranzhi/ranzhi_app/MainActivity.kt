@@ -1,8 +1,6 @@
 package com.ranzhi.ranzhi_app
 
-import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -12,13 +10,23 @@ import io.flutter.plugin.common.MethodChannel
  * 主 Activity。
  * 必须继承 FlutterFragmentActivity：local_auth（指纹/面容）插件要求 Fragment 宿主。
  * 同时注册 screen_guard 通道，实现"禁止截屏/录屏"（FLAG_SECURE）。
+ *
+ * 诊断版：在每个关键阶段打点，用于判断崩溃发生在哪一层。
  */
 class MainActivity : FlutterFragmentActivity() {
     private val CHANNEL = "com.ranzhi.app/screen_guard"
-    private val TAG = "RanzhiCrash"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        RanzhiApplication.mark("MainActivity.onCreate 进入（super 之前）")
+        super.onCreate(savedInstanceState)
+        RanzhiApplication.mark("MainActivity.super.onCreate 完成（主题已应用）")
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        RanzhiApplication.mark("configureFlutterEngine 进入")
         super.configureFlutterEngine(flutterEngine)
+        RanzhiApplication.mark("super.configureFlutterEngine 完成（引擎就绪）")
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -33,16 +41,6 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
-    }
-
-    /**
-     * 诊断脚手架：在 Flutter 引擎启动前打一条日志，用于确认原生层是否正常进入 Activity。
-     * 若 logcat 里出现此行，说明主题/Activity 配置 OK，问题在 Flutter/Dart 层；
-     * 若连这行都没有，说明崩溃发生在更底层（主题、Manifest、native 库加载）。
-     */
-    override fun onCreate(savedInstanceState: Bundle?) {
-        Log.i(TAG, "onCreate 进入，SDK=${Build.VERSION.SDK_INT}, 主题OK")
-        super.onCreate(savedInstanceState)
-        Log.i(TAG, "super.onCreate 完成")
+        RanzhiApplication.mark("MethodChannel 注册完成，即将进入 Dart main()")
     }
 }

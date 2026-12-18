@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:local_auth/local_auth.dart';
 
 import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/session.dart';
 import '../../../core/storage/vault_database.dart';
 import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
-import '../../toolbox_home/ui/toolbox_home_page.dart';
 import '../data/vault_repository.dart';
+import 'vault_list_page.dart';
 
-/// 解锁页：首次进入 = 设置主密码；之后进入 = 主密码 / 指纹面容解锁。
+/// 解锁页：首次进入 = 设置主密码；之后进入 = 主密码解锁。
+/// 【无指纹诊断版】本版本彻底移除指纹/面容相关调用，用于定位启动闪退问题。
 class UnlockPage extends StatefulWidget {
   final bool firstSetup;
   const UnlockPage({Key? key, this.firstSetup = false}) : super(key: key);
@@ -23,36 +22,15 @@ class _UnlockPageState extends State<UnlockPage> {
   final TextEditingController _pwdController = TextEditingController();
   final TextEditingController _confirmController = TextEditingController();
   final FocusNode _focus = FocusNode();
-  final LocalAuthentication _auth = LocalAuthentication();
 
   bool _obscure = true;
   bool _busy = false;
   String? _error;
-  bool _biometricAvailable = false;
-  bool _biometricOn = false;
 
   @override
   void initState() {
     super.initState();
     ScreenGuard.enable(); // 解锁页防截屏
-    _init();
-  }
-
-  Future<void> _init() async {
-    final on = await SecureStore.isBiometricOn();
-    bool available = false;
-    try {
-      available = await _auth.canCheckBiometrics &&
-          await _auth.isDeviceSupported();
-    } on PlatformException catch (_) {
-      available = false;
-    }
-    if (mounted) {
-      setState(() {
-        _biometricOn = on;
-        _biometricAvailable = available;
-      });
-    }
   }
 
   @override
@@ -115,11 +93,6 @@ class _UnlockPageState extends State<UnlockPage> {
       Session.dbKey = dbKey;
       await vaultDatabase.open(dbKey);
       if (!mounted) return;
-
-      // 若开启过生物识别，刷新一下 Keystore 里的密钥（防止密码改过之后不同步）。
-      if (_biometricOn) {
-        await SecureStore.saveDbKeyForBiometric(dbKey);
-      }
       _goToVault();
     } catch (e) {
       setState(() {
@@ -129,54 +102,11 @@ class _UnlockPageState extends State<UnlockPage> {
     }
   }
 
-  /// 指纹/面容解锁：先系统验证，通过后才从 Keystore 读密钥。
-  Future<void> _unlockWithBiometric() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final ok = await _auth.authenticate(
-        localizedReason: '验证身份以解锁密码库',
-        options: const AuthenticationOptions(
-          biometricOnly: false, // 允许用设备密码兜底
-          stickyAuth: true,
-        ),
-      );
-      if (!ok) {
-        setState(() {
-          _busy = false;
-          _error = '身份验证未通过';
-        });
-        return;
-      }
-      final dbKey = await SecureStore.readDbKey();
-      if (dbKey == null) {
-        setState(() {
-          _busy = false;
-          _error = '未找到解锁密钥，请用主密码解锁';
-        });
-        return;
-      }
-      Session.dbKey = dbKey;
-      await vaultDatabase.open(dbKey);
-      if (!mounted) return;
-      _goToVault();
-    } on PlatformException catch (e) {
-      setState(() {
-        _busy = false;
-        _error = '生物识别出错：$e';
-      });
-    }
-  }
-
-  /// 解锁/设置成功后进入工具箱首页。
+  /// 解锁/设置成功后进入密码库列表（用户就是从"点密码库"进来的）。
   void _goToVault() {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => ToolboxHomePage(
-          repository: VaultRepository(vaultDatabase),
-        ),
+        builder: (_) => VaultListPage(repository: VaultRepository(vaultDatabase)),
       ),
     );
   }
@@ -207,7 +137,7 @@ class _UnlockPageState extends State<UnlockPage> {
                 Text(
                   isSetup
                       ? '主密码用于加密你的所有数据，忘记后无法找回，请务必牢记。'
-                      : '请输入主密码，或使用指纹 / 面容解锁。',
+                      : '请输入主密码解锁。',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
                 ),
@@ -258,14 +188,6 @@ class _UnlockPageState extends State<UnlockPage> {
                         icon: Icon(isSetup ? Icons.check : Icons.lock_open),
                         label: Text(isSetup ? '完成设置' : '解锁'),
                       ),
-                if (!isSetup && _biometricOn && _biometricAvailable) ...[
-                  const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : _unlockWithBiometric,
-                    icon: const Icon(Icons.fingerprint),
-                    label: const Text('使用指纹 / 面容解锁'),
-                  ),
-                ],
               ],
             ),
           ),

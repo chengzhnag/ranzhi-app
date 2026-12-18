@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/session.dart';
 import '../../../core/storage/vault_database.dart';
+import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
@@ -76,19 +77,34 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     }
   }
 
-  /// 点密码库卡片：有库就直接进列表，否则回解锁页重新解锁。
-  void _openVault() {
-    final repo = _repo;
-    if (repo != null) {
-      Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => VaultListPage(repository: repo)),
+  /// 点密码库卡片：本次会话已解锁就直接进列表，否则进解锁页
+  /// （首次=设置主密码，之后=主密码/指纹解锁）。
+  Future<void> _openVault() async {
+    // 本次会话已解锁（内存有密钥且库已打开）→ 直接进列表。
+    if (vaultDatabase.isOpen && Session.dbKey != null && _repo != null) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => VaultListPage(repository: _repo!)),
       );
-    } else {
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const UnlockPage()),
-        (route) => false,
-      );
+      // 从列表返回后刷新条目数（可能在列表里做了增删改）。
+      _loadCount();
+      return;
     }
+
+    // 未解锁 → 判断是否首次设置，进解锁页。
+    bool masterSet = true;
+    try {
+      masterSet = await SecureStore.isMasterSet();
+    } catch (_) {
+      masterSet = true; // 读不到时也当作"已设置"，走解锁而非重置。
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => UnlockPage(firstSetup: !masterSet),
+      ),
+    );
+    // 解锁成功会 pushReplacement 到列表页；若用户中途返回则刷新卡片。
+    _loadCount();
   }
 
   /// 打开同步设置页（需要已解锁的内存密钥）。
@@ -98,14 +114,18 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  /// 锁定：关闭数据库，回到解锁页。
+  /// 锁定：关闭数据库、清内存密钥，停留在工具箱首页（下次点密码库需重新解锁）。
   Future<void> _lock() async {
     await vaultDatabase.close();
     Session.clear();
+    ScreenGuard.enable();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const UnlockPage()),
-      (route) => false,
+    setState(() {
+      _repo = null;
+      _count = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已锁定，下次进入密码库需重新解锁')),
     );
   }
 

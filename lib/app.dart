@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'core/storage/secure_store.dart';
 import 'core/utils/error_reporter.dart';
-import 'features/password_vault/ui/unlock_page.dart';
 import 'features/toolbox_home/ui/toolbox_home_page.dart';
 import 'shared/theme.dart';
 
-/// 根 Widget：根据"是否已设置主密码"决定进入解锁页还是首页。
+/// 根 Widget：打开 App 直接进入工具箱首页（不解锁）。
+/// 解锁发生在"点进密码库"时，由 ToolboxHomePage 跳转 UnlockPage。
 class RanzhiApp extends StatelessWidget {
   const RanzhiApp({Key? key}) : super(key: key);
 
@@ -22,32 +21,9 @@ class RanzhiApp extends StatelessWidget {
   }
 }
 
-/// 启动门禁：异步判断是否首次使用。
-class AppGate extends StatefulWidget {
+/// 启动门禁：直接进工具箱首页；若捕获到异常则显示错误页。
+class AppGate extends StatelessWidget {
   const AppGate({Key? key}) : super(key: key);
-
-  @override
-  State<AppGate> createState() => _AppGateState();
-}
-
-class _AppGateState extends State<AppGate> {
-  bool? _masterSet;
-
-  @override
-  void initState() {
-    super.initState();
-    _check();
-  }
-
-  Future<void> _check() async {
-    // 诊断版：捕获启动期异常，显示错误页而不是白屏。
-    try {
-      final set = await SecureStore.isMasterSet();
-      if (mounted) setState(() => _masterSet = set);
-    } catch (e, st) {
-      ErrorReporter.report(e, st);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -56,21 +32,8 @@ class _AppGateState extends State<AppGate> {
       valueListenable: ErrorReporter.lastError,
       builder: (context, error, _) {
         if (error != null) return _ErrorScreen(message: error);
-        return _buildNormal();
+        return const ToolboxHomePage();
       },
-    );
-  }
-
-  Widget _buildNormal() {
-    if (_masterSet == null) {
-      // 检查中：显示启动页，避免闪屏。
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
-    }
-    return UnlockPage(
-      firstSetup: !_masterSet!,
-      key: ValueKey(_masterSet! ? 'unlock' : 'first-setup'),
     );
   }
 }
