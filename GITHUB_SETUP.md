@@ -135,6 +135,7 @@ git push origin v1.0.0
 | 权限不足无法发布 Release | workflow 权限 | 已配 `permissions: contents: write`，勿删 |
 | `This tool requires JDK 17 or later`（sdkmanager 报错） | 新版 cmdline-tools 与 JDK 11 冲突 | 已移除 `android-actions/setup-android`，改用 runner 预装 SDK，勿加回 |
 | `:app:checkReleaseAarMetadata` 失败，提示依赖要求 `compileSdkVersion 33+` | Flutter 3.0 默认 compileSdk=31，而 `sqflite_sqlcipher` 传递依赖 androidx 要 33+ | 已在 `android/app/build.gradle` 把 `compileSdkVersion`/`targetSdkVersion` 改为 33，勿改回 |
+| 安装后「一打开就闪退」 | `MainActivity` 继承 `FlutterFragmentActivity`（指纹插件要求），但主题仍是默认 `Theme.Light.NoTitleBar`，两者不兼容，启动即崩（安卓 12+ 尤其明显） | 已把 `values/styles.xml` 与 `values-night/styles.xml` 的主题改为 `Theme.MaterialComponents.DayNight.NoActionBar`，并在 `build.gradle` 加了 `com.google.android.material:material:1.6.1` 依赖，勿回退 |
 | push 后没触发构建 | workflow 只监听 tag 和手动触发 | 正常设计；发版请打 tag，测试请用 Run workflow |
 
 > 实测记录：首次推送含 workflow 的提交后，GitHub 可能不会立即注册 workflow（列表为空）。此时对 workflow 文件做一次后续提交即可激活。本项目已完成该激活步骤，workflow 状态为 active。
