@@ -134,9 +134,12 @@ git push origin v1.0.0
 | `flutter not found` | 未安装 | 确认 subosito/flutter-action 步骤存在 |
 | 权限不足无法发布 Release | workflow 权限 | 已配 `permissions: contents: write`，勿删 |
 | `This tool requires JDK 17 or later`（sdkmanager 报错） | 新版 cmdline-tools 与 JDK 11 冲突 | 已移除 `android-actions/setup-android`，改用 runner 预装 SDK，勿加回 |
+| `:app:checkReleaseAarMetadata` 失败，提示依赖要求 `compileSdkVersion 33+` | Flutter 3.0 默认 compileSdk=31，而 `sqflite_sqlcipher` 传递依赖 androidx 要 33+ | 已在 `android/app/build.gradle` 把 `compileSdkVersion`/`targetSdkVersion` 改为 33，勿改回 |
 | push 后没触发构建 | workflow 只监听 tag 和手动触发 | 正常设计；发版请打 tag，测试请用 Run workflow |
 
 > 实测记录：首次推送含 workflow 的提交后，GitHub 可能不会立即注册 workflow（列表为空）。此时对 workflow 文件做一次后续提交即可激活。本项目已完成该激活步骤，workflow 状态为 active。
+>
+> 实测构建结论：`run #3` 已完整跑通（构建 APK、上传产物均 success）。手动触发不带 tag 时，「发布到 Releases」会按 `if: startsWith(github.ref, 'refs/tags/v')` 条件自动跳过，属正常；打 tag 推送才会真正生成 Release。APK 产物在 Actions 运行页底部的 Artifacts 下载（`ranzhi-apk-1.0.0-dev`，约 35MB）。
 
 ---
 
