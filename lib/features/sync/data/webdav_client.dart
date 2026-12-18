@@ -49,15 +49,21 @@ class WebDavClient {
   }
 
   /// 拼接完整 URL：root + remotePath，并对路径分段做 URL 编码。
-  Uri _buildUri(String remotePath) {
+  /// [cacheBust] 为 true 时追加唯一查询参数，绕过 CDN 对 GET/HEAD 的长缓存
+  /// （部分 WebDAV 网关会返回 max-age 很长的 Cache-Control，覆盖文件后仍读到旧内容）。
+  Uri _buildUri(String remotePath, {bool cacheBust = false}) {
     final segments = remotePath
         .trim()
         .split('/')
         .where((s) => s.isNotEmpty)
         .map(Uri.encodeComponent)
         .join('/');
-    if (segments.isEmpty) return Uri.parse('$root/');
-    return Uri.parse('$root/$segments');
+    final base = segments.isEmpty ? '$root/' : '$root/$segments';
+    if (!cacheBust) return Uri.parse(base);
+    final sep = base.contains('?') ? '&' : '?';
+    return Uri.parse(
+      '$base${sep}_rz=${DateTime.now().microsecondsSinceEpoch}',
+    );
   }
 
   /// 发一次请求并手动处理重定向。
@@ -100,7 +106,7 @@ class WebDavClient {
     throw const WebDavException('服务器重定向次数过多');
   }
 
-  /// 确保远程目录存在（MKCOL）。已存在(405)视为成功。
+  /// 确保远程目录（含最后一级）存在（MKCOL）。已存在(405)视为成功。
   Future<void> ensureDirectory(String remotePath) async {
     final segments = remotePath
         .trim()
@@ -109,9 +115,9 @@ class WebDavClient {
         .toList();
     if (segments.isEmpty) return;
 
-    // 逐级创建父目录，避免一次性 MKCOL 多层路径失败。
+    // 逐级创建，每一级（包括最后一级目录本身）都要创建。
     var current = <String>[];
-    for (final segment in segments.take(segments.length - 1)) {
+    for (final segment in segments) {
       current.add(segment);
       await _mkcol(current.join('/'));
     }
@@ -121,8 +127,8 @@ class WebDavClient {
     final res = await _send('MKCOL', _buildUri(path));
     await res.drain<void>();
     final code = res.statusCode;
-    // 201 Created / 405 Method Not Allowed(已存在) / 409(父级待建) 均放过。
-    if (code != 201 && code != 405 && code != 409) {
+    // 200/201/204 创建成功；405 已存在；409 父级尚未就绪（兼容处理）。
+    if (code != 200 && code != 201 && code != 204 && code != 405 && code != 409) {
       throw WebDavException('创建目录失败($code)：$path');
     }
   }
@@ -174,26 +180,50 @@ class WebDavClient {
     if (res.statusCode != 200 && res.statusCode != 207) {
       throw WebDavException('查询远端文件失败（${res.statusCode}）');
     }
-    // 先从 HTTP 头取，取不到再从 PROPFIND 的 XML 里解析 getetag。
+    // 先从 HTTP 头取，再解析 PROPFIND 返回的 XML getetag。
     final headerEtag = res.headers.value('etag');
     if (headerEtag != null && headerEtag.isNotEmpty) return headerEtag;
-    return _parseEtag(body);
+    final xmlEtag = _parseTag(body, 'getetag');
+    if (xmlEtag != null) return xmlEtag;
+
+    // 兼容不返回 getetag 的简易 WebDAV（如部分对象存储网关）：
+    // 1) 用 HEAD 拿 ETag；2) 仍没有就用 Last-Modified + 文件大小 作为版本标识。
+    try {
+      final head = await _send('HEAD', _buildUri(remotePath, cacheBust: true));
+      await head.drain<void>();
+      if (head.statusCode == 200) {
+        final e = head.headers.value('etag');
+        if (e != null && e.isNotEmpty) return e;
+        final lm = head.headers.value('last-modified');
+        final len = head.headers.value('content-length') ?? '';
+        if (lm != null && lm.isNotEmpty) return 'mtime:$lm|len:$len';
+      }
+    } catch (_) {
+      // HEAD 不被支持时忽略，继续尝试 PROPFIND XML 里的最后修改时间。
+    }
+    final lm = _parseTag(body, 'getlastmodified');
+    if (lm != null) {
+      final len = _parseTag(body, 'getcontentlength') ?? '';
+      return 'mtime:$lm|len:$len';
+    }
+    return null;
   }
 
-  /// 从 PROPFIND 返回的 WebDAV XML 里提取 <d:getetag> 文本。
-  String? _parseEtag(String xml) {
+  /// 从 PROPFIND 返回的 WebDAV XML 里提取指定标签文本（如 getetag）。
+  String? _parseTag(String xml, String tag) {
     final match = RegExp(
-      r'<(?:\w+:)?getetag\s*>([^<]*)</(?:\w+:)?getetag\s*>',
+      '<(?:\\w+:)?$tag\\s*>([^<]*)</(?:\\w+:)?$tag\\s*>',
       caseSensitive: false,
     ).firstMatch(xml);
     if (match == null) return null;
-    final etag = match.group(1)?.trim();
-    return (etag == null || etag.isEmpty) ? null : etag;
+    final value = match.group(1)?.trim();
+    return (value == null || value.isEmpty) ? null : value;
   }
 
   /// 下载远端文件为字节。文件不存在返回 null。
   Future<List<int>?> download(String remotePath) async {
-    final res = await _send('GET', _buildUri(remotePath));
+    // 下载时绕过 CDN 缓存，避免覆盖上传后仍拿到旧文件。
+    final res = await _send('GET', _buildUri(remotePath, cacheBust: true));
     if (res.statusCode == 404) return null;
     if (res.statusCode == 401 || res.statusCode == 403) {
       throw WebDavException('认证失败（${res.statusCode}）');
@@ -220,7 +250,11 @@ class WebDavClient {
     final headers = <String, String>{
       'Content-Type': 'application/octet-stream',
     };
-    if (ifMatch != null && ifMatch.isNotEmpty) {
+    // mtime: 前缀是兜底的版本标识，并非真正的 ETag，不能当 If-Match 发给服务器。
+    final realEtag = ifMatch != null &&
+        ifMatch.isNotEmpty &&
+        !ifMatch.startsWith('mtime:');
+    if (realEtag) {
       headers['If-Match'] = ifMatch;
     }
     final res = await _send(
@@ -231,19 +265,62 @@ class WebDavClient {
     );
     await res.drain<void>();
 
-    if (res.statusCode == 412) {
+    final code = res.statusCode;
+
+    if (code == 412) {
       throw const EtagConflictException();
     }
-    if (res.statusCode == 401 || res.statusCode == 403) {
-      throw WebDavException('认证失败（${res.statusCode}）');
+    if (code == 401 || code == 403) {
+      throw WebDavException('认证失败（$code）');
     }
-    if (res.statusCode != 200 &&
-        res.statusCode != 201 &&
-        res.statusCode != 204) {
-      throw WebDavException('上传失败（${res.statusCode}）');
+    if (code != 200 && code != 201 && code != 204) {
+      throw WebDavException('上传失败（$code）');
     }
     final etag = res.headers.value('etag');
-    return (etag == null || etag.isEmpty) ? null : etag;
+    if (etag != null && etag.isNotEmpty) return etag;
+    // 有些服务器 PUT 不返回 ETag：上传后主动查一次版本标识，供下次同步比对。
+    var version = await _tryFetchVersion(remotePath);
+
+    // 少数简易 WebDAV（如某些 Cloudflare 网关）对已存在文件的 PUT 返回 201，
+    // 但内容并未更新：表现为"上传后的版本标识和上传前一模一样"。
+    // 此时删除后重新上传一次。
+    if (ifMatch != null &&
+        ifMatch.isNotEmpty &&
+        version != null &&
+        version == ifMatch) {
+      try {
+        await delete(remotePath);
+      } catch (_) {
+        // 删除失败则直接再试一次 PUT，最终以版本校验为准。
+      }
+      final retry = await _send(
+        'PUT',
+        _buildUri(remotePath),
+        headers: {'Content-Type': 'application/octet-stream'},
+        body: bytes,
+      );
+      await retry.drain<void>();
+      final rc = retry.statusCode;
+      if (rc == 401 || rc == 403) {
+        throw WebDavException('认证失败（$rc）');
+      }
+      if (rc != 200 && rc != 201 && rc != 204) {
+        throw WebDavException('覆盖上传失败（$rc）');
+      }
+      final retryEtag = retry.headers.value('etag');
+      if (retryEtag != null && retryEtag.isNotEmpty) return retryEtag;
+      version = await _tryFetchVersion(remotePath);
+    }
+    return version;
+  }
+
+  /// 查版本标识，失败时返回 null（不抛错，用于上传后的补偿查询）。
+  Future<String?> _tryFetchVersion(String remotePath) async {
+    try {
+      return await fetchEtag(remotePath);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 删除远端文件（冲突时"用本地覆盖"的第一步）。
