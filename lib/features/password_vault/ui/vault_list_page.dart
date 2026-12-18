@@ -155,6 +155,8 @@ class _VaultListPageState extends State<VaultListPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // 同样不受指纹系统框/键盘引起的底部 inset 影响，避免列表页被整体压缩/顶起。
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         title: const Text('密码库'),
         actions: [

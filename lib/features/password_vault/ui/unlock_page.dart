@@ -24,6 +24,7 @@ class _UnlockPageState extends State<UnlockPage> {
   final TextEditingController _pwdController = TextEditingController();
   final TextEditingController _confirmController = TextEditingController();
   final FocusNode _focus = FocusNode();
+  final FocusNode _confirmFocus = FocusNode();
   final LocalAuthentication _auth = LocalAuthentication();
 
   bool _obscure = true;
@@ -36,7 +37,14 @@ class _UnlockPageState extends State<UnlockPage> {
   void initState() {
     super.initState();
     ScreenGuard.enable(); // 解锁页防截屏
+    // 输入框焦点变化时重建：只在键盘真正要用时调整布局避让。
+    _focus.addListener(_onFocusChanged);
+    _confirmFocus.addListener(_onFocusChanged);
     _initBiometric();
+  }
+
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
   }
 
   /// 查询设备是否支持指纹/面容，以及用户之前是否开启过。
@@ -66,7 +74,10 @@ class _UnlockPageState extends State<UnlockPage> {
   void dispose() {
     _pwdController.dispose();
     _confirmController.dispose();
+    _focus.removeListener(_onFocusChanged);
+    _confirmFocus.removeListener(_onFocusChanged);
     _focus.dispose();
+    _confirmFocus.dispose();
     super.dispose();
   }
 
@@ -185,6 +196,8 @@ class _UnlockPageState extends State<UnlockPage> {
   /// 指纹/面容解锁：先通过系统身份验证，再读出保存的密钥解密密码库。
   /// [auto] 为 true 表示进入页面时自动弹出，用户取消不算错误。
   Future<void> _unlockWithBiometric({bool auto = false}) async {
+    // 弹出系统验证前先收起键盘，避免键盘与指纹框叠加。
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _busy = true;
       _error = null;
@@ -244,12 +257,31 @@ class _UnlockPageState extends State<UnlockPage> {
   Widget build(BuildContext context) {
     final isSetup = widget.firstSetup;
     final showBiometric = !isSetup && _biometricOn && _biometricAvailable;
+
+    // 关键：屏下指纹的系统验证框会让系统上报底部占用（与键盘同一个 inset），
+    // 且验证框关闭后部分机型不会复位，导致页面被顶起后卡住。
+    // 这里只在输入框真正获得焦点（用户要打字、键盘将出现）时才让底部避让生效，
+    // 其余时刻（包括弹出指纹框）一律按 0 处理，页面始终稳定居中。
+    final keyboardVisible = _focus.hasFocus || _confirmFocus.hasFocus;
+    final bottomInset =
+        keyboardVisible ? MediaQuery.of(context).viewInsets.bottom : 0.0;
+
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(28),
-            child: Column(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final minHeight = (constraints.maxHeight - bottomInset)
+                .clamp(0.0, constraints.maxHeight)
+                .toDouble();
+            return SingleChildScrollView(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minHeight),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -320,6 +352,7 @@ class _UnlockPageState extends State<UnlockPage> {
                   const SizedBox(height: 16),
                   TextField(
                     controller: _confirmController,
+                    focusNode: _confirmFocus,
                     obscureText: _obscure,
                     decoration: const InputDecoration(
                       labelText: '再次确认主密码',
@@ -344,8 +377,12 @@ class _UnlockPageState extends State<UnlockPage> {
                         label: Text(isSetup ? '完成设置' : '解锁'),
                       ),
               ],
-            ),
-          ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
