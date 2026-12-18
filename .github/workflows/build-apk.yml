@@ -31,14 +31,17 @@ jobs:
           distribution: 'zulu'
           java-version: '11'
 
-      # ---------- 3. 安装 Android SDK ----------
-      - name: 安装 Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: 接受 SDK 许可证并安装平台
+      # ---------- 3. Android SDK ----------
+      # GitHub 托管 runner 已预装 Android SDK，无需 setup-android。
+      # 新版 sdkmanager 会强制要求 JDK 17，但本项目 Gradle 7.4 必须用 JDK 11，
+      # 因此跳过安装步骤、直接用预装 SDK；需要时用 SKIP_JDK_VERSION_CHECK 绕过检查。
+      - name: 确认 Android SDK 环境
+        env:
+          SKIP_JDK_VERSION_CHECK: 'true'
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-33" "build-tools;33.0.2" "platform-tools"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "已预装 platform: $(ls $ANDROID_HOME/platforms 2>/dev/null | tr '\n' ' ')"
+          echo "已预装 build-tools: $(ls $ANDROID_HOME/build-tools 2>/dev/null | tr '\n' ' ')"
 
       # ---------- 4. 安装 Flutter 3.0.0 ----------
       - name: 安装 Flutter
