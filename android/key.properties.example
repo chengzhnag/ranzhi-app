@@ -1,0 +1,6 @@
+# 复制本文件为 key.properties（同目录），填入你自己的签名信息。
+# ⚠️ key.properties 和 .jks 文件千万不要提交到 Git / 发给别人！
+storePassword=你的密钥库密码
+keyPassword=你的密钥密码
+keyAlias=ranzhi
+storeFile=/绝对路径/ranzhi-release.jks
