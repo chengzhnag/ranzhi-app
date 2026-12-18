@@ -31,6 +31,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
 
   String _category = '其他';
   bool _showPassword = false;
+  bool _busy = false;
   String? _passwordError;
 
   bool get _isEdit => widget.entry != null;
@@ -108,6 +109,8 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   }
 
   Future<void> _save() async {
+    // 防连点：保存过程中锁住按钮，避免手快插入两条。
+    if (_busy) return;
     final valid = _formKey.currentState?.validate() ?? false;
     if (!valid) return;
 
@@ -123,16 +126,28 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
       updatedAt: now,
     );
 
-    if (_isEdit) {
-      await widget.repository.update(entry);
-    } else {
-      await widget.repository.insert(entry);
+    setState(() => _busy = true);
+    try {
+      if (_isEdit) {
+        await widget.repository.update(entry);
+      } else {
+        await widget.repository.insert(entry);
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop('saved');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('保存失败：$e'), duration: const Duration(seconds: 3)),
+        );
     }
-    if (!mounted) return;
-    Navigator.of(context).pop('saved');
   }
 
   Future<void> _delete() async {
+    if (_busy) return;
     final id = widget.entry?.id;
     if (id == null) return;
     final ok = await showDialog<bool>(
@@ -153,10 +168,20 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         ],
       ),
     );
-    if (ok == true) {
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
       await widget.repository.delete(id);
       if (!mounted) return;
       Navigator.of(context).pop('deleted');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('删除失败：$e'), duration: const Duration(seconds: 3)),
+        );
     }
   }
 
@@ -173,20 +198,21 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
         title: _isEdit ? '编辑密码' : '新增密码',
         actions: [
           if (_isEdit)
-            IconButton(
-              tooltip: '删除',
-              icon: const Icon(Icons.delete_outline_rounded, size: 21),
-              color: AppTheme.error,
-              onPressed: _delete,
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: RzHeaderButton(
+                tooltip: '删除',
+                icon: Icons.delete_outline_rounded,
+                color: _busy ? AppTheme.faint : AppTheme.error,
+                onTap: _busy ? null : _delete,
+              ),
             ),
         ],
-        body: SafeArea(
-          top: false,
-          child: Form(
-            key: _formKey,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-              children: [
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+            children: [
                 RzReveal(
                   delayMs: 0,
                   child: Column(
@@ -308,13 +334,24 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
                 RzReveal(
                   delayMs: 140,
                   child: ElevatedButton.icon(
-                    onPressed: _save,
-                    icon: const Icon(Icons.check_rounded, size: 18),
-                    label: Text(_isEdit ? '保存修改' : '保存到密码库'),
+                    onPressed: _busy ? null : _save,
+                    icon: _busy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(Colors.white),
+                            ),
+                          )
+                        : const Icon(Icons.check_rounded, size: 18),
+                    label: Text(
+                      _busy ? '保存中…' : (_isEdit ? '保存修改' : '保存到密码库'),
+                    ),
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

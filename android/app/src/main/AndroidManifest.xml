@@ -7,11 +7,12 @@
          发布版必须在这里显式声明，否则所有网络请求都会直接失败 -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
-    <!-- 诊断版：注册自定义 Application，用于启动打点与崩溃日志落盘。定位后改回 ${applicationName} -->
+    <!-- 自定义 Application 只保留原生未捕获异常的兜底日志（私有目录，不需要权限） -->
     <application
         android:label="然之"
         android:name=".RanzhiApplication"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:usesCleartextTraffic="true">

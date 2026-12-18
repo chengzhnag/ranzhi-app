@@ -71,6 +71,7 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
   }
 
   Future<void> _test() async {
+    if (_busy) return;
     final acc = _buildAccount();
     if (!acc.isValid) {
       _toast('请先填写服务器地址、账号和密码');
@@ -111,6 +112,7 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
   }
 
   Future<void> _save() async {
+    if (_busy) return;
     final acc = _buildAccount();
     if (!acc.isValid) {
       _toast('请填写完整的服务器地址、账号和密码');
@@ -124,13 +126,20 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
       return;
     }
     setState(() => _busy = true);
-    await SecureStore.upsertWebDavAccount(acc);
-    if (!mounted) return;
-    _toast('已保存');
-    Navigator.of(context).pop();
+    try {
+      await SecureStore.upsertWebDavAccount(acc);
+      if (!mounted) return;
+      _toast('已保存');
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _toast('保存失败：$e');
+    }
   }
 
   Future<void> _delete() async {
+    if (_busy) return;
     final acc = widget.account;
     if (acc == null) return;
     final confirm = await showDialog<bool>(
@@ -152,10 +161,17 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
       ),
     );
     if (confirm != true) return;
-    await SecureStore.deleteWebDavAccount(acc.id);
-    if (!mounted) return;
-    _toast('已删除');
-    Navigator.of(context).pop();
+    setState(() => _busy = true);
+    try {
+      await SecureStore.deleteWebDavAccount(acc.id);
+      if (!mounted) return;
+      _toast('已删除');
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _toast('删除失败：$e');
+    }
   }
 
   @override
@@ -166,11 +182,14 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
       title: isEdit ? '编辑 WebDAV' : '添加 WebDAV',
       actions: [
         if (isEdit)
-          IconButton(
-            tooltip: '删除',
-            icon: const Icon(Icons.delete_outline_rounded, size: 21),
-            color: AppTheme.error,
-            onPressed: _busy ? null : _delete,
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: RzHeaderButton(
+              tooltip: '删除',
+              icon: Icons.delete_outline_rounded,
+              color: _busy ? AppTheme.faint : AppTheme.error,
+              onTap: _busy ? null : _delete,
+            ),
           ),
       ],
       body: SingleChildScrollView(

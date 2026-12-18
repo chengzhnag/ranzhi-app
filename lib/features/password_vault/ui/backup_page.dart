@@ -5,6 +5,7 @@ import '../../../core/storage/backup_format.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/session.dart';
 import '../../../core/storage/vault_database.dart';
+import '../../../core/utils/app_lock_watcher.dart';
 import '../../../core/utils/backup_io.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
@@ -127,11 +128,19 @@ class _BackupPageState extends State<BackupPage> {
         backupPassword: input.backupPwd,
         deviceKey: deviceKey,
       );
-      // 恢复后关闭当前会话，让用户重新解锁（同时刷新首页状态）。
+      // 恢复后彻底锁定会话并退回首页：避免页面栈还停在设置/列表上
+      // 看到旧数据，也避免返回后还能点开旧条目查看密码。
       await Session.lockVault();
-      if (!mounted) return;
-      _toast('已恢复 $count 条记录，请重新进入密码库解锁');
-      Navigator.of(context).pop(true);
+      final messenger = appScaffoldMessengerKey.currentState;
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('已恢复 $count 条记录，请重新进入密码库解锁'),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
     } on MissingPluginException {
       _toast('当前版本不支持系统文件选择（请升级 App）');
     } on PlatformException catch (e) {
@@ -147,74 +156,10 @@ class _BackupPageState extends State<BackupPage> {
 
   /// 弹出恢复对话框：当前主密码 + 备份文件的主密码。
   Future<_RestoreInput?> _askPasswords() async {
-    final curCtrl = TextEditingController();
-    final bakCtrl = TextEditingController();
-    bool obscure = true;
     final result = await showDialog<_RestoreInput>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDlgState) => AlertDialog(
-          title: const Text('验证身份'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  '先验证本机当前主密码，再输入导出那份备份时用的主密码（同一台设备、没改过密码的话两者相同）。',
-                  style: TextStyle(fontSize: 12.5, height: 1.55),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: curCtrl,
-                  obscureText: obscure,
-                  autofocus: true,
-                  decoration: InputDecoration(
-                    labelText: '本机当前主密码',
-                    prefixIcon: const Icon(Icons.lock_outline, size: 18),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        obscure
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 18,
-                      ),
-                      onPressed: () => setDlgState(() => obscure = !obscure),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: bakCtrl,
-                  obscureText: obscure,
-                  decoration: const InputDecoration(
-                    labelText: '备份文件的主密码',
-                    prefixIcon: Icon(Icons.history_rounded, size: 18),
-                  ),
-                  onSubmitted: (_) => Navigator.of(ctx).pop(
-                    _RestoreInput(curCtrl.text, bakCtrl.text),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('取消'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(
-                _RestoreInput(curCtrl.text, bakCtrl.text),
-              ),
-              child: const Text('确定'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _RestorePasswordDialog(),
     );
-    curCtrl.dispose();
-    bakCtrl.dispose();
     if (result == null) return null;
     if (result.currentPwd.isEmpty || result.backupPwd.isEmpty) return null;
     return result;
@@ -323,4 +268,90 @@ class _RestoreInput {
   final String currentPwd;
   final String backupPwd;
   const _RestoreInput(this.currentPwd, this.backupPwd);
+}
+
+
+/// 恢复备份的密码输入弹窗：自己持有输入控制器并在 dispose 里释放，
+/// 避免弹窗退出动画期间还在重建输入框时触发 used after disposed。
+class _RestorePasswordDialog extends StatefulWidget {
+  const _RestorePasswordDialog({Key? key}) : super(key: key);
+
+  @override
+  State<_RestorePasswordDialog> createState() => _RestorePasswordDialogState();
+}
+
+class _RestorePasswordDialogState extends State<_RestorePasswordDialog> {
+  final TextEditingController _curCtrl = TextEditingController();
+  final TextEditingController _bakCtrl = TextEditingController();
+  bool _obscure = true;
+
+  @override
+  void dispose() {
+    _curCtrl.dispose();
+    _bakCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('验证身份'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              '先验证本机当前主密码，再输入导出那份备份时用的主密码（同一台设备、没改过密码的话两者相同）。',
+              style: TextStyle(fontSize: 12.5, height: 1.55),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _curCtrl,
+              obscureText: _obscure,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: '本机当前主密码',
+                prefixIcon: const Icon(Icons.lock_outline, size: 18),
+                suffixIcon: IconButton(
+                  tooltip: _obscure ? '显示密码' : '隐藏密码',
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 18,
+                  ),
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _bakCtrl,
+              obscureText: _obscure,
+              decoration: const InputDecoration(
+                labelText: '备份文件的主密码',
+                prefixIcon: Icon(Icons.history_rounded, size: 18),
+              ),
+              onSubmitted: (_) => Navigator.of(context).pop(
+                _RestoreInput(_curCtrl.text, _bakCtrl.text),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        ElevatedButton(
+          onPressed: () => Navigator.of(context).pop(
+            _RestoreInput(_curCtrl.text, _bakCtrl.text),
+          ),
+          child: const Text('确定'),
+        ),
+      ],
+    );
+  }
 }

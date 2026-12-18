@@ -399,8 +399,8 @@ class _UnlockPageState extends State<UnlockPage> {
                               Text(
                                 'PRIVATE VAULT',
                                 style: TextStyle(
-                                  fontSize: 9.5,
-                                  letterSpacing: 1.6,
+                                  fontSize: 10.5,
+                                  letterSpacing: 1.4,
                                   fontWeight: FontWeight.w600,
                                   color: AppTheme.faint,
                                 ),

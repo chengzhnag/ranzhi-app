@@ -1,10 +1,14 @@
 package com.ranzhi.ranzhi_app
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
-import android.view.WindowManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -13,15 +17,17 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * 主 Activity。
  * 必须继承 FlutterFragmentActivity：Material 主题要求 Fragment 宿主。
- * 注册了两个原生通道：
+ * 注册了三个原生通道：
  *  1. com.ranzhi.app/screen_guard —— 防截屏/录屏（FLAG_SECURE）。
  *  2. com.ranzhi.app/backup       —— 加密备份的导出/导入（走系统文件选择器 SAF，
  *     不需要存储权限，也不需要额外第三方插件）。
+ *  3. com.ranzhi.app/clipboard    —— 复制敏感文本并在定时后清空剪贴板。
+ *     由原生侧执行清空，避免 Android 10+ App 在后台读不到剪贴板而清空失败。
  */
 class MainActivity : FlutterFragmentActivity() {
-    private val TAG = "MainActivity"
-    private val CHANNEL = "com.ranzhi.app/screen_guard"
+    private val SCREEN_CHANNEL = "com.ranzhi.app/screen_guard"
     private val BACKUP_CHANNEL = "com.ranzhi.app/backup"
+    private val CLIPBOARD_CHANNEL = "com.ranzhi.app/clipboard"
 
     private val REQ_EXPORT = 4201
     private val REQ_IMPORT = 4202
@@ -31,41 +37,71 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingExportResult: MethodChannel.Result? = null
     private var pendingImportResult: MethodChannel.Result? = null
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        RanzhiApplication.mark("MainActivity.onCreate 进入（super 之前）")
-        super.onCreate(savedInstanceState)
-        RanzhiApplication.mark("MainActivity.super.onCreate 完成（主题已应用）")
-    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var clearClipboardTask: Runnable? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        RanzhiApplication.mark("configureFlutterEngine 进入")
-
-        // 默认自动注册所有插件（v1.0.7 起已移除 sqflite_sqlcipher，
-        // 只剩 flutter_secure_storage / path_provider 等安全插件）。
         super.configureFlutterEngine(flutterEngine)
-        RanzhiApplication.mark("configureFlutterEngine 插件注册完成")
 
-        RanzhiApplication.mark("注册 screen_guard 通道")
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCREEN_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "enableSecureFlag" -> {
-                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                         result.success(null)
                     }
                     "disableSecureFlag" -> {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                         result.success(null)
                     }
                     else -> result.notImplemented()
                 }
             }
 
-        RanzhiApplication.mark("注册 backup 通道")
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BACKUP_CHANNEL)
             .setMethodCallHandler { call, result -> handleBackupCall(call, result) }
 
-        RanzhiApplication.mark("configureFlutterEngine 全部完成（引擎就绪）")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CLIPBOARD_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "copyWithAutoClear" -> {
+                        val text = call.argument<String>("text") ?: ""
+                        val seconds = call.argument<Int>("seconds") ?: 30
+                        copyWithAutoClear(text, seconds)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /** 复制文本，并在指定秒数后仅当剪贴板仍是这份内容时才清空（不误删用户新复制的内容）。 */
+    private fun copyWithAutoClear(text: String, seconds: Int) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("ranzhi", text))
+        clearClipboardTask?.let { mainHandler.removeCallbacks(it) }
+        val expected = text
+        val task = Runnable {
+            try {
+                val clip = cm.primaryClip
+                val currentText = if (clip != null && clip.itemCount > 0) {
+                    clip.getItemAt(0)?.text?.toString()
+                } else {
+                    null
+                }
+                if (currentText == expected) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        cm.clearPrimaryClip()
+                    } else {
+                        cm.setPrimaryClip(ClipData.newPlainText("", ""))
+                    }
+                }
+            } catch (_: Exception) {
+                // 清空失败不影响前台使用；系统可能在无焦点时拒绝访问剪贴板。
+            }
+        }
+        clearClipboardTask = task
+        mainHandler.postDelayed(task, seconds.coerceAtLeast(1) * 1000L)
     }
 
     private fun handleBackupCall(call: MethodCall, result: MethodChannel.Result) {

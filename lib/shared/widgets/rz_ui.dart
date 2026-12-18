@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// ── 「冷白 · 钴蓝」共享组件 ──────────────────────────────────────────
+/// ── 共享组件（随主题配色切换）───────────────────────────────────────
 /// 全 App 的页面骨架、页头、卡片、提示条、图标块与入场动效集中在这一层，
 /// 各页面只负责内容与交互，视觉语言由这里统一保证。
 
@@ -67,6 +67,9 @@ class RzScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final canPop = Navigator.of(context).canPop();
+    // 系统底部导航栏（三键/手势条）高度：内容区主动让出这块空间，
+    // 三键导航机型上最后一项和底部按钮也不会被导航栏压住。
+    final bottomInset = MediaQuery.of(context).viewPadding.bottom;
     return Scaffold(
       backgroundColor: AppTheme.background,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
@@ -94,7 +97,14 @@ class RzScaffold extends StatelessWidget {
                   actions: actions,
                   showBack: showBack && canPop,
                 ),
-              Expanded(child: body),
+              Expanded(
+                child: header
+                    ? Padding(
+                        padding: EdgeInsets.only(bottom: bottomInset),
+                        child: body,
+                      )
+                    : body,
+              ),
             ],
           ),
         ],
@@ -134,7 +144,7 @@ class RzHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             if (showBack)
-              _RoundIconButton(
+              RzHeaderButton(
                 icon: Icons.arrow_back_rounded,
                 tooltip: '返回',
                 onTap: () => Navigator.of(context).maybePop(),
@@ -199,20 +209,24 @@ class RzHeader extends StatelessWidget {
   }
 }
 
-/// 页头/工具条上的 38 圆角图标按钮（浅底无边框，按下变深）。
-class _RoundIconButton extends StatelessWidget {
+/// 页头/工具条统一的 38×38 白底细边图标按钮（返回、锁定、指纹、设置、编辑等）。
+class RzHeaderButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+  final Color? color;
 
-  const _RoundIconButton({
+  const RzHeaderButton({
+    Key? key,
     required this.icon,
     required this.tooltip,
     required this.onTap,
-  });
+    this.color,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
+    final enabled = onTap != null;
     return Tooltip(
       message: tooltip,
       child: Material(
@@ -227,7 +241,11 @@ class _RoundIconButton extends StatelessWidget {
           child: SizedBox(
             width: 38,
             height: 38,
-            child: Icon(icon, size: 19, color: AppTheme.ink),
+            child: Icon(
+              icon,
+              size: 19,
+              color: color ?? (enabled ? AppTheme.ink : AppTheme.faint),
+            ),
           ),
         ),
       ),
@@ -303,7 +321,7 @@ class RzIconBadge extends StatelessWidget {
   }
 }
 
-/// 小节标题：蓝色短竖条 + 13 号粗标题 + 可选说明。
+/// 小节标题：主题色短竖条 + 13 号粗标题 + 可选说明。
 class RzSectionTitle extends StatelessWidget {
   final String index;
   final String title;
@@ -798,27 +816,37 @@ class RzSelectField<T> extends StatelessWidget {
         break;
       }
     }
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: enabled ? () => _open(context) : null,
-      child: InputDecorator(
-        isEmpty: current.isEmpty,
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: icon == null ? null : Icon(icon, size: 18),
-          suffixIcon: Icon(
-            Icons.expand_more_rounded,
-            size: 20,
-            color: enabled ? AppTheme.muted : AppTheme.faint,
-          ),
-        ),
-        child: Text(
-          current,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 13.5,
-            color: enabled ? AppTheme.ink : AppTheme.faint,
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label == null ? current : '$label，$current',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: enabled ? () => _open(context) : null,
+          child: InputDecorator(
+            isEmpty: current.isEmpty,
+            decoration: InputDecoration(
+              labelText: label,
+              prefixIcon: icon == null ? null : Icon(icon, size: 18),
+              suffixIcon: Icon(
+                Icons.expand_more_rounded,
+                size: 20,
+                color: enabled ? AppTheme.muted : AppTheme.faint,
+              ),
+            ),
+            child: Text(
+              current,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                color: enabled ? AppTheme.ink : AppTheme.faint,
+              ),
+            ),
           ),
         ),
       ),
@@ -952,7 +980,7 @@ class _RzSwipeDeleteState extends State<RzSwipeDelete> {
   }
 }
 
-/// 空态：淡蓝圆角图标块 + 标题 + 说明。
+/// 空态：主题淡色圆角图标块 + 标题 + 说明。
 class RzEmptyState extends StatelessWidget {
   final IconData icon;
   final String title;

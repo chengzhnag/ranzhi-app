@@ -107,28 +107,36 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
   }
 
   Future<void> _save() async {
+    if (_busy) return;
     final acc = _selectedAccount();
     if (acc == null) {
       _toast('请先选择或添加一个 WebDAV 服务器');
       return;
     }
     final dir = _dirCtrl.text.trim().isEmpty ? 'ranzhi' : _dirCtrl.text.trim();
-    await SecureStore.saveVaultSyncBinding(
-      VaultSyncBinding(
-        accountId: acc.id,
-        directory: dir,
-        autoSync: _autoSync,
-      ),
-    );
-    final path = joinRemotePath([acc.basePath, dir, 'vault.db']);
-    final last = await SecureStore.readSyncTime(path);
-    if (!mounted) return;
-    setState(() {
-      _dirCtrl.text = dir;
-      _lastSync = last;
-      _status = '配置已保存';
-    });
-    _toast('配置已保存');
+    setState(() => _busy = true);
+    try {
+      await SecureStore.saveVaultSyncBinding(
+        VaultSyncBinding(
+          accountId: acc.id,
+          directory: dir,
+          autoSync: _autoSync,
+        ),
+      );
+      final path = joinRemotePath([acc.basePath, dir, 'vault.db']);
+      final last = await SecureStore.readSyncTime(path);
+      if (!mounted) return;
+      setState(() {
+        _dirCtrl.text = dir;
+        _lastSync = last;
+        _status = '配置已保存';
+      });
+      _toast('配置已保存');
+    } catch (e) {
+      _toast('保存失败：$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _unbind() async {
@@ -150,10 +158,14 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
       ),
     );
     if (confirm != true) return;
-    await SecureStore.clearVaultSyncState();
-    if (!mounted) return;
-    _toast('已解除密码库同步');
-    Navigator.of(context).pop();
+    try {
+      await SecureStore.clearVaultSyncState();
+      if (!mounted) return;
+      _toast('已解除密码库同步');
+      Navigator.of(context).pop();
+    } catch (e) {
+      _toast('解除失败：$e');
+    }
   }
 
   Future<void> _test() async {
@@ -203,9 +215,14 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
     }
     final dir = _dirCtrl.text.trim().isEmpty ? 'ranzhi' : _dirCtrl.text.trim();
     final remotePath = joinRemotePath([acc.basePath, dir, 'vault.db']);
-    await SecureStore.saveVaultSyncBinding(
-      VaultSyncBinding(accountId: acc.id, directory: dir, autoSync: _autoSync),
-    );
+    try {
+      await SecureStore.saveVaultSyncBinding(
+        VaultSyncBinding(accountId: acc.id, directory: dir, autoSync: _autoSync),
+      );
+    } catch (e) {
+      _toast('保存配置失败：$e');
+      return;
+    }
 
     setState(() {
       _busy = true;
@@ -230,6 +247,9 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
       }
       if (mounted) setState(() => _status = result.message);
       _toast(result.message);
+    } catch (e) {
+      if (mounted) setState(() => _status = '同步失败：$e');
+      _toast('同步失败：$e');
     } finally {
       repo.close();
       if (mounted) setState(() => _busy = false);
@@ -278,11 +298,13 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
       eyebrow: '模块 01 · 同步',
       title: '密码库同步',
       actions: [
-        IconButton(
-          tooltip: '解除密码库同步',
-          icon: const Icon(Icons.link_off_rounded, size: 21),
-          color: AppTheme.muted,
-          onPressed: _busy ? null : _unbind,
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: RzHeaderButton(
+            tooltip: '解除密码库同步',
+            icon: Icons.link_off_rounded,
+            onTap: _busy ? null : _unbind,
+          ),
         ),
       ],
       body: _loading

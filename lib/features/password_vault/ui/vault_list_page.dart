@@ -9,6 +9,8 @@ import '../../../core/storage/session.dart';
 import '../../../core/utils/secure_clipboard.dart';
 import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
+import '../../sync/data/auto_sync.dart';
+import '../../sync/data/sync_repository.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
@@ -41,8 +43,39 @@ class _VaultListPageState extends State<VaultListPage> {
   void initState() {
     super.initState();
     ScreenGuard.enable();
+    Session.lockTick.addListener(_onLocked);
     _load(showSpinner: true);
     _loadBiometricState();
+    // 解锁进入列表后触发一次自动同步（不再只在从列表退回首页时触发）。
+    _autoSyncAndReload();
+  }
+
+  /// 密码库被锁定（手动/自动/恢复备份）时清空内存中的条目，避免残留明文。
+  void _onLocked() {
+    if (!mounted) return;
+    _revealed.clear();
+    setState(() {
+      _entries = [];
+      _loading = false;
+    });
+  }
+
+  /// 自动同步：下载到新数据后刷新列表；冲突/失败给出明确提示。
+  Future<void> _autoSyncAndReload() async {
+    final result = await AutoSync.runIfEnabled();
+    if (result == null || !mounted) return;
+    if (result.decision == SyncDecision.conflict) {
+      _toast('存在同步冲突，请到 密码库设置 → 密码库同步 里处理');
+      return;
+    }
+    if (!result.success) {
+      _toast(result.message);
+      return;
+    }
+    if (result.decision == SyncDecision.download) {
+      await _load();
+      if (mounted) _toast('已从云端更新密码库');
+    }
   }
 
   Future<void> _loadBiometricState() async {
@@ -53,6 +86,25 @@ class _VaultListPageState extends State<VaultListPage> {
   /// 开启/关闭指纹（面容）快捷解锁。
   Future<void> _toggleBiometric() async {
     if (_biometricOn) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('关闭指纹 / 面容解锁？'),
+          content: const Text('关闭后，下次进入密码库需要输入主密码。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(primary: AppTheme.error),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
       await SecureStore.disableBiometric();
       if (mounted) {
         setState(() => _biometricOn = false);
@@ -106,6 +158,7 @@ class _VaultListPageState extends State<VaultListPage> {
 
   @override
   void dispose() {
+    Session.lockTick.removeListener(_onLocked);
     _searchDebounce?.cancel();
     _searchFocus.dispose();
     _searchController.dispose();
@@ -123,12 +176,21 @@ class _VaultListPageState extends State<VaultListPage> {
   /// 加载列表。[showSpinner] 只在首次进入时显示整页加载，搜索时不闪烁。
   Future<void> _load({bool showSpinner = false}) async {
     if (showSpinner) setState(() => _loading = true);
-    final list = await widget.repository.queryAll(keyword: _keyword);
-    if (mounted) {
-      setState(() {
-        _entries = list;
-        _loading = false;
-      });
+    try {
+      final list = await widget.repository.queryAll(keyword: _keyword);
+      if (mounted) {
+        setState(() {
+          _entries = list;
+          _loading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _entries = [];
+          _loading = false;
+        });
+      }
     }
   }
 
@@ -207,9 +269,14 @@ class _VaultListPageState extends State<VaultListPage> {
 
   Future<void> _deleteEntry(VaultEntry entry) async {
     if (entry.id == null) return;
-    await widget.repository.delete(entry.id!);
-    _load();
-    _toast('已删除「${entry.title}」');
+    try {
+      await widget.repository.delete(entry.id!);
+      _revealed.remove(entry.id);
+      await _load();
+      _toast('已删除「${entry.title}」');
+    } catch (e) {
+      _toast('删除失败：$e');
+    }
   }
 
   /// 长按删除：先确认再删。
@@ -224,20 +291,22 @@ class _VaultListPageState extends State<VaultListPage> {
       eyebrow: '模块 01',
       title: '密码库',
       actions: [
-        IconButton(
-          tooltip: _biometricOn ? '关闭指纹/面容解锁' : '开启指纹/面容解锁',
-          icon: Icon(
-            _biometricOn ? Icons.fingerprint : Icons.fingerprint_outlined,
-            size: 21,
-            color: _biometricOn ? AppTheme.primary : AppTheme.muted,
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: RzHeaderButton(
+            tooltip: _biometricOn ? '关闭指纹/面容解锁' : '开启指纹/面容解锁',
+            icon: _biometricOn ? Icons.fingerprint : Icons.fingerprint_outlined,
+            color: _biometricOn ? AppTheme.primary : null,
+            onTap: _toggleBiometric,
           ),
-          onPressed: _toggleBiometric,
         ),
-        IconButton(
-          tooltip: '密码库设置',
-          icon: const Icon(Icons.settings_outlined, size: 21),
-          color: AppTheme.muted,
-          onPressed: _openSettings,
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: RzHeaderButton(
+            tooltip: '密码库设置',
+            icon: Icons.settings_outlined,
+            onTap: _openSettings,
+          ),
         ),
       ],
       floatingActionButton: FloatingActionButton(

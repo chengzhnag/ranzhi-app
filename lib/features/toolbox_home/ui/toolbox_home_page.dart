@@ -9,11 +9,11 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
 import '../../password_vault/ui/vault_list_page.dart';
-import '../../sync/data/sync_config.dart';
+import '../../sync/data/auto_sync.dart';
 import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：模块入口。V1 只有密码库可用，其余模块占位。
-/// 视觉：紧凑页头 + 一张钴蓝渐变的密码库主卡 + 三列「即将上线」小卡。
+/// 视觉：紧凑页头 + 一张主题色渐变的密码库主卡 + 三列「即将上线」小卡。
 class ToolboxHomePage extends StatefulWidget {
   final VaultRepository? repository;
   const ToolboxHomePage({Key? key, this.repository}) : super(key: key);
@@ -83,49 +83,29 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   /// 若已配置密码库同步且开启自动同步（本次会话已解锁、内存有密钥），
-  /// 静默同步一次本地改动。冲突时不弹窗、直接取消，交给用户手动处理；
+  /// 静默同步一次本地改动。冲突时不弹窗、直接取消，并在首页明确提示；
   /// 无论成功失败都在首页显示状态，避免失败无感知。
   Future<void> _maybeAutoSync() async {
-    final resolved = await SecureStore.resolveVaultSync();
-    if (resolved == null || !resolved.autoSync) return;
-    final dbKey = Session.dbKey;
-    if (dbKey == null || !vaultDatabase.isOpen) return;
-    final cfg = SyncConfig(
-      serverUrl: resolved.account.serverUrl,
-      username: resolved.account.username,
-      password: resolved.account.password,
-      remotePath: resolved.remotePath,
-      autoSync: true,
-    );
-    final repo = SyncRepository(config: cfg, database: vaultDatabase);
-    try {
-      final result = await repo.sync(
-        dbKey: dbKey,
-        resolveConflict: () async => ConflictChoice.cancel,
-      );
-      debugPrint('[自动同步] ${result.message}');
-      if (!mounted) return;
-      setState(() {
-        if (result.success) {
-          _syncFailed = false;
-          _syncNote = result.decision == SyncDecision.upToDate
-              ? '云同步 · ${_fmtTime(DateTime.now())} 已是最新'
-              : '云同步 · 上次成功 ${_fmtTime(DateTime.now())}';
-        } else {
-          _syncFailed = true;
-          _syncNote = '自动同步失败：${result.message}';
-        }
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _syncFailed = true;
-          _syncNote = '自动同步失败：$e';
-        });
+    final result = await AutoSync.runIfEnabled();
+    if (result == null || !mounted) return;
+    debugPrint('[自动同步] ${result.message}');
+    setState(() {
+      if (result.decision == SyncDecision.conflict) {
+        // 冲突取消不算成功：明确告诉用户去哪里处理。
+        _syncFailed = true;
+        _syncNote = '云同步存在冲突，请到密码库设置 → 同步里处理';
+      } else if (result.success) {
+        _syncFailed = false;
+        _syncNote = result.decision == SyncDecision.upToDate
+            ? '云同步 · ${_fmtTime(DateTime.now())} 已是最新'
+            : '云同步 · 上次成功 ${_fmtTime(DateTime.now())}';
+      } else {
+        _syncFailed = true;
+        _syncNote = result.message.startsWith('自动同步失败')
+            ? result.message
+            : '自动同步失败：${result.message}';
       }
-    } finally {
-      repo.close();
-    }
+    });
   }
 
   Future<void> _loadCount() async {
@@ -148,6 +128,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         MaterialPageRoute(builder: (_) => VaultListPage(repository: _repo!)),
       );
       // 从列表返回后刷新条目数（可能在列表里做了增删改），并尝试自动同步。
+      if (mounted) setState(() {});
       _loadCount();
       _maybeAutoSync();
       return;
@@ -167,6 +148,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       ),
     );
     // 解锁成功会 pushReplacement 到列表页；若用户中途返回则刷新卡片。
+    if (mounted) setState(() {});
     _loadCount();
     _maybeAutoSync();
   }
@@ -187,26 +169,16 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       title: '然之',
       eyebrow: '私人工具箱',
       actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: Material(
-            color: AppTheme.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-              side: BorderSide(color: AppTheme.hairline),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
+        // 只有本次会话已解锁时才显示锁定按钮，未解锁时不展示无效按钮。
+        if (vaultDatabase.isOpen && Session.dbKey != null)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: RzHeaderButton(
+              icon: Icons.lock_outline_rounded,
+              tooltip: '锁定密码库',
               onTap: _lock,
-              child: SizedBox(
-                width: 38,
-                height: 38,
-                child: Icon(Icons.lock_outline_rounded,
-                    size: 19, color: AppTheme.ink),
-              ),
             ),
           ),
-        ),
       ],
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),

@@ -91,7 +91,7 @@ class RzPalettes {
     ink: Color(0xFF101917),
     inkSoft: Color(0xFF33423F),
     muted: Color(0xFF5F6F6B),
-    faint: Color(0xFF93A29E),
+    faint: Color(0xFF6F7D79),
     chartPalette: [
       Color(0xFF0F766E),
       Color(0xFF3E8E68),
@@ -123,7 +123,7 @@ class RzPalettes {
     ink: Color(0xFF1E1613),
     inkSoft: Color(0xFF3F342E),
     muted: Color(0xFF6E625A),
-    faint: Color(0xFFA2958B),
+    faint: Color(0xFF83766C),
     chartPalette: [
       Color(0xFFB04E28),
       Color(0xFF0F766E),
@@ -155,7 +155,7 @@ class RzPalettes {
     ink: Color(0xFF111418),
     inkSoft: Color(0xFF33373D),
     muted: Color(0xFF5F646B),
-    faint: Color(0xFF979CA4),
+    faint: Color(0xFF737880),
     chartPalette: [
       Color(0xFF1D2126),
       Color(0xFF6B7280),
@@ -187,7 +187,7 @@ class RzPalettes {
     ink: Color(0xFF17131D),
     inkSoft: Color(0xFF372F43),
     muted: Color(0xFF6D647A),
-    faint: Color(0xFF9B92A8),
+    faint: Color(0xFF7E748C),
     chartPalette: [
       Color(0xFF6C4A9C),
       Color(0xFF0F766E),
@@ -206,6 +206,7 @@ class RzPalettes {
 /// 以 Material 3 + Apple HIG 为底：
 ///   · 冷/暖浅色背景 + 纯白卡片，只靠细边框和极浅的双层阴影分层；
 ///   · 全 App 唯一强调色由当前 [RzPalette] 决定（默认松烟墨绿）；
+///   · 弱灰 faint 加深到约 4:1 对比度，保证 10–11px 小字也能看清；
 ///   · 全部使用系统无衬线字体，数字等宽；字号整体偏小 1–2 号，间距收紧；
 ///   · 圆角统一 12 / 14 / 16，按钮高 44，行高紧凑；
 ///   · 动效短促克制（220ms 上浮淡入），尊重系统「减少动态效果」。

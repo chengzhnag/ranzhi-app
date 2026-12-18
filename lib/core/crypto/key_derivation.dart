@@ -8,7 +8,7 @@ import 'package:crypto/crypto.dart';
 /// 用 PBKDF2-HMAC-SHA256 做「密钥拉伸」：
 ///  - 目的：让暴力破解变慢（迭代 10 万次），即使主密码不够复杂也难以被猜出。
 ///  - salt（盐）：一段随机数，和主密码一起参与计算，防止彩虹表攻击。
-///  - 输出：32 字节（256 位）密钥，正好作为 SQLCipher 的 AES-256 密码。
+///  - 输出：32 字节（256 位）密钥，作为密码库文件 AES-256-GCM 加密的密钥。
 ///
 /// 这里自己实现 PBKDF2（基于 crypto 包的 Hmac），避免依赖特定版本 API，
 /// 保证在 Dart 2.17 上也能编译。
@@ -25,7 +25,7 @@ class KeyDerivation {
     return _pbkdf2(hmac, salt, iterations, keyLength);
   }
 
-  /// 派生密钥并转成 Base64 字符串（SQLCipher 的 password 参数是字符串）。
+  /// 派生密钥并转成 Base64 字符串（持久化到 Keystore 时用字符串更稳）。
   static String deriveBase64(String password, Uint8List salt) {
     return base64Encode(derive(password, salt));
   }

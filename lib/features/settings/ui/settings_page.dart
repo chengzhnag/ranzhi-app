@@ -12,27 +12,65 @@ import '../../sync/ui/webdav_edit_page.dart';
 class SettingsPage extends StatefulWidget {
   const SettingsPage({Key? key}) : super(key: key);
 
+  /// 外层切回「设置」Tab 时递增，通知本页重新读取账号列表
+  /// （修复在模块同步设置里新增/修改 WebDAV 后切回设置仍看到旧数据）。
+  static final ValueNotifier<int> refreshTick = ValueNotifier<int>(0);
+
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  // 主题切换会重建整棵树：用静态缓存保留上次读到的账号和滚动位置，
+  // 重建后先按缓存直接展示（不闪加载态），再后台刷新，并恢复滚动位置。
+  static List<WebDavAccount>? _cachedAccounts;
+  static double _savedScrollOffset = 0;
+
+  final ScrollController _scrollCtrl = ScrollController();
   List<WebDavAccount> _accounts = [];
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
+    SettingsPage.refreshTick.addListener(_onRefresh);
+    final cached = _cachedAccounts;
+    if (cached != null) {
+      _accounts = cached;
+      _loading = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollCtrl.hasClients) return;
+        final max = _scrollCtrl.position.maxScrollExtent;
+        _scrollCtrl.jumpTo(_savedScrollOffset.clamp(0.0, max).toDouble());
+      });
+    }
     _load();
   }
 
+  @override
+  void dispose() {
+    SettingsPage.refreshTick.removeListener(_onRefresh);
+    if (_scrollCtrl.hasClients) _savedScrollOffset = _scrollCtrl.offset;
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onRefresh() {
+    if (mounted) _load();
+  }
+
   Future<void> _load() async {
-    final accounts = await SecureStore.readWebDavAccounts();
-    if (!mounted) return;
-    setState(() {
-      _accounts = accounts;
-      _loading = false;
-    });
+    try {
+      final accounts = await SecureStore.readWebDavAccounts();
+      _cachedAccounts = accounts;
+      if (!mounted) return;
+      setState(() {
+        _accounts = accounts;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted && _loading) setState(() => _loading = false);
+    }
   }
 
   Future<void> _editAccount([WebDavAccount? account]) async {
@@ -45,6 +83,9 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 切换主题：立即生效（根节点重建），并写入本机保存，下次启动沿用。
   Future<void> _selectTheme(RzPalette p) async {
     if (AppTheme.palette.id == p.id) return;
+    // 重建前先记下列表缓存与滚动位置，切换后原地恢复不闪、不跳顶。
+    _cachedAccounts = _accounts;
+    if (_scrollCtrl.hasClients) _savedScrollOffset = _scrollCtrl.offset;
     AppTheme.applyPalette(p.id);
     try {
       await SecureStore.saveThemeId(p.id);
@@ -68,6 +109,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             )
           : ListView(
+              controller: _scrollCtrl,
               // 底部留白，避免最后一项被悬浮 Tab 挡住。
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
               children: [
@@ -180,9 +222,10 @@ class _SettingsPageState extends State<SettingsPage> {
           decoration: BoxDecoration(
             color: p.surface,
             borderRadius: BorderRadius.circular(13),
+            // 边框宽度固定，选中只换颜色，避免切换时内容出现 0.6px 位移。
             border: Border.all(
               color: selected ? p.primary : AppTheme.hairline,
-              width: selected ? 1.6 : 1,
+              width: 1.6,
             ),
             boxShadow: selected
                 ? [

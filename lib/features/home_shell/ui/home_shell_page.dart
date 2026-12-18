@@ -5,7 +5,7 @@ import '../../settings/ui/settings_page.dart';
 import '../../toolbox_home/ui/toolbox_home_page.dart';
 
 /// 底部悬浮胶囊 Tab 外壳：首页（全部模块） + 设置（全局 WebDAV 等配置）。
-/// 白色胶囊浮在冷白背景上，选中项用淡蓝胶囊 + 钴蓝图标文字标记。
+/// 白色胶囊浮在浅色背景上，选中项用主题淡色胶囊 + 主题色图标文字标记。
 class HomeShellPage extends StatefulWidget {
   const HomeShellPage({Key? key}) : super(key: key);
 
@@ -21,6 +21,8 @@ class _HomeShellPageState extends State<HomeShellPage> {
 
   void _selectTab(int i) {
     if (_lastIndex == i) return;
+    // 切到设置 Tab 时刷新一次，保证模块内改过的 WebDAV 配置能立刻看到。
+    if (i == 1) SettingsPage.refreshTick.value++;
     setState(() => _lastIndex = i);
   }
 

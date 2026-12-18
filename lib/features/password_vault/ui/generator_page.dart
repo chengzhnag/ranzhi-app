@@ -54,8 +54,9 @@ class _GeneratorPageState extends State<GeneratorPage> {
 
   @override
   Widget build(BuildContext context) {
-    final strength = PasswordGenerator.strength(_password);
-    final strengthLabel = ['很弱', '弱', '一般', '较强', '很强', '极强'][strength];
+    // 生成器强度统一为 5 档（0~4），与 5 格刻度一一对应。
+    final strength = PasswordGenerator.strength(_password).clamp(0, 4);
+    final strengthLabel = ['很弱', '弱', '一般', '较强', '很强'][strength];
     final strengthColor = strength <= 2
         ? AppTheme.error
         : (strength == 3 ? AppTheme.warn : AppTheme.success);
@@ -72,11 +73,9 @@ class _GeneratorPageState extends State<GeneratorPage> {
             ),
           ),
       ],
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-          children: [
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+        children: [
             // 深色结果面板
             RzReveal(
               delayMs: 0,
@@ -166,7 +165,7 @@ class _GeneratorPageState extends State<GeneratorPage> {
             Row(
               children: [
                 ...List.generate(5, (i) {
-                  final active = i < strength;
+                  final active = i <= strength;
                   return Container(
                     width: 22,
                     height: 3,
@@ -318,8 +317,7 @@ class _GeneratorPageState extends State<GeneratorPage> {
                 ],
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

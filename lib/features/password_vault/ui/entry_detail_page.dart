@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/utils/secure_clipboard.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/vault_entry.dart';
@@ -8,7 +9,7 @@ import '../data/vault_repository.dart';
 import 'entry_editor_page.dart';
 
 /// 条目详情页（只读）：点击列表里的条目先看详情，避免一碰就进编辑误改。
-/// 右上角或底部「编辑」进入编辑页；也支持复制账号/密码、删除。
+/// 右上角或底部「编辑」进入编辑页；也支持复制账号/密码（密码定时清空剪贴板）、删除。
 class EntryDetailPage extends StatefulWidget {
   final VaultRepository repository;
   final VaultEntry entry;
@@ -25,16 +26,21 @@ class EntryDetailPage extends StatefulWidget {
 
 class _EntryDetailPageState extends State<EntryDetailPage> {
   bool _showPassword = false;
+  bool _deleting = false;
 
-  Future<void> _copy(String text, String label) async {
-    await Clipboard.setData(ClipboardData(text: text));
+  Future<void> _copy(String text, String label, {bool secure = false}) async {
+    if (secure) {
+      await SecureClipboard.copyWithAutoClear(text);
+    } else {
+      await Clipboard.setData(ClipboardData(text: text));
+    }
     HapticFeedback.lightImpact();
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('已复制$label'),
+          content: Text(secure ? '已复制密码，30 秒后自动清空剪贴板' : '已复制$label'),
           duration: const Duration(seconds: 2),
           behavior: SnackBarBehavior.floating,
         ),
@@ -57,6 +63,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   }
 
   Future<void> _delete() async {
+    if (_deleting) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -78,9 +85,20 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     if (ok != true) return;
     final id = widget.entry.id;
     if (id == null) return;
-    await widget.repository.delete(id);
-    if (!mounted) return;
-    Navigator.of(context).pop('deleted');
+    setState(() => _deleting = true);
+    try {
+      await widget.repository.delete(id);
+      if (!mounted) return;
+      Navigator.of(context).pop('deleted');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('删除失败：$e'), duration: const Duration(seconds: 2)),
+        );
+    }
   }
 
   String _formatTime(int ms) {
@@ -102,11 +120,13 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         eyebrow: '模块 01',
         title: '记录详情',
         actions: [
-          IconButton(
-            tooltip: '编辑',
-            icon: const Icon(Icons.edit_outlined, size: 21),
-            color: AppTheme.ink,
-            onPressed: _openEditor,
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: RzHeaderButton(
+              tooltip: '编辑',
+              icon: Icons.edit_outlined,
+              onTap: _openEditor,
+            ),
           ),
         ],
         body: ListView(
@@ -118,20 +138,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      RzTag(e.category.isEmpty ? '其他' : e.category),
-                      const SizedBox(width: 6),
-                      Text(
-                        '# ${e.id ?? '—'}',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: AppTheme.faint,
-                          fontFeatures: AppTheme.tabular,
-                        ),
-                      ),
-                    ],
-                  ),
+                  RzTag(e.category.isEmpty ? '其他' : e.category),
                   const SizedBox(height: 7),
                   Text(
                     e.title,
@@ -170,7 +177,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                       obscured: !_showPassword,
                       onToggle: () =>
                           setState(() => _showPassword = !_showPassword),
-                      onCopy: () => _copy(e.password, '密码'),
+                      onCopy: () => _copy(e.password, '密码', secure: true),
                     ),
                     if (e.note.isNotEmpty) ...[
                       const Divider(height: 1, indent: 12),

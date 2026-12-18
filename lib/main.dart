@@ -46,6 +46,10 @@ void main() {
     }
 
     runApp(const RanzhiApp());
+    // 首帧完成后，未捕获异常不再整屏接管界面（只记录日志 + 轻提示）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ErrorReporter.markStarted();
+    });
   }, (error, stack) {
     ErrorReporter.report(error, stack);
   });

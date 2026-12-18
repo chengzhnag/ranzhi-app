@@ -113,15 +113,29 @@ class _ErrorScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.copy_rounded, size: 17),
-              label: const Text('复制错误信息'),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: message));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('已复制，可粘贴发给开发者')),
-                );
-              },
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.close_rounded, size: 17),
+                    label: const Text('忽略并继续'),
+                    onPressed: ErrorReporter.clear,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.copy_rounded, size: 17),
+                    label: const Text('复制错误信息'),
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: message));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已复制，可粘贴发给开发者')),
+                      );
+                    },
+                  ),
+                ),
+              ],
             ),
           ],
         ),

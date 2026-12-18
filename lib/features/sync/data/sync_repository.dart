@@ -36,7 +36,7 @@ class SyncResult {
 /// WebDAV 同步服务。
 ///
 /// 核心原则：只搬运"已加密的数据库文件"本身。
-/// 密钥（dbKey）永不上传；服务器拿到的始终是 SQLCipher 密文。
+/// 密钥（dbKey）永不上传；服务器拿到的始终是加密后的密文。
 class SyncRepository {
   final SyncConfig config;
   final VaultDatabase database;
@@ -141,7 +141,12 @@ class SyncRepository {
         case ConflictChoice.remote:
           return await _doDownload(remoteEtag, dbKey, localPath);
         case ConflictChoice.cancel:
-          return SyncResult.ok('已取消，数据未改动', decision: SyncDecision.conflict);
+          // 用户取消属于「未完成」，不能当成同步成功（否则会误显示上次成功）。
+          return const SyncResult(
+            success: false,
+            message: '检测到同步冲突，已取消（数据未改动）',
+            decision: SyncDecision.conflict,
+          );
       }
     } on EtagConflictException {
       return SyncResult.fail(
