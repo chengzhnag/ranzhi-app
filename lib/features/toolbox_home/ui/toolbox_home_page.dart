@@ -32,6 +32,22 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         (vaultDatabase.isOpen ? VaultRepository(vaultDatabase) : null);
     _loadCount();
     _maybeAutoSync();
+    // 自动锁定（切后台超时）会在任意页面触发，这里同步清掉首页的会话状态。
+    Session.lockTick.addListener(_onLocked);
+  }
+
+  @override
+  void dispose() {
+    Session.lockTick.removeListener(_onLocked);
+    super.dispose();
+  }
+
+  void _onLocked() {
+    if (!mounted) return;
+    setState(() {
+      _repo = null;
+      _count = null;
+    });
   }
 
   /// 若已配置密码库同步且开启自动同步（本次会话已解锁、内存有密钥），
@@ -105,14 +121,9 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
 
   /// 锁定：关闭数据库、清内存密钥，停留在工具箱首页（下次点密码库需重新解锁）。
   Future<void> _lock() async {
-    await vaultDatabase.close();
-    Session.clear();
+    await Session.lockVault();
     ScreenGuard.enable();
     if (!mounted) return;
-    setState(() {
-      _repo = null;
-      _count = null;
-    });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已锁定，下次进入密码库需重新解锁')),
     );

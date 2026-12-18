@@ -1,0 +1,294 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../core/storage/backup_format.dart';
+import '../../../core/storage/secure_store.dart';
+import '../../../core/storage/session.dart';
+import '../../../core/storage/vault_database.dart';
+import '../../../core/utils/backup_io.dart';
+import '../../../shared/theme.dart';
+
+/// 加密备份页：把密码库密文导出为 .rzbak 文件，或从备份文件恢复。
+/// 备份本身用主密码加密，文件落在哪都只是密文，没有主密码打不开。
+class BackupPage extends StatefulWidget {
+  const BackupPage({Key? key}) : super(key: key);
+
+  @override
+  State<BackupPage> createState() => _BackupPageState();
+}
+
+class _BackupPageState extends State<BackupPage> {
+  bool _busy = false;
+  String? _status;
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 3)));
+  }
+
+  String _stamp() {
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${now.year}${two(now.month)}${two(now.day)}-${two(now.hour)}${two(now.minute)}';
+  }
+
+  /// 导出：读取本地密文文件 → 让用户选择保存位置 → 写入。
+  Future<void> _export() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final raw = await vaultDatabase.readRawBytes();
+      if (raw == null || raw.isEmpty) {
+        _toast('密码库还没有数据，先添加一条记录再导出');
+        return;
+      }
+      final salt = await SecureStore.readSalt();
+      if (salt == null) {
+        _toast('读取主密码配置失败，无法导出');
+        return;
+      }
+      final payload = BackupFile.build(salt: salt, cipher: raw);
+      final fileName = 'ranzhi-backup-${_stamp()}.rzbak';
+      final saved = await BackupIo.exportBackup(payload, fileName);
+      if (!saved) {
+        _toast('已取消导出');
+        return;
+      }
+      setState(() => _status = '最近一次导出成功：$fileName');
+      _toast('备份已导出，妥善保管');
+    } on MissingPluginException {
+      _toast('当前版本不支持系统文件保存（请升级 App）');
+    } on PlatformException catch (e) {
+      _toast(e.message ?? '导出失败：${e.code}');
+    } catch (e) {
+      _toast('导出失败：$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 恢复：先确认风险 → 输入主密码 → 选择备份文件 → 校验并替换。
+  Future<void> _import() async {
+    if (_busy) return;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('从备份恢复？'),
+        content: const Text(
+          '恢复会用备份文件里的内容「整体覆盖」当前密码库，'
+          '当前设备上现有的条目会被替换，且无法撤销。\n\n'
+          '备份必须是同一个主密码导出的。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(primary: AppTheme.error),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('继续'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+
+    final input = await _askPasswords();
+    if (input == null) return;
+
+    if (!mounted) return;
+    setState(() {
+      _busy = true;
+      _status = null;
+    });
+    try {
+      final deviceKey = await SecureStore.verifyMaster(input.currentPwd);
+      if (deviceKey == null) {
+        _toast('当前主密码不正确，无法恢复');
+        return;
+      }
+      final bytes = await BackupIo.importBackup();
+      if (bytes == null) {
+        _toast('已取消选择备份文件');
+        return;
+      }
+      final count = await vaultDatabase.restoreFromBackup(
+        backupBytes: bytes,
+        backupPassword: input.backupPwd,
+        deviceKey: deviceKey,
+      );
+      // 恢复后关闭当前会话，让用户重新解锁（同时刷新首页状态）。
+      await Session.lockVault();
+      if (!mounted) return;
+      _toast('已恢复 $count 条记录，请重新进入密码库解锁');
+      Navigator.of(context).pop(true);
+    } on MissingPluginException {
+      _toast('当前版本不支持系统文件选择（请升级 App）');
+    } on PlatformException catch (e) {
+      _toast(e.message ?? '读取备份失败：${e.code}');
+    } on FormatException catch (e) {
+      _toast(e.message);
+    } catch (e) {
+      _toast('恢复失败：备份文件可能已损坏，或备份主密码不正确');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// 弹出恢复对话框：当前主密码 + 备份文件的主密码。
+  Future<_RestoreInput?> _askPasswords() async {
+    final curCtrl = TextEditingController();
+    final bakCtrl = TextEditingController();
+    bool obscure = true;
+    final result = await showDialog<_RestoreInput>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlgState) => AlertDialog(
+          title: const Text('验证身份'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '先验证本机当前主密码，再输入导出那份备份时用的主密码（同一台设备、没改过密码的话两者相同）。',
+                  style: TextStyle(fontSize: 13, height: 1.5),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: curCtrl,
+                  obscureText: obscure,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: '本机当前主密码',
+                    prefixIcon: const Icon(Icons.lock_outline),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        obscure ? Icons.visibility_off : Icons.visibility,
+                      ),
+                      onPressed: () => setDlgState(() => obscure = !obscure),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: bakCtrl,
+                  obscureText: obscure,
+                  decoration: const InputDecoration(
+                    labelText: '备份文件的主密码',
+                    prefixIcon: Icon(Icons.history),
+                  ),
+                  onSubmitted: (_) => Navigator.of(ctx).pop(
+                    _RestoreInput(curCtrl.text, bakCtrl.text),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('取消'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(
+                _RestoreInput(curCtrl.text, bakCtrl.text),
+              ),
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      ),
+    );
+    curCtrl.dispose();
+    bakCtrl.dispose();
+    if (result == null) return null;
+    if (result.currentPwd.isEmpty || result.backupPwd.isEmpty) return null;
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('加密备份')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.blue.shade100),
+            ),
+            child: Text(
+              '备份文件（.rzbak）就是密码库的加密数据，可以用当前主密码还原。\n'
+              '• 导出后你可以存到网盘、发给自己或拷到电脑；\n'
+              '• 任何人拿到文件没有主密码都打不开；\n'
+              '• 恢复时要求主密码与备份时一致，详见页面底部换机说明。',
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.6,
+                color: Colors.blueGrey.shade800,
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+          Card(
+            elevation: 1,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            child: ListTile(
+              leading: const Icon(Icons.upload_file, color: AppTheme.primary),
+              title: const Text('导出加密备份'),
+              subtitle: const Text('生成 .rzbak 文件，自选保存位置'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy ? null : _export,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            elevation: 1,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            child: ListTile(
+              leading: const Icon(Icons.settings_backup_restore, color: AppTheme.accent),
+              title: const Text('从备份恢复'),
+              subtitle: const Text('选择 .rzbak 文件，覆盖当前密码库'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: _busy ? null : _import,
+            ),
+          ),
+          if (_busy) ...[
+            const SizedBox(height: 24),
+            const Center(child: CircularProgressIndicator()),
+          ],
+          if (_status != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              _status!,
+              style: TextStyle(fontSize: 12.5, color: Colors.grey.shade700),
+            ),
+          ],
+          const SizedBox(height: 20),
+          Text(
+            '换机恢复提示：新手机先设置一个自己的主密码，再到这里点「从备份恢复」，'
+            '文件选好备份，分别输入新手机的主密码和导出备份时的主密码，即可全部还原。',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.6),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RestoreInput {
+  final String currentPwd;
+  final String backupPwd;
+  const _RestoreInput(this.currentPwd, this.backupPwd);
+}

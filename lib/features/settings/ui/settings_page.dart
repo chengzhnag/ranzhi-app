@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../../shared/theme.dart';
 import '../../sync/data/webdav_account.dart';
+import 'backup_page.dart';
+import 'change_master_page.dart';
 import '../../sync/ui/sync_settings_page.dart';
 import '../../sync/ui/webdav_edit_page.dart';
 
@@ -17,6 +19,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   List<WebDavAccount> _accounts = [];
   VaultSyncBinding? _binding;
+  int _autoLockSec = SecureStore.defaultAutoLockSeconds;
   bool _loading = true;
 
   @override
@@ -28,12 +31,74 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _load() async {
     final accounts = await SecureStore.readWebDavAccounts();
     final binding = await SecureStore.readVaultSyncBinding();
+    final autoLock = await SecureStore.readAutoLockSeconds();
     if (!mounted) return;
     setState(() {
       _accounts = accounts;
       _binding = binding;
+      _autoLockSec = autoLock;
       _loading = false;
     });
+  }
+
+  Future<void> _openChangeMaster() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const ChangeMasterPage()),
+    );
+  }
+
+  Future<void> _openBackup() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const BackupPage()),
+    );
+  }
+
+  String _autoLockLabel(int sec) {
+    if (sec < 0) return '从不自动锁定';
+    if (sec == 0) return '切到后台立即锁定';
+    if (sec < 60) return '切到后台 $sec 秒后锁定';
+    return '切到后台 ${sec ~/ 60} 分钟后锁定';
+  }
+
+  /// 选择切到后台多久后自动锁定密码库。
+  Future<void> _pickAutoLock() async {
+    const options = <int, String>{
+      0: '立即（离开 App 即锁定）',
+      30: '30 秒',
+      60: '1 分钟（推荐）',
+      180: '3 分钟',
+      300: '5 分钟',
+      -1: '从不（只手动锁定）',
+    };
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('切到后台后自动锁定'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              '离开 App 超过所选时间后，密码库会自动上锁并清空内存里的密钥，回来需重新解锁。',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600, height: 1.5),
+            ),
+          ),
+          ...options.entries.map(
+            (e) => RadioListTile<int>(
+              value: e.key,
+              groupValue: _autoLockSec,
+              dense: true,
+              title: Text(e.value),
+              onChanged: (v) {
+                Navigator.of(ctx).pop(v);
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+    if (picked == null) return;
+    await SecureStore.saveAutoLockSeconds(picked);
+    if (mounted) setState(() => _autoLockSec = picked);
   }
 
   Future<void> _editAccount([WebDavAccount? account]) async {
@@ -74,6 +139,44 @@ class _SettingsPageState extends State<SettingsPage> {
               // 底部留白，避免最后一项被悬浮 Tab 挡住。
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
               children: [
+                _sectionTitle(
+                  '密码库安全',
+                  '自动锁定、修改主密码、离线加密备份',
+                ),
+                Card(
+                  elevation: 1,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.timer_outlined, color: AppTheme.primary),
+                        title: const Text('后台自动锁定'),
+                        subtitle: Text(_autoLockLabel(_autoLockSec)),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _pickAutoLock,
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.lock_reset, color: AppTheme.primary),
+                        title: const Text('修改主密码'),
+                        subtitle: const Text('用新密码重新加密全部数据'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _openChangeMaster,
+                      ),
+                      const Divider(height: 1),
+                      ListTile(
+                        leading: const Icon(Icons.backup_outlined, color: AppTheme.primary),
+                        title: const Text('加密备份与恢复'),
+                        subtitle: const Text('导出 .rzbak 文件，换机或误删时还原'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _openBackup,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 28),
                 _sectionTitle(
                   'WebDAV 服务器',
                   '这里配置服务器和账号，可添加多个；各模块按需选用其中一个',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'core/utils/app_lock_watcher.dart';
 import 'core/utils/error_reporter.dart';
 import 'features/home_shell/ui/home_shell_page.dart';
 import 'features/toolbox_home/ui/toolbox_home_page.dart';
@@ -17,6 +18,10 @@ class RanzhiApp extends StatelessWidget {
       title: '然之',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      navigatorKey: appNavigatorKey,
+      scaffoldMessengerKey: appScaffoldMessengerKey,
+      // 外层监听前后台切换，离开超时自动锁定密码库。
+      builder: (context, child) => AppLockWatcher(child: child!),
       home: const AppGate(),
     );
   }

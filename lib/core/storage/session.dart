@@ -1,9 +1,24 @@
+import 'package:flutter/foundation.dart';
+
+import 'vault_database.dart';
+
 /// 会话内存：保存本次解锁后的数据库密钥（仅存在内存里，App 被杀掉即消失）。
 /// 用途：用户在密码库页开启"指纹/面容解锁"时，需要把当前密钥写进 Keystore。
 class Session {
   static String? dbKey;
 
+  /// 每次锁定（手动或自动）自增，首页等常驻页面监听它来刷新状态。
+  static final ValueNotifier<int> lockTick = ValueNotifier<int>(0);
+
   static void clear() {
     dbKey = null;
+  }
+
+  /// 锁定密码库：关闭数据库、清空内存密钥，并通知监听者。
+  /// 不负责页面跳转，由调用方（首页按钮 / 自动锁定监听器）决定 UI 行为。
+  static Future<void> lockVault() async {
+    await vaultDatabase.close();
+    clear();
+    lockTick.value++;
   }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
@@ -5,8 +7,10 @@ import 'package:local_auth/local_auth.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/session.dart';
 import '../../../core/storage/vault_database.dart';
+import '../../../core/utils/password_strength.dart';
 import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
+import '../../../shared/widgets/password_strength_bar.dart';
 import '../data/vault_repository.dart';
 import 'vault_list_page.dart';
 
@@ -33,6 +37,10 @@ class _UnlockPageState extends State<UnlockPage> {
   bool _biometricAvailable = false;
   bool _biometricOn = false;
 
+  // 连续输错冷却
+  DateTime? _lockUntil;
+  Timer? _cooldownTicker;
+
   @override
   void initState() {
     super.initState();
@@ -40,7 +48,53 @@ class _UnlockPageState extends State<UnlockPage> {
     // 输入框焦点变化时重建：只在键盘真正要用时调整布局避让。
     _focus.addListener(_onFocusChanged);
     _confirmFocus.addListener(_onFocusChanged);
+    _pwdController.addListener(_onPwdChanged);
     _initBiometric();
+    _loadCooldown();
+  }
+
+  void _onPwdChanged() {
+    // 设置主密码时实时刷新强度条
+    if (widget.firstSetup && mounted) setState(() {});
+  }
+
+  /// 读取上次留下的输错记录与冷却截止时间（杀进程重开也依然生效）。
+  Future<void> _loadCooldown() async {
+    try {
+      final until = await SecureStore.readLockUntil();
+      if (!mounted) return;
+      setState(() => _lockUntil = until);
+      if (until != null) _startCooldownTicker();
+    } catch (_) {
+      // 读取失败按无冷却处理，不影响正常解锁。
+    }
+  }
+
+  void _startCooldownTicker() {
+    _cooldownTicker?.cancel();
+    _cooldownTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      final until = _lockUntil;
+      if (until == null || !until.isAfter(DateTime.now())) {
+        _cooldownTicker?.cancel();
+        _cooldownTicker = null;
+        setState(() => _lockUntil = null);
+      } else {
+        setState(() {}); // 刷新剩余秒数
+      }
+    });
+  }
+
+  bool get _inCooldown {
+    final until = _lockUntil;
+    return until != null && until.isAfter(DateTime.now());
+  }
+
+  int get _cooldownSecondsLeft {
+    final until = _lockUntil;
+    if (until == null) return 0;
+    final ms = until.difference(DateTime.now()).inMilliseconds;
+    return ms <= 0 ? 0 : (ms / 1000).ceil();
   }
 
   void _onFocusChanged() {
@@ -72,6 +126,8 @@ class _UnlockPageState extends State<UnlockPage> {
 
   @override
   void dispose() {
+    _cooldownTicker?.cancel();
+    _pwdController.removeListener(_onPwdChanged);
     _pwdController.dispose();
     _confirmController.dispose();
     _focus.removeListener(_onFocusChanged);
@@ -85,8 +141,9 @@ class _UnlockPageState extends State<UnlockPage> {
   Future<void> _setup() async {
     final pwd = _pwdController.text;
     final confirm = _confirmController.text;
-    if (pwd.trim().length < 6) {
-      setState(() => _error = '主密码至少 6 位');
+    final strengthError = PasswordStrength.validate(pwd);
+    if (strengthError != null) {
+      setState(() => _error = strengthError);
       return;
     }
     if (pwd != confirm) {
@@ -99,6 +156,7 @@ class _UnlockPageState extends State<UnlockPage> {
     });
     try {
       await SecureStore.setupMaster(pwd);
+      await SecureStore.resetFailedAttempts();
       final dbKey = await SecureStore.verifyMaster(pwd);
       if (dbKey == null) throw StateError('派生密钥失败');
       Session.dbKey = dbKey;
@@ -159,6 +217,10 @@ class _UnlockPageState extends State<UnlockPage> {
 
   /// 主密码解锁。
   Future<void> _unlockWithPassword() async {
+    if (_inCooldown) {
+      setState(() => _error = '输错次数过多，请 $_cooldownSecondsLeft 秒后再试');
+      return;
+    }
     final pwd = _pwdController.text;
     if (pwd.isEmpty) {
       setState(() => _error = '请输入主密码');
@@ -171,12 +233,31 @@ class _UnlockPageState extends State<UnlockPage> {
     try {
       final dbKey = await SecureStore.verifyMaster(pwd);
       if (dbKey == null) {
-        setState(() {
-          _busy = false;
-          _error = '主密码错误，请重试';
-        });
+        // 记录一次失败；达到阈值后进入冷却，时间随次数翻倍（30 秒起，最长 5 分钟）。
+        final until = await SecureStore.registerFailedAttempt();
+        final attempts = await SecureStore.readFailedAttempts();
+        if (!mounted) return;
+        if (until != null) {
+          setState(() {
+            _busy = false;
+            _lockUntil = until;
+            _error = '主密码错误次数过多，请 $_cooldownSecondsLeft 秒后再试';
+          });
+          _startCooldownTicker();
+        } else {
+          final left = SecureStore.freeAttempts - attempts;
+          setState(() {
+            _busy = false;
+            _error = left > 0
+                ? '主密码错误，请重试（再错 $left 次需等待一段时间）'
+                : '主密码错误，请重试';
+          });
+        }
         return;
       }
+      await SecureStore.resetFailedAttempts();
+      _cooldownTicker?.cancel();
+      _lockUntil = null;
       Session.dbKey = dbKey;
       await vaultDatabase.open(dbKey);
       // 若开启过指纹，用主密码解锁后顺带刷新 Keystore 里保存的密钥。
@@ -225,6 +306,10 @@ class _UnlockPageState extends State<UnlockPage> {
         });
         return;
       }
+      // 指纹验证通过也算解锁成功，清掉输错冷却。
+      await SecureStore.resetFailedAttempts();
+      _cooldownTicker?.cancel();
+      _lockUntil = null;
       Session.dbKey = dbKey;
       await vaultDatabase.open(dbKey);
       if (!mounted) return;
@@ -333,10 +418,11 @@ class _UnlockPageState extends State<UnlockPage> {
                   controller: _pwdController,
                   focusNode: _focus,
                   obscureText: _obscure,
+                  enabled: !_inCooldown,
                   autofocus: !isSetup && !showBiometric,
                   keyboardType: TextInputType.visiblePassword,
                   decoration: InputDecoration(
-                    labelText: isSetup ? '设置主密码（至少 6 位）' : '主密码',
+                    labelText: isSetup ? '设置主密码（至少 8 位）' : '主密码',
                     prefixIcon: const Icon(Icons.lock_outline),
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -349,6 +435,18 @@ class _UnlockPageState extends State<UnlockPage> {
                   onSubmitted: (_) => isSetup ? null : _unlockWithPassword(),
                 ),
                 if (isSetup) ...[
+                  if (_pwdController.text.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    PasswordStrengthBar(password: _pwdController.text),
+                    const SizedBox(height: 4),
+                    Text(
+                      '建议混合字母、数字和符号，长度 12 位以上更安全',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   TextField(
                     controller: _confirmController,
@@ -372,9 +470,23 @@ class _UnlockPageState extends State<UnlockPage> {
                 _busy
                     ? const Center(child: CircularProgressIndicator())
                     : ElevatedButton.icon(
-                        onPressed: isSetup ? _setup : _unlockWithPassword,
-                        icon: Icon(isSetup ? Icons.check : Icons.lock_open),
-                        label: Text(isSetup ? '完成设置' : '解锁'),
+                        onPressed: (isSetup || !_inCooldown)
+                            ? (isSetup ? _setup : _unlockWithPassword)
+                            : null,
+                        icon: Icon(
+                          isSetup
+                              ? Icons.check
+                              : (_inCooldown
+                                  ? Icons.timer_outlined
+                                  : Icons.lock_open),
+                        ),
+                        label: Text(
+                          isSetup
+                              ? '完成设置'
+                              : (_inCooldown
+                                  ? '请等待 $_cooldownSecondsLeft 秒'
+                                  : '解锁'),
+                        ),
                       ),
               ],
                     ),

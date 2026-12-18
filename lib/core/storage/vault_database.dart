@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../features/password_vault/data/vault_entry.dart';
+import '../crypto/key_derivation.dart';
+import 'backup_format.dart';
 import 'vault_cipher.dart';
 
 /// 密码库本地存储封装：整个密码库是一个 AES-256-GCM 加密文件。
@@ -95,6 +97,88 @@ class VaultDatabase {
   }
 
   bool get isOpen => _entries != null && _dbKey != null;
+
+  /// 修改主密码：用旧密钥解出全部条目，改用新密钥重新加密并原子写盘。
+  /// 若当前密码库正处于打开状态，同时把内存密钥换成新密钥，用户无需重新解锁。
+  /// 返回密码库里的条目数。
+  Future<int> reencrypt(String oldKey, String newKey) async {
+    final path = await dbFilePath;
+    final file = File(path);
+
+    List<VaultEntry> entries = [];
+    if (await file.exists()) {
+      final bytes = await file.readAsBytes();
+      if (bytes.isNotEmpty) {
+        final plain = VaultCipher.decrypt(bytes, oldKey);
+        final decoded = json.decode(plain) as List<dynamic>;
+        entries = decoded
+            .map((e) =>
+                VaultEntry.fromMap(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      }
+    }
+
+    final plain = json.encode(entries.map((e) => e.toMap()).toList());
+    final bytes = VaultCipher.encrypt(plain, newKey);
+    final tmp = File('$path.tmp');
+    await tmp.writeAsBytes(bytes, flush: true);
+    await tmp.rename(path);
+
+    // 如果当前正处于解锁状态，同步更新内存里的密钥与条目。
+    if (_dbKey == oldKey) {
+      _dbKey = newKey;
+      _entries = entries;
+    }
+    return entries.length;
+  }
+
+  /// 读取密码库原始密文字节（导出加密备份用）。文件不存在时返回 null。
+  Future<List<int>?> readRawBytes() async {
+    final path = await dbFilePath;
+    final file = File(path);
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
+
+  /// 从备份字节恢复密码库。
+  ///
+  /// [backupPassword] 是导出备份时用的主密码（用来解开备份，配合备份头里的盐）；
+  /// [deviceKey] 是本机当前主密码派生的密钥（恢复后的数据用它重新加密）。
+  ///
+  /// 先完整解密并校验备份（损坏/密码不对直接抛异常，不动本地数据），
+  /// 通过后原子替换本地文件，并关闭当前会话（调用方应提示重新解锁）。
+  /// 返回恢复出的条目数。
+  Future<int> restoreFromBackup({
+    required List<int> backupBytes,
+    required String backupPassword,
+    required String deviceKey,
+  }) async {
+    final parsed = BackupFile.parse(backupBytes);
+    if (parsed == null) {
+      throw const FormatException('这不是然之导出的备份文件（.rzbak）');
+    }
+    final backupKey = KeyDerivation.deriveBase64(backupPassword, parsed.salt);
+    final plain = VaultCipher.decrypt(parsed.cipher, backupKey);
+    final decoded = json.decode(plain) as List<dynamic>;
+    final entries = decoded
+        .map((e) => VaultEntry.fromMap(Map<String, dynamic>.from(e as Map)))
+        .toList();
+
+    // 用本机密钥重新加密（换机恢复时两把密钥通常不同）。
+    final reEncrypted = VaultCipher.encrypt(
+      json.encode(entries.map((e) => e.toMap()).toList()),
+      deviceKey,
+    );
+
+    final path = await dbFilePath;
+    final tmp = File('$path.restore_tmp');
+    await tmp.writeAsBytes(reEncrypted, flush: true);
+    await tmp.rename(path);
+
+    // 本地的旧会话基于旧数据，恢复后统一关闭，让用户用主密码重新解锁。
+    await close();
+    return entries.length;
+  }
 }
 
 /// 全局单例：整个 App 共用一个密码库封装对象。

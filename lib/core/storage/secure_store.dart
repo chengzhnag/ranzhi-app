@@ -6,6 +6,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../features/sync/data/webdav_account.dart';
 import '../crypto/key_derivation.dart';
+import 'session.dart';
+import 'vault_database.dart';
 
 /// 安全存储封装：把敏感的东西放进系统「保险箱」。
 /// Android 用 Keystore，iOS 用 Keychain，普通 SharedPreferences 存不了。
@@ -26,6 +28,11 @@ class SecureStore {
   static const String _kDbKey = 'vault_db_key';
   static const String _kMasterSet = 'vault_master_set';
   static const String _kBiometricOn = 'vault_biometric_on';
+
+  // ---- 安全设置 ----
+  static const String _kAutoLockSec = 'vault_auto_lock_sec'; // -1=不自动锁
+  static const String _kFailedAttempts = 'vault_failed_attempts';
+  static const String _kLockUntil = 'vault_lock_until_ms';
 
   // ---- V2 WebDAV 同步相关 ----
   // 全局可配置多个 WebDAV 服务器；模块（如密码库）选择其一并附加自己的同步目录。
@@ -102,6 +109,127 @@ class SecureStore {
   /// 危险操作：清空所有数据（重置 App）。
   static Future<void> wipeAll() async {
     await _storage.deleteAll();
+  }
+
+  // ============ 修改主密码 ============
+
+  /// 读取当前主密码派生的盐（导出备份时写进备份头，供换机恢复用）。
+  static Future<List<int>?> readSalt() async {
+    final saltStr = await _storage.read(key: _kSalt);
+    if (saltStr == null) return null;
+    return base64Decode(saltStr);
+  }
+
+  /// 修改主密码：校验旧密码 → 换新盐派生新密钥 → 用新密钥重新加密密码库文件
+  /// → 更新校验值；若开启了指纹解锁，同时更新 Keystore 里保存的密钥。
+  /// 旧密码不正确时抛出 [StateError]。
+  static Future<void> changeMaster(String oldPwd, String newPwd) async {
+    final oldKey = await verifyMaster(oldPwd);
+    if (oldKey == null) {
+      throw StateError('原主密码不正确');
+    }
+
+    final newSalt = _randomBytes(16);
+    final newKey = KeyDerivation.deriveBase64(newPwd, newSalt);
+    final newVerifier = KeyDerivation.buildVerifier(newKey);
+    final oldSaltStr = await _storage.read(key: _kSalt);
+    final oldVerifier = await _storage.read(key: _kVerifier);
+
+    // 1. 先把密码库文件换成新密钥加密的版本。
+    await vaultDatabase.reencrypt(oldKey, newKey);
+
+    // 2. 再更新盐与校验值；若写入失败则把文件回滚成旧密钥，避免"文件用了新钥匙、
+    //    校验还是旧密码"导致再也打不开。
+    try {
+      await _storage.write(key: _kSalt, value: base64Encode(newSalt));
+      await _storage.write(key: _kVerifier, value: newVerifier);
+    } catch (e) {
+      try {
+        await vaultDatabase.reencrypt(newKey, oldKey);
+        if (oldSaltStr != null) {
+          await _storage.write(key: _kSalt, value: oldSaltStr);
+        }
+        if (oldVerifier != null) {
+          await _storage.write(key: _kVerifier, value: oldVerifier);
+        }
+      } catch (_) {
+        // 回滚失败交由上层提示，不再二次抛出掩盖原始错误。
+      }
+      rethrow;
+    }
+
+    // 3. 指纹解锁保存的密钥、当前会话密钥同步换成新密钥。
+    if (await isBiometricOn()) {
+      await _storage.write(key: _kDbKey, value: newKey);
+    }
+    if (Session.dbKey == oldKey) {
+      Session.dbKey = newKey;
+    }
+  }
+
+  // ============ 输错主密码的冷却限制 ============
+
+  /// 连续输错达到该次数后开始冷却等待。
+  static const int freeAttempts = 5;
+
+  /// 当前连续输错次数。
+  static Future<int> readFailedAttempts() async {
+    final raw = await _storage.read(key: _kFailedAttempts);
+    return int.tryParse(raw ?? '') ?? 0;
+  }
+
+  /// 冷却截止时间；未在冷却中返回 null。
+  static Future<DateTime?> readLockUntil() async {
+    final raw = await _storage.read(key: _kLockUntil);
+    if (raw == null) return null;
+    final ms = int.tryParse(raw);
+    if (ms == null) return null;
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    return t.isAfter(DateTime.now()) ? t : null;
+  }
+
+  /// 记录一次输错，返回本次需要冷却到的截止时间（未达阈值返回 null）。
+  /// 冷却时长：第 5 次 30 秒，之后每多错一次翻倍，最长 5 分钟。
+  static Future<DateTime?> registerFailedAttempt() async {
+    final count = (await readFailedAttempts()) + 1;
+    await _storage.write(key: _kFailedAttempts, value: count.toString());
+    if (count < freeAttempts) return null;
+    final extra = count - freeAttempts;
+    int seconds = 30;
+    for (int i = 0; i < extra && seconds < 300; i++) {
+      seconds *= 2;
+    }
+    if (seconds > 300) seconds = 300;
+    final until = DateTime.now().add(Duration(seconds: seconds));
+    await _storage.write(
+      key: _kLockUntil,
+      value: until.millisecondsSinceEpoch.toString(),
+    );
+    return until;
+  }
+
+  /// 解锁成功后清空输错记录与冷却时间。
+  static Future<void> resetFailedAttempts() async {
+    await _storage.delete(key: _kFailedAttempts);
+    await _storage.delete(key: _kLockUntil);
+  }
+
+  // ============ 后台自动锁定 ============
+
+  /// 默认切后台 60 秒后自动锁定。
+  static const int defaultAutoLockSeconds = 60;
+
+  /// 读取自动锁定时间（秒）。-1 表示从不自动锁定。
+  static Future<int> readAutoLockSeconds() async {
+    final raw = await _storage.read(key: _kAutoLockSec);
+    final value = int.tryParse(raw ?? '');
+    if (value == null) return defaultAutoLockSeconds;
+    if (value < -1) return defaultAutoLockSeconds;
+    return value;
+  }
+
+  static Future<void> saveAutoLockSeconds(int seconds) async {
+    await _storage.write(key: _kAutoLockSec, value: seconds.toString());
   }
 
   // ============ WebDAV 全局配置（可多个，凭据进 Keystore）============
