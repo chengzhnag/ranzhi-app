@@ -110,12 +110,14 @@ jobs:
         run: flutter pub get
 
       - name: 构建 APK
-        run: flutter build apk --release --split-per-abi
+        # 仅构建 ARM64（arm64-v8a）架构，不再产出 armeabi-v7a / x86_64
+        run: flutter build apk --release --target-platform android-arm64 --split-per-abi
 
       - name: 重命名 APK（带版本号）
         run: |
           VERSION="${{ steps.version.outputs.version }}"
           cd build/app/outputs/flutter-apk
+          rm -f *.apk.sha1
           for f in app-*-release.apk; do
             abi=$(echo "$f" | sed -E 's/app-(.*)-release\.apk/\1/')
             mv "$f" "ranzhi-${VERSION}-${abi}.apk"
@@ -143,8 +145,7 @@ jobs:
             自动构建发布。
 
             ### 安装说明
-            - 下载对应架构的 APK：`arm64-v8a`（大多数现代手机）或 `armeabi-v7a`（较老手机）
-            - 不确定架构可先试 arm64-v8a
+            - 下载 APK：`ranzhi-${{ steps.version.outputs.version }}-arm64-v8a.apk`（仅 ARM64 架构，适用绝大多数现代手机）
             - 安装时需允许"安装未知来源应用"
 
             ### 安全提示
