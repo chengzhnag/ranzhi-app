@@ -35,7 +35,10 @@ apply plugin: 'kotlin-android'
 apply from: "$flutterRoot/packages/flutter_tools/gradle/flutter.gradle"
 
 android {
-    compileSdkVersion flutter.compileSdkVersion
+    // Flutter 3.0 默认是 31，但 sqflite_sqlcipher 传递依赖
+    // (androidx.sqlite 2.3.1 / androidx.core 1.9.0) 要求 compileSdk 33+，
+    // 否则 CI 编译会在 :app:checkReleaseAarMetadata 失败。
+    compileSdkVersion 33
     ndkVersion flutter.ndkVersion
 
     compileOptions {
@@ -55,7 +58,8 @@ android {
         applicationId "com.ranzhi.ranzhi_app"
         // minSdk 23：指纹、Keystore 加密存储（EncryptedSharedPreferences）需要
         minSdkVersion 23
-        targetSdkVersion flutter.targetSdkVersion
+        // 与 compileSdkVersion 保持一致，避免元数据检查告警
+        targetSdkVersion 33
         versionCode flutterVersionCode.toInteger()
         versionName flutterVersionName
     }
