@@ -55,3 +55,7 @@ keystore_base64.txt
 # Gradle 缓存
 /android/.gradle/
 .gradle/
+
+# 本地交付的 APK 产物（不入库）
+/build_output/
+*.apk
