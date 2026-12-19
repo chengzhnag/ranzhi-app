@@ -11,6 +11,9 @@ import 'features/moments/data/moments_sync.dart';
 import 'features/moments/data/moments_auto_backup_watcher.dart';
 import 'features/moments/ui/moments_notification_router.dart';
 import 'features/settings/ui/app_update_prompt.dart';
+import 'features/travel_guides/data/guide_auto_backup_watcher.dart';
+import 'features/travel_guides/data/guide_store.dart';
+import 'features/travel_guides/data/guide_sync.dart';
 import 'shared/theme.dart';
 
 /// App 入口。
@@ -53,11 +56,18 @@ void main() {
     // 时光记：本地数据变化后触发「Wi-Fi 下自动备份」检查（未开启时直接跳过）。
     MomentsStore.instance.onLocalMutation = MomentsSyncService.autoBackupIfEnabled;
 
+    // 旅游攻略DIY：同样在本地改动后按需触发 Wi-Fi 自动备份。
+    TravelGuideStore.instance.onLocalMutation =
+        GuideSyncService.autoBackupIfEnabled;
+
     // 时光记：点拍照提醒通知时，启动后跳到对应主题页（冷启动取暂存 id，热启动听事件）。
     MomentsNotificationRouter.start();
 
     // 时光记：回到前台 / 连上 Wi-Fi 时，补跑之前暂挂的自动备份。
     MomentsAutoBackupWatcher.start();
+
+    // 旅游攻略DIY：同样补跑暂挂的自动备份。
+    GuideAutoBackupWatcher.start();
 
     runApp(const RanzhiApp());
     // 首帧完成后，未捕获异常不再整屏接管界面（只记录日志 + 轻提示）。
