@@ -17,6 +17,9 @@ final GlobalKey<ScaffoldMessengerState> appScaffoldMessengerKey =
 class VaultRouteObserver extends NavigatorObserver {
   final List<Route<dynamic>> _routes = <Route<dynamic>>[];
 
+  /// 路由栈变化计数：首页等常驻页面可监听它，在从密码库返回时刷新数据。
+  final ValueNotifier<int> routeTick = ValueNotifier<int>(0);
+
   static bool _isVaultRoute(Route<dynamic> route) {
     final name = route.settings.name;
     return name != null && name.startsWith('vault/');
@@ -30,18 +33,21 @@ class VaultRouteObserver extends NavigatorObserver {
     // 切换主题会以新 key 重建 MaterialApp/Navigator，从首页重新压栈，先清空旧记录。
     if (route.isFirst) _routes.clear();
     _routes.add(route);
+    routeTick.value++;
     super.didPush(route, previousRoute);
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _routes.remove(route);
+    routeTick.value++;
     super.didPop(route, previousRoute);
   }
 
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
     _routes.remove(route);
+    routeTick.value++;
     super.didRemove(route, previousRoute);
   }
 
@@ -57,6 +63,7 @@ class VaultRouteObserver extends NavigatorObserver {
     } else if (index >= 0) {
       _routes.removeAt(index);
     }
+    routeTick.value++;
     super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
   }
 }
@@ -116,7 +123,8 @@ class _AppLockWatcherState extends State<AppLockWatcher>
     }
   }
 
-  Future<void> _maybeLock(DateTime backgroundAt, {required bool inVault}) async {
+  Future<void> _maybeLock(DateTime backgroundAt,
+      {required bool inVault}) async {
     if (_checking || !vaultDatabase.isOpen) return;
     _checking = true;
     try {

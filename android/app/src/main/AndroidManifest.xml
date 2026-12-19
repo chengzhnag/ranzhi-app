@@ -27,8 +27,8 @@
     <application
         android:label="然之"
         android:name=".RanzhiApplication"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@mipmap/ic_launcher_ranzhi"
+        android:roundIcon="@mipmap/ic_launcher_ranzhi_round"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:usesCleartextTraffic="true">

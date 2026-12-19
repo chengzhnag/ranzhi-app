@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../../core/storage/session.dart';
 import '../../../core/storage/vault_database.dart';
-import '../../../core/utils/screen_guard.dart';
+import '../../../core/utils/app_lock_watcher.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../../moments/data/moments_store.dart';
@@ -52,11 +52,27 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _loadCast();
     // 自动锁定（切后台超时）会在任意页面触发，这里同步清掉首页的会话状态。
     Session.lockTick.addListener(_onLocked);
+    // 从密码库列表回到首页（含解锁后直接进入列表再返回）时刷新记录数。
+    appRouteObserver.routeTick.addListener(_onRouteChanged);
+  }
+
+  /// 导航栈变化：离开密码库页面回到首页时刷新记录数；被锁定时清掉旧数字。
+  void _onRouteChanged() {
+    if (!mounted) return;
+    if (vaultDatabase.isOpen && Session.dbKey != null) {
+      if (!appRouteObserver.isInVault) _loadCount();
+    } else if (_count != null) {
+      setState(() {
+        _repo = null;
+        _count = null;
+      });
+    }
   }
 
   @override
   void dispose() {
     Session.lockTick.removeListener(_onLocked);
+    appRouteObserver.routeTick.removeListener(_onRouteChanged);
     super.dispose();
   }
 
@@ -121,13 +137,22 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   Future<void> _loadCount() async {
-    final repo = _repo;
-    if (repo == null) return;
+    // 解锁后 vaultDatabase 才会打开，_repo 也要跟着重新取，不能只依赖 initState 的结果。
+    final repo =
+        _repo ?? (vaultDatabase.isOpen ? VaultRepository(vaultDatabase) : null);
+    if (repo == null) {
+      if (mounted && _count != null) setState(() => _count = null);
+      return;
+    }
+    _repo = repo;
     try {
       final c = await repo.count();
-      if (mounted) setState(() => _count = c);
+      if (!mounted) return;
+      if (c != _count) {
+        setState(() => _count = c);
+      }
     } catch (_) {
-      // 数据库未打开或已被锁定，忽略即可（卡片会提示"点击解锁"）。
+      // 数据库未打开或已被锁定，忽略即可。
     }
   }
 
@@ -135,11 +160,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   /// （首次=设置主密码，之后=主密码/指纹解锁）。
   Future<void> _openVault() async {
     // 本次会话已解锁（内存有密钥且库已打开）→ 直接进列表。
-    if (vaultDatabase.isOpen && Session.dbKey != null && _repo != null) {
+    if (vaultDatabase.isOpen && Session.dbKey != null) {
+      final repo = _repo ?? VaultRepository(vaultDatabase);
+      _repo = repo;
       await Navigator.of(context).push(
         MaterialPageRoute(
           settings: const RouteSettings(name: 'vault/list'),
-          builder: (_) => VaultListPage(repository: _repo!),
+          builder: (_) => VaultListPage(repository: repo),
         ),
       );
       // 从列表返回后刷新条目数（可能在列表里做了增删改），并尝试自动同步。
@@ -217,16 +244,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     if (mounted) setState(() {});
   }
 
-  /// 锁定：关闭数据库、清内存密钥，停留在工具箱首页（下次点密码库需重新解锁）。
-  Future<void> _lock() async {
-    await Session.lockVault();
-    ScreenGuard.enable();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已锁定，下次进入密码库需重新解锁')),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.of(context).padding.top;
@@ -285,7 +302,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   // ── 顶部品牌封面 ──────────────────────────────────────────────────────
 
   Widget _buildMasthead() {
-    final unlocked = vaultDatabase.isOpen && Session.dbKey != null;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
@@ -373,42 +389,39 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    if (unlocked)
-                      _buildMastheadLock()
-                    else
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 4,
-                              height: 4,
-                              decoration: BoxDecoration(
-                                color: AppTheme.onDarkAccent,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '本机存储',
-                              style: TextStyle(
-                                fontSize: 7.5,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white.withOpacity(0.88),
-                                height: 1.2,
-                              ),
-                            ),
-                          ],
-                        ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 4,
                       ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 4,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: AppTheme.onDarkAccent,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '本机存储',
+                            style: TextStyle(
+                              fontSize: 7.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withOpacity(0.88),
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -486,29 +499,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  Widget _buildMastheadLock() {
-    return Tooltip(
-      message: '锁定密码库',
-      child: Material(
-        color: Colors.white.withOpacity(0.14),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: _lock,
-          child: const SizedBox(
-            width: 32,
-            height: 32,
-            child: Icon(
-              Icons.lock_outline_rounded,
-              size: 15,
-              color: Colors.white,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildSectionHeader() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -543,15 +533,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                   height: 1.2,
                   letterSpacing: 0.4,
                 ),
-              ),
-            ),
-            const Spacer(),
-            Text(
-              '点一下直接进入',
-              style: TextStyle(
-                fontSize: 8,
-                color: AppTheme.muted,
-                height: 1.3,
               ),
             ),
           ],

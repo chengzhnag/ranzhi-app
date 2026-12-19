@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +52,10 @@ void main() {
     expect(find.text('未解锁'), findsNothing);
     expect(find.text('即将上线'), findsNothing);
     expect(find.text('已上线'), findsNothing);
+    // 首页不再有右上角锁定按钮与「点一下直接进入」提示。
+    expect(find.text('点一下直接进入'), findsNothing);
+    expect(find.byTooltip('锁定密码库'), findsNothing);
+    expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
 
     // 四个模块按 2×2 网格排列：每行两个，第二行在第一行下方。
     final moments = tester.getCenter(find.text('时光记'));
@@ -65,5 +71,37 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
+  });
+
+  test('启动图标使用品牌资源名，避免系统沿用旧缓存图标', () {
+    final manifest =
+        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('android:icon="@mipmap/ic_launcher_ranzhi"'));
+    expect(
+      manifest,
+      contains('android:roundIcon="@mipmap/ic_launcher_ranzhi_round"'),
+    );
+    for (final d in ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+      expect(
+        File('android/app/src/main/res/mipmap-$d/ic_launcher_ranzhi.png')
+            .existsSync(),
+        isTrue,
+      );
+      expect(
+        File('android/app/src/main/res/mipmap-$d/ic_launcher_ranzhi_round.png')
+            .existsSync(),
+        isTrue,
+      );
+      expect(
+        File(
+          'android/app/src/main/res/mipmap-$d/ic_launcher_ranzhi_foreground.png',
+        ).existsSync(),
+        isTrue,
+      );
+    }
+    final adaptive = File(
+      'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_ranzhi.xml',
+    ).readAsStringSync();
+    expect(adaptive, contains('@mipmap/ic_launcher_ranzhi_foreground'));
   });
 }
