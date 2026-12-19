@@ -241,7 +241,8 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('collage-pick-button')));
       await _pumpIdle(tester);
-      expect(find.text('已选 3 张 · 点「+」继续添加，点角标移除'), findsOneWidget);
+      expect(find.text('已选 3 张 · 长按图片可拖动排序，点「+」添加，点角标移除'),
+          findsOneWidget);
       expect(find.text('生成拼图（3 张）'), findsOneWidget);
 
       // 回归保护：逻辑画布必须由 FittedBox 缩放，且拿到完整的 1080 尺寸。
@@ -357,6 +358,79 @@ void main() {
         layoutGap,
         lessThan(30),
         reason: '版式网格不应吞掉 MediaQuery 顶部 padding（实测间距 $layoutGap）',
+      );
+    });
+  });
+
+  group('缩略图排序与序号角标', () {
+    test('换序纯函数：向前向后拖动落点正确，越界/同位置不动', () {
+      final list = ['a', 'b', 'c', 'd', 'e'];
+      // old=0 向后拖到 new=2（Reorderable 惯例 new>old 要减 1）→ 落在 index 1。
+      reorderCollageImages(list, 0, 2);
+      expect(list, ['b', 'a', 'c', 'd', 'e']);
+      // old=4 向前拖到 new=1 → 落在 index 1。
+      reorderCollageImages(list, 4, 1);
+      expect(list, ['b', 'e', 'a', 'c', 'd']);
+      // 同位置、越界输入一律忽略，不抛异常也不改数据。
+      final before = List<String>.from(list);
+      reorderCollageImages(list, 0, 0);
+      reorderCollageImages(list, -1, 2);
+      reorderCollageImages(list, 0, 99);
+      expect(list, before);
+    });
+
+    testWidgets('选图后可长按拖动排序，序号角标存在且不进入导出画布',
+        (tester) async {
+      final calls = <String>[];
+      _mockChannels(
+        tester,
+        picked: ['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'],
+        calls: calls,
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (call) async => call.method == 'getTemporaryDirectory' ? '/tmp' : null,
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          null,
+        ),
+      );
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1800);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(theme: AppTheme.light, home: const PhotoCollageHomePage()),
+      );
+      await _pumpIdle(tester);
+      expect(find.byKey(const ValueKey('collage-pick-button')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('collage-pick-button')));
+      await _pumpIdle(tester);
+      await _pumpIdle(tester);
+
+      // 选图应生效：出现「已选 3 张」提示（提示行 + 预览标题各一处）。
+      expect(find.textContaining('已选 3 张'), findsWidgets);
+
+      // 缩略图可长按拖动排序（每张一个拖动监听器），「+」追加按钮独立固定。
+      expect(find.byKey(const ValueKey('collage-add-button')), findsOneWidget);
+      expect(find.byType(ReorderableDelayedDragStartListener), findsNWidgets(3));
+
+      // 九宫格有 9 个槽位角标；角标与缩略图序号对应。
+      expect(find.byKey(const ValueKey('slot-badge-0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('slot-badge-8')), findsOneWidget);
+      expect(find.text('1'), findsWidgets);
+
+      // 关键回归：角标是导出边界之外的兄弟层，不能进入生成的 PNG。
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('collage-canvas-logical')),
+          matching: find.byKey(const ValueKey('slot-badge-0')),
+        ),
+        findsNothing,
       );
     });
   });

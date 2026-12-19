@@ -75,6 +75,11 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
     setState(() => _images.removeAt(index));
   }
 
+  void _reorderImages(int oldIndex, int newIndex) {
+    if (_generating) return;
+    setState(() => reorderCollageImages(_images, oldIndex, newIndex));
+  }
+
   void _updateSettings(CollageSettings next) {
     // 切换版式后若当前图片数超过新上限，自动截取，避免预览与导出不一致。
     setState(() {
@@ -282,45 +287,71 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
         children: [
           SizedBox(
             height: 84,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _images.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                if (index == _images.length) {
-                  return GestureDetector(
-                    onTap: _picking ? null : () => _pickImages(),
-                    child: Container(
-                      width: 84,
-                      decoration: BoxDecoration(
-                        color: AppTheme.primaryWash,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: AppTheme.primary.withOpacity(0.25),
+            // 图片缩略图可长按拖动排序；「+」追加按钮固定在末尾不参与排序。
+            child: Row(
+              children: [
+                Expanded(
+                  child: ReorderableListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    shrinkWrap: true,
+                    buildDefaultDragHandles: false,
+                    padding: EdgeInsets.zero,
+                    itemCount: _images.length,
+                    onReorder: _reorderImages,
+                    proxyDecorator: (child, index, animation) => Material(
+                      color: Colors.transparent,
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(10),
+                      child: child,
+                    ),
+                    itemBuilder: (context, index) {
+                      final item = _images[index];
+                      // 用图片路径做 key：拖动换序后 key 稳定，避免复用错乱。
+                      return Padding(
+                        key: ValueKey('thumb-${item.path}'),
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ReorderableDelayedDragStartListener(
+                          index: index,
+                          child: _Thumb(
+                            image: item,
+                            index: index,
+                            onRemove:
+                                _generating ? null : () => _removeAt(index),
+                          ),
                         ),
-                      ),
-                      child: Icon(
-                        _picking
-                            ? Icons.hourglass_top_rounded
-                            : Icons.add_photo_alternate_outlined,
-                        color: AppTheme.primary,
-                        size: 26,
+                      );
+                    },
+                  ),
+                ),
+                // 固定「+」追加入口：横向列表末尾，始终可见可点。
+                GestureDetector(
+                  key: const ValueKey('collage-add-button'),
+                  onTap: _picking ? null : () => _pickImages(),
+                  child: Container(
+                    width: 72,
+                    height: 84,
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryWash,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: AppTheme.primary.withOpacity(0.25),
                       ),
                     ),
-                  );
-                }
-                final item = _images[index];
-                return _Thumb(
-                  image: item,
-                  index: index,
-                  onRemove: _generating ? null : () => _removeAt(index),
-                );
-              },
+                    child: Icon(
+                      _picking
+                          ? Icons.hourglass_top_rounded
+                          : Icons.add_photo_alternate_outlined,
+                      color: AppTheme.primary,
+                      size: 26,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 9),
           Text(
-            '已选 ${_images.length} 张 · 点「+」继续添加，点角标移除',
+            '已选 ${_images.length} 张 · 长按图片可拖动排序，点「+」添加，点角标移除',
             style: TextStyle(fontSize: 11, color: AppTheme.muted),
           ),
         ],
@@ -664,25 +695,34 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
               child: SizedBox(
                 width: targetW,
                 height: targetH,
-                // 关键：FittedBox 让画布以 1080 的自然尺寸参与布局，
-                // 再整体缩放到目标框内。不能用 Transform.scale —— 它只是绘制期
-                // 变换，会让外层 tight 约束把 1080 画布压到显示宽度，导致按 1080
-                // 坐标排布的 cell 错位（只剩左上角第一张的一小块）。
-                child: FittedBox(
-                  fit: BoxFit.contain,
-                  clipBehavior: Clip.antiAlias,
-                  child: RepaintBoundary(
-                    key: _canvasKey,
-                    child: SizedBox(
-                      key: const ValueKey('collage-canvas-logical'),
-                      width: geometry.width,
-                      height: geometry.height,
-                      child: CollageCanvas(
-                        settings: _settings,
-                        images: _images,
+                // Stack 分两层：底层是导出边界（只有画布），上层是序号角标。
+                // 角标必须是 _canvasKey 之外的兄弟层，否则会进入生成的 PNG。
+                child: Stack(
+                  children: [
+                    // 关键：FittedBox 让画布以 1080 的自然尺寸参与布局，
+                    // 再整体缩放到目标框内。不能用 Transform.scale —— 它只是绘制期
+                    // 变换，会让外层 tight 约束把 1080 画布压到显示宽度，导致按 1080
+                    // 坐标排布的 cell 错位（只剩左上角第一张的一小块）。
+                    FittedBox(
+                      fit: BoxFit.contain,
+                      clipBehavior: Clip.antiAlias,
+                      child: RepaintBoundary(
+                        key: _canvasKey,
+                        child: SizedBox(
+                          key: const ValueKey('collage-canvas-logical'),
+                          width: geometry.width,
+                          height: geometry.height,
+                          child: CollageCanvas(
+                            settings: _settings,
+                            images: _images,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    // 序号角标：仅预览可见，映射到对应缩略图；长按拖缩略图换序后随之更新。
+                    if (_images.length > 1)
+                      ..._buildSlotBadges(geometry, targetW / geometry.width),
+                  ],
                 ),
               ),
             ),
@@ -690,6 +730,43 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
         );
       },
     );
+  }
+
+  /// 预览格子上的序号角标：显示每格当前是第几张图，与缩略图序号一一对应。
+  ///
+  /// 这些角标位于导出 RepaintBoundary 之外的兄弟叠层，因此不会被 toImage
+  /// 截进生成的 PNG。坐标按 FittedBox 的实际缩放比例换算，与格子精确对齐。
+  List<Widget> _buildSlotBadges(CollageGeometry geometry, double scale) {
+    final badgeSize = (22.0 * scale).clamp(14.0, 26.0);
+    final fontSize = (11.0 * scale).clamp(8.0, 12.0);
+    return [
+      for (final cell in geometry.cells)
+        Positioned(
+          key: ValueKey('slot-badge-${cell.slot}'),
+          left: cell.left * scale + 2,
+          top: cell.top * scale + 2,
+          child: IgnorePointer(
+            child: Container(
+              width: badgeSize,
+              height: badgeSize,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: const Color(0xB3000000),
+                borderRadius: BorderRadius.circular(badgeSize / 2),
+              ),
+              child: Text(
+                '${(cell.slot % _images.length) + 1}',
+                style: TextStyle(
+                  fontSize: fontSize,
+                  height: 1.0,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+        ),
+    ];
   }
 
   Widget _buildGenerateButton() {
@@ -762,6 +839,20 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
       ),
     );
   }
+}
+
+/// 图片换序：把 [oldIndex] 的项移动到 [newIndex] 位置。
+///
+/// Dart 2.17 无 List.move，这里手动 remove/insert；兼容 ReorderableListView
+/// 对 newIndex 的约定（向后拖动时 newIndex 会 +1，需先减回去，否则落点偏一格）。
+void reorderCollageImages<T>(List<T> list, int oldIndex, int newIndex) {
+  if (oldIndex == newIndex) return;
+  if (oldIndex < 0 || oldIndex >= list.length) return;
+  var to = newIndex;
+  if (to > oldIndex) to -= 1;
+  if (to < 0 || to >= list.length) return;
+  final item = list.removeAt(oldIndex);
+  list.insert(to, item);
 }
 
 /// 单个缩略图：显示图片、序号，点角标移除。
