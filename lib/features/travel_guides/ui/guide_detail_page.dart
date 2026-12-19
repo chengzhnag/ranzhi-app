@@ -225,7 +225,7 @@ class _GuideDetailPageState extends State<GuideDetailPage> {
         final guide = _store.guideById(widget.guideId);
         final sections = guide?.sections ?? const <GuideSection>[];
         return RzScaffold(
-          eyebrow: '旅游攻略DIY',
+          eyebrow: '行迹攻略',
           title: guide?.title ?? '攻略',
           caption: guide == null
               ? ''

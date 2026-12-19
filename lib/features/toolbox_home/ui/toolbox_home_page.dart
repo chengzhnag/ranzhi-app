@@ -18,8 +18,8 @@ import '../../password_vault/ui/vault_list_page.dart';
 import '../../sync/data/auto_sync.dart';
 import '../../sync/data/sync_repository.dart';
 
-/// 工具箱首页：模块入口。V1 只有密码库可用，其余模块占位。
-/// 视觉：紧凑页头 + 一张主题色渐变的密码库主卡 + 三列「即将上线」小卡。
+/// 工具箱首页：平铺展示全部可用模块（时光记、行迹攻略、投屏排播、密码库），
+/// 各模块等权重呈现，密码库不再作为主卡突出。
 class ToolboxHomePage extends StatefulWidget {
   final VaultRepository? repository;
   const ToolboxHomePage({Key? key, this.repository}) : super(key: key);
@@ -269,22 +269,16 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
               ],
             ),
           ),
-          if (_syncNote != null) ...[
-            const SizedBox(height: 10),
-            RzReveal(delayMs: 50, child: _buildSyncStatus()),
-          ],
-          const SizedBox(height: 14),
-          RzReveal(delayMs: 100, child: _buildVaultCard()),
-          const SizedBox(height: 22),
+          const SizedBox(height: 18),
           const RzReveal(
-            delayMs: 140,
+            delayMs: 100,
             child: RzSectionTitle(
-              title: '更多模块',
-              subtitle: '时光记、旅游攻略DIY、投屏排播 已上线',
+              title: '全部模块',
+              subtitle: '四个工具，各有各的用处',
             ),
           ),
           RzReveal(
-            delayMs: 170,
+            delayMs: 140,
             child: AnimatedBuilder(
               animation: MomentsStore.instance,
               builder: (context, _) => _buildMomentsCard(),
@@ -292,7 +286,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
           ),
           const SizedBox(height: 10),
           RzReveal(
-            delayMs: 190,
+            delayMs: 165,
             child: AnimatedBuilder(
               animation: TravelGuideStore.instance,
               builder: (context, _) => _buildGuidesCard(),
@@ -300,60 +294,43 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
           ),
           const SizedBox(height: 10),
           RzReveal(
-            delayMs: 205,
+            delayMs: 190,
             child: AnimatedBuilder(
               animation: CastStore.instance,
               builder: (context, _) => _buildCastCard(),
             ),
           ),
-          const SizedBox(height: 22),
-          const RzReveal(
-            delayMs: 200,
-            child: RzSectionTitle(
-              title: '即将上线',
-              subtitle: '更多模块正在筹备中',
-            ),
-          ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 10),
           RzReveal(
-            delayMs: 210,
-            child: Row(
-              children: [
-                Expanded(
-                  child: _buildUpcoming(
-                      '备忘录', Icons.note_alt_outlined, const Color(0xFF7C5CFC)),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildUpcoming('记账', Icons.receipt_long_outlined,
-                      const Color(0xFF12B5A5)),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _buildUpcoming(
-                      '待办', Icons.checklist_rounded, const Color(0xFFF59E0B)),
-                ),
-              ],
-            ),
+            delayMs: 215,
+            child: _buildVaultCard(),
           ),
+          if (_syncNote != null) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: _buildSyncStatus(),
+            ),
+          ],
         ],
       ),
     );
   }
 
-  /// 「时光记」模块入口卡片：白底细边，和上方主题色大卡形成主次。
-  Widget _buildMomentsCard() {
-    final store = MomentsStore.instance;
-    final themeCount = store.loaded ? store.themes.length : 0;
-    final subtitle =
-        themeCount > 0 ? '$themeCount 个主题 · 拍下每一次变化' : '拍下每一次变化，照片只留在本机';
+  /// 统一的模块入口卡片：白底细边，四个模块等权重展示。
+  Widget _buildModuleCard({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
     return RzSheet(
       padding: EdgeInsets.zero,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: _openMoments,
+          onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
             child: Row(
@@ -374,32 +351,22 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     ),
                     border: Border.all(color: AppTheme.hairline),
                   ),
-                  child: Icon(
-                    Icons.photo_camera_back_outlined,
-                    size: 21,
-                    color: AppTheme.primary,
-                  ),
+                  child: Icon(icon, size: 21, color: AppTheme.primary),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Text(
-                            '时光记',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.ink,
-                              letterSpacing: 0.1,
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          const RzTag('已上线', color: AppTheme.success),
-                        ],
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.ink,
+                          letterSpacing: 0.1,
+                          height: 1.3,
+                        ),
                       ),
                       const SizedBox(height: 3),
                       Text(
@@ -429,91 +396,31 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  /// 「旅游攻略DIY」模块入口卡片。
+  /// 「时光记」模块入口卡片。
+  Widget _buildMomentsCard() {
+    final store = MomentsStore.instance;
+    final themeCount = store.loaded ? store.themes.length : 0;
+    final subtitle =
+        themeCount > 0 ? '$themeCount 个主题 · 拍下每一次变化' : '拍下每一次变化，照片只留在本机';
+    return _buildModuleCard(
+      title: '时光记',
+      subtitle: subtitle,
+      icon: Icons.photo_camera_back_outlined,
+      onTap: _openMoments,
+    );
+  }
+
+  /// 「行迹攻略」模块入口卡片。
   Widget _buildGuidesCard() {
     final store = TravelGuideStore.instance;
     final count = store.loaded ? store.guides.length : 0;
     final subtitle =
         count > 0 ? '$count 份攻略 · 把想去的地方拼成自己的行程' : '粘贴攻略文字，点选想去的地方';
-    return RzSheet(
-      padding: EdgeInsets.zero,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: _openGuides,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(13),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        AppTheme.primaryWash,
-                        AppTheme.primary.withOpacity(0.16),
-                      ],
-                    ),
-                    border: Border.all(color: AppTheme.hairline),
-                  ),
-                  child: Icon(
-                    Icons.map_outlined,
-                    size: 21,
-                    color: AppTheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            '旅游攻略DIY',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.ink,
-                              letterSpacing: 0.1,
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          const RzTag('已上线', color: AppTheme.success),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppTheme.muted,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: AppTheme.faint,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return _buildModuleCard(
+      title: '行迹攻略',
+      subtitle: subtitle,
+      icon: Icons.map_outlined,
+      onTap: _openGuides,
     );
   }
 
@@ -525,85 +432,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     final subtitle = videoCount > 0
         ? '$videoCount 个视频 · $adCount 条广告 · 按间隔自动插播'
         : '多个视频投到电视连播，按间隔自动插广告';
-    return RzSheet(
-      padding: EdgeInsets.zero,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: _openCast,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(13),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        AppTheme.primaryWash,
-                        AppTheme.primary.withOpacity(0.16),
-                      ],
-                    ),
-                    border: Border.all(color: AppTheme.hairline),
-                  ),
-                  child: Icon(
-                    Icons.cast_connected_rounded,
-                    size: 21,
-                    color: AppTheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            '投屏排播',
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.ink,
-                              letterSpacing: 0.1,
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          const RzTag('已上线', color: AppTheme.success),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: AppTheme.muted,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: AppTheme.faint,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
+    return _buildModuleCard(
+      title: '投屏排播',
+      subtitle: subtitle,
+      icon: Icons.cast_connected_rounded,
+      onTap: _openCast,
     );
   }
 
@@ -633,186 +466,17 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  /// 首页唯一的「主题色主卡」：承载唯一可用的密码库模块。
+  /// 「密码库」模块入口卡片：和其他模块同样大小，不再作为首页主卡。
   Widget _buildVaultCard() {
-    final hasCount = _count != null;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppTheme.brandStart, AppTheme.brandEnd],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppTheme.primary.withOpacity(0.28),
-            offset: const Offset(0, 8),
-            blurRadius: 22,
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: _openVault,
-          child: Stack(
-            children: [
-              // 右上角半透明圆，给主卡一点层次
-              Positioned(
-                right: -34,
-                top: -44,
-                child: Container(
-                  width: 150,
-                  height: 150,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.white.withOpacity(0.07),
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.16),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(Icons.key_rounded,
-                              color: Colors.white, size: 19),
-                        ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text(
-                              '密码库',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                                letterSpacing: 0.1,
-                                height: 1.25,
-                              ),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              '模块 01 · 已启用',
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: Colors.white.withOpacity(0.72),
-                                height: 1.3,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Spacer(),
-                        Container(
-                          width: 32,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.14),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.call_made_rounded,
-                              color: Colors.white, size: 17),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        if (hasCount) ...[
-                          Text(
-                            '$_count',
-                            style: const TextStyle(
-                              fontSize: 38,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              height: 1.0,
-                              letterSpacing: -0.5,
-                              fontFeatures: AppTheme.tabular,
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6, bottom: 5),
-                            child: Text(
-                              '条记录',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: Colors.white.withOpacity(0.78),
-                              ),
-                            ),
-                          ),
-                        ] else
-                          const Text(
-                            '还没有记录',
-                            style: TextStyle(
-                              fontSize: 19,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              height: 1.1,
-                            ),
-                          ),
-                        const Spacer(),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text(
-                            hasCount ? '点击进入' : '点击解锁并进入',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                              color: Colors.white.withOpacity(0.86),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUpcoming(String title, IconData icon, Color color) {
-    return RzSheet(
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          RzIconBadge(icon: icon, size: 30, color: color),
-          const SizedBox(height: 10),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.ink,
-            ),
-          ),
-          const SizedBox(height: 1),
-          Text(
-            '筹备中',
-            style: TextStyle(fontSize: 10, color: AppTheme.faint),
-          ),
-        ],
-      ),
+    final count = _count;
+    final subtitle = count != null
+        ? '$count 条记录 · 点击进入'
+        : (vaultDatabase.isOpen ? '点击进入' : '本地加密保存，点击解锁进入');
+    return _buildModuleCard(
+      title: '密码库',
+      subtitle: subtitle,
+      icon: Icons.key_rounded,
+      onTap: _openVault,
     );
   }
 }

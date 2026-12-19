@@ -13,7 +13,7 @@ class GuideRestoreReport {
   int guidesUpdated = 0;
 }
 
-/// 「旅游攻略DIY」数据仓库：
+/// 「行迹攻略」数据仓库：
 ///  - 数据保存在 App 私有目录 `travel_guides/guides.json`（纯 Dart JSON，原子写）；
 ///  - 设置（自动备份开关）保存在 `travel_guides/guide_settings.json`，不同步；
 ///  - 攻略删除立即生效；本地删除后再次备份会覆盖云端，恢复时按修改时间合并补齐。
@@ -37,7 +37,7 @@ class TravelGuideStore extends ChangeNotifier {
 
   String get rootPath {
     final r = _rootPath;
-    if (r == null) throw StateError('旅游攻略数据尚未加载');
+    if (r == null) throw StateError('行迹攻略数据尚未加载');
     return r;
   }
 
@@ -354,7 +354,7 @@ class TravelGuideStore extends ChangeNotifier {
     await ensureLoaded();
     final app = (data['app'] ?? '').toString();
     if (app.isNotEmpty && app != 'ranzhi-guides') {
-      throw const FormatException('不是旅游攻略DIY的备份文件');
+      throw const FormatException('不是行迹攻略的备份文件');
     }
     final rawList = data['guides'];
     if (rawList is! List) {

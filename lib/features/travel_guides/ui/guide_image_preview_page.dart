@@ -146,7 +146,7 @@ class _GuideImagePreviewPageState extends State<GuideImagePreviewPage> {
         final canAct =
             guide != null && guide.sections.isNotEmpty && !_rendering;
         return RzScaffold(
-          eyebrow: '旅游攻略DIY · 图片导出',
+          eyebrow: '行迹攻略 · 图片导出',
           title: '攻略图片预览',
           caption: '确认效果后可以分享给朋友，或另存为图片（不会自动写入图库）',
           bottomNavigationBar: SafeArea(
@@ -276,7 +276,7 @@ class _GuidePoster extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               Text(
-                'RANZHI · 旅游攻略DIY',
+                'RANZHI · 行迹攻略',
                 style: TextStyle(
                   fontSize: 9.5,
                   fontWeight: FontWeight.w700,
@@ -321,7 +321,7 @@ class _GuidePoster extends StatelessWidget {
           const SizedBox(height: 16),
           Center(
             child: Text(
-              '由然之 App「旅游攻略DIY」生成',
+              '由然之 App「行迹攻略」生成',
               style: TextStyle(
                 fontSize: 8.5,
                 color: const Color(0xFF74827C).withOpacity(0.85),

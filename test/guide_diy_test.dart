@@ -261,7 +261,7 @@ void main() {
     await store.deleteGuide(guide.id);
   });
 
-  testWidgets('旅游攻略DIY 首页空态与新建按钮正常显示', (tester) async {
+  testWidgets('行迹攻略 首页空态与新建按钮正常显示', (tester) async {
     tester.binding.window.physicalSizeTestValue = const Size(390, 844);
     tester.binding.window.devicePixelRatioTestValue = 1.0;
     addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
@@ -272,7 +272,7 @@ void main() {
       home: const GuideHomePage(),
     ));
     await tester.pumpAndSettle();
-    expect(find.text('旅游攻略DIY'), findsWidgets);
+    expect(find.text('行迹攻略'), findsWidgets);
     expect(find.textContaining('新建攻略'), findsWidgets);
     expect(tester.takeException(), isNull);
   });

@@ -9,7 +9,7 @@ import 'guide_paste_page.dart';
 import 'guide_rename_dialog.dart';
 import 'guide_sync_page.dart';
 
-/// 旅游攻略DIY 首页：攻略列表 + 新建入口 + 云备份入口。
+/// 行迹攻略 首页：攻略列表 + 新建入口 + 云备份入口。
 class GuideHomePage extends StatefulWidget {
   const GuideHomePage({Key? key}) : super(key: key);
 
@@ -134,7 +134,7 @@ class _GuideHomePageState extends State<GuideHomePage> {
   Widget build(BuildContext context) {
     return RzScaffold(
       eyebrow: '模块 03',
-      title: '旅游攻略DIY',
+      title: '行迹攻略',
       caption: '把想去的地方，拼成自己的行程',
       actions: [
         Padding(

@@ -454,7 +454,7 @@ class _GuidePastePageState extends State<GuidePastePage> {
     return WillPopScope(
       onWillPop: _handleWillPop,
       child: RzScaffold(
-        eyebrow: '旅游攻略DIY',
+        eyebrow: '行迹攻略',
         title: _isAppend ? '继续添加地点' : '粘贴攻略文本',
         caption: _isAppend
             ? '已有 ${appendGuide?.sections.length ?? 0} 节 · 拆出的节会追加到「${appendGuide?.title ?? '攻略'}」末尾'

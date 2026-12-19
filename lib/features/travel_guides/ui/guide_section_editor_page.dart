@@ -102,7 +102,7 @@ class _GuideSectionEditorPageState extends State<GuideSectionEditorPage> {
   @override
   Widget build(BuildContext context) {
     return RzScaffold(
-      eyebrow: '旅游攻略DIY',
+      eyebrow: '行迹攻略',
       title: widget.pageTitle,
       caption: '名称是这一站的名字，描述写想去的原因、怎么玩、注意事项都可以',
       body: Column(

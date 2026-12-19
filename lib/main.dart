@@ -58,7 +58,7 @@ void main() {
     MomentsStore.instance.onLocalMutation =
         MomentsSyncService.autoBackupIfEnabled;
 
-    // 旅游攻略DIY：同样在本地改动后按需触发 Wi-Fi 自动备份。
+    // 行迹攻略：同样在本地改动后按需触发 Wi-Fi 自动备份。
     TravelGuideStore.instance.onLocalMutation =
         GuideSyncService.autoBackupIfEnabled;
 
@@ -68,7 +68,7 @@ void main() {
     // 时光记：回到前台 / 连上 Wi-Fi 时，补跑之前暂挂的自动备份。
     MomentsAutoBackupWatcher.start();
 
-    // 旅游攻略DIY：同样补跑暂挂的自动备份。
+    // 行迹攻略：同样补跑暂挂的自动备份。
     GuideAutoBackupWatcher.start();
 
     // 投屏排播：注册原生回调（通知栏「停止投屏」按钮）。

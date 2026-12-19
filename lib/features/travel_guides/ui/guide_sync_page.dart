@@ -6,7 +6,7 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../data/guide_sync.dart';
 import '../data/guide_store.dart';
 
-/// 旅游攻略DIY · 云同步与备份页：
+/// 行迹攻略 · 云同步与备份页：
 /// 复用外层「设置 → WebDAV 服务器」的账号（远端目录 ranzhi/guides），
 /// 支持手动备份/恢复、Wi-Fi 自动备份，以及本地 .rzguide 备份文件导出/导入。
 class GuideSyncPage extends StatefulWidget {
@@ -231,7 +231,7 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
     final info = _info;
     final account = info?.account;
     return RzScaffold(
-      eyebrow: '旅游攻略DIY · WebDAV',
+      eyebrow: '行迹攻略 · WebDAV',
       title: '云备份与恢复',
       caption: '把攻略备份到外层设置里的 WebDAV 服务器，也可导出本地备份文件',
       actions: [

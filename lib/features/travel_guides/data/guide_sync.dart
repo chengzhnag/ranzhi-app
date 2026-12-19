@@ -56,7 +56,7 @@ class GuideRestoreResult {
   });
 }
 
-/// 「旅游攻略DIY」WebDAV 备份 / 恢复与本地备份文件：
+/// 「行迹攻略」WebDAV 备份 / 恢复与本地备份文件：
 ///  - 服务器账号复用外层「设置 → WebDAV 服务器」，不单独保存密码；
 ///  - 远端独立目录 `<basePath>/ranzhi/guides/`，文件 `guides.json`；
 ///  - 备份：云端内容以本机为准（覆盖上传整份 JSON）；
@@ -270,7 +270,7 @@ class GuideSyncService {
       final bytes = await client.download('$remoteDir/guides.json');
       if (bytes == null) {
         throw const GuideSyncException(
-          '云端还没有「旅游攻略DIY」备份。请先在这台设备上点「立即备份到云端」',
+          '云端还没有「行迹攻略」备份。请先在这台设备上点「立即备份到云端」',
         );
       }
       Map<String, dynamic> data;
