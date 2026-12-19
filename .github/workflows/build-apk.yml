@@ -81,7 +81,7 @@ jobs:
           storePassword=$KEYSTORE_PASSWORD
           keyPassword=$KEY_PASSWORD
           keyAlias=$KEY_ALIAS
-          storeFile=app/ranzhi-release.jks
+          storeFile=ranzhi-release.jks
           EOF
           echo "签名配置已就绪"
           # 打印证书指纹，方便核对每个版本是否使用同一把签名密钥
