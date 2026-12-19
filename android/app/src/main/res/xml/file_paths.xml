@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- FileProvider 可共享的目录：拼图临时 PNG（moments_share）与 App 更新安装包（updates） -->
+<!-- FileProvider 可共享的目录：拼图临时 PNG（moments_share）、攻略导出 PNG（travel_guides_share）与 App 更新安装包（updates） -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="moments_share" path="moments_share/" />
+    <cache-path name="travel_guides_share" path="travel_guides_share/" />
     <cache-path name="updates" path="updates/" />
 </paths>

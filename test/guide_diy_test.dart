@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +24,13 @@ void main() {
     );
     expect(singleLong['name']!.length, 24);
     expect(singleLong['description'], startsWith('这是一个特别特别长的地点名称'));
+  });
+
+  test('FileProvider 允许分享攻略导出图片的缓存目录', () {
+    final xml =
+        File('android/app/src/main/res/xml/file_paths.xml').readAsStringSync();
+    expect(xml, contains('path="travel_guides_share/"'));
+    expect(xml, contains('path="moments_share/"'));
   });
 
   test('原文爆炸分段：按行与句末标点切块，并支持移走选中块', () {
