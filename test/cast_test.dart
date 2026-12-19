@@ -8,6 +8,7 @@ import 'package:ranzhi_app/features/cast/data/cast_webdav.dart';
 import 'package:ranzhi_app/features/cast/ui/cast_ad_picker_page.dart';
 import 'package:ranzhi_app/features/cast/ui/cast_device_page.dart';
 import 'package:ranzhi_app/features/cast/ui/cast_home_page.dart';
+import 'package:ranzhi_app/features/cast/ui/cast_library_page.dart';
 import 'package:ranzhi_app/features/cast/ui/cast_player_page.dart';
 import 'package:ranzhi_app/features/sync/data/webdav_client.dart';
 import 'package:ranzhi_app/shared/theme.dart';
@@ -25,13 +26,21 @@ const MethodChannel _pathProviderChannel =
 
 /// 测试环境里原生通道默认不会回复，会导致页面一直停在加载态；
 /// 这里统一 mock 掉路径与投屏原生能力，返回可预期的结果。
-void _mockNative(WidgetTester tester, {List<CastDevice> devices = const []}) {
+void _mockNative(
+  WidgetTester tester, {
+  List<CastDevice> devices = const [],
+  bool wifiEnabled = true,
+}) {
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(_pathProviderChannel, (call) async {
     throw PlatformException(code: 'unavailable', message: '测试环境无目录');
   });
   messenger.setMockMethodCallHandler(_castChannel, (call) async {
     switch (call.method) {
+      case 'isWifiEnabled':
+        return wifiEnabled;
+      case 'openWifiSettings':
+        return true;
       case 'discoverDevices':
         return devices.map((d) => d.toJson()).toList();
       case 'requestNotificationPermission':
@@ -263,8 +272,8 @@ void main() {
 
     await tester.tap(find.text('选择广告'));
     await tester.pumpAndSettle();
-    expect(find.text('WebDAV 广告素材库'), findsOneWidget);
-    expect(find.text('从手机添加广告视频'), findsOneWidget);
+    expect(find.text('内部广告库'), findsOneWidget);
+    expect(find.text('广告库管理'), findsOneWidget);
   });
 
   testWidgets('选择广告页在素材库为空时给出下载引导', (tester) async {
@@ -279,8 +288,8 @@ void main() {
     );
     await _pumpUntilIdle(tester);
     expect(find.text('选择广告'), findsOneWidget);
-    expect(find.text('还没有下载广告素材'), findsOneWidget);
-    expect(find.text('去 WebDAV 下载素材'), findsOneWidget);
+    expect(find.text('还没有广告'), findsOneWidget);
+    expect(find.text('去广告库添加广告'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -330,6 +339,315 @@ void main() {
     // 销毁页面，取消内部定时器。
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
+  });
+
+  test('内部广告库：本地添加去重、勾选后按库中信息播放、移除同步取消勾选', () async {
+    final store = CastStore.instance;
+    await store.ensureLoaded();
+    while (store.ads.isNotEmpty) {
+      await store.removeAdAt(0);
+    }
+    for (final item in List<CastLibraryItem>.from(store.library)) {
+      if (item.path.startsWith('content://lib-test/')) {
+        await store.removeLibraryItem(item.id);
+      }
+    }
+    final added = await store.addLocalLibraryItems(const [
+      CastVideoItem(
+          id: 'x1',
+          uri: 'content://lib-test/1',
+          name: '本地广告一',
+          durationMs: 8000,
+          sizeBytes: 200),
+      CastVideoItem(
+          id: 'x2', uri: 'content://lib-test/1', name: '重复', durationMs: 8000),
+      CastVideoItem(
+          id: 'x3',
+          uri: 'content://lib-test/2',
+          name: '本地广告二',
+          durationMs: 9000),
+    ]);
+    expect(added, 2);
+    // 再次添加同一地址不会重复入库。
+    final again = await store.addLocalLibraryItems(const [
+      CastVideoItem(
+          id: 'x4', uri: 'content://lib-test/2', name: '本地广告二'),
+    ]);
+    expect(again, 0);
+
+    final lib = store.library.firstWhere((e) => e.path == 'content://lib-test/1');
+    expect(lib.isLocal, isTrue);
+    expect(lib.source, 'local');
+    expect(store.isLibrarySelected(lib.id), isFalse);
+
+    await store.setLibraryAdSelected(lib, true);
+    expect(store.isLibrarySelected(lib.id), isTrue);
+    expect(store.ads.single.source, 'local');
+    expect(store.ads.single.libraryId, lib.id);
+    expect(store.playableAds().single.uri, 'content://lib-test/1');
+    expect(store.playableAds().single.title, '本地广告一');
+
+    // 从广告库移除后，已选广告同步取消。
+    await store.removeLibraryItem(lib.id);
+    expect(store.libraryById(lib.id), isNull);
+    expect(store.isLibrarySelected(lib.id), isFalse);
+    expect(store.ads.where((a) => a.libraryId == lib.id), isEmpty);
+
+    for (final item in List<CastLibraryItem>.from(store.library)) {
+      if (item.path.startsWith('content://lib-test/')) {
+        await store.removeLibraryItem(item.id);
+      }
+    }
+    while (store.ads.isNotEmpty) {
+      await store.removeAdAt(0);
+    }
+  });
+
+  test('广告库条目序列化：保留来源字段，旧数据按 remotePath 推断', () {
+    const local = CastLibraryItem(
+      id: 'l1',
+      title: '本地',
+      source: 'local',
+      fileName: '',
+      path: 'content://x',
+      remotePath: '',
+    );
+    final round = CastLibraryItem.fromJson(local.toJson());
+    expect(round.source, 'local');
+    expect(round.isLocal, isTrue);
+
+    final legacy = CastLibraryItem.fromJson({
+      'id': 'w1',
+      'title': '旧素材',
+      'path': '/tmp/a.mp4',
+      'remotePath': 'ranzhi/ads/a.mp4',
+    });
+    expect(legacy.source, 'webdav');
+
+    final legacyLocal = CastLibraryItem.fromJson({
+      'id': 'l2',
+      'title': '旧本地',
+      'path': 'content://y',
+    });
+    expect(legacyLocal.source, 'local');
+  });
+
+  testWidgets('选择广告页从内部广告库勾选本地广告，再点取消', (tester) async {
+    _mockNative(tester);
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    final store = CastStore.instance;
+    await store.ensureLoaded();
+    while (store.ads.isNotEmpty) {
+      await store.removeAdAt(0);
+    }
+    for (final item in List<CastLibraryItem>.from(store.library)) {
+      if (item.path.startsWith('content://picker-test/')) {
+        await store.removeLibraryItem(item.id);
+      }
+    }
+    await store.addLocalLibraryItems(const [
+      CastVideoItem(
+          id: 'p1',
+          uri: 'content://picker-test/1',
+          name: '勾选测试广告',
+          durationMs: 3000),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const CastAdPickerPage()),
+    );
+    await _pumpUntilIdle(tester);
+    expect(find.text('勾选测试广告'), findsOneWidget);
+    expect(find.text('本地'), findsOneWidget);
+
+    await tester.tap(find.text('勾选测试广告'));
+    await tester.pumpAndSettle();
+    expect(store.ads.length, 1);
+    expect(store.ads.first.libraryId, isNotNull);
+    expect(store.ads.first.source, 'local');
+
+    await tester.tap(find.text('勾选测试广告'));
+    await tester.pumpAndSettle();
+    expect(store.ads.length, 0);
+
+    for (final item in List<CastLibraryItem>.from(store.library)) {
+      if (item.path.startsWith('content://picker-test/')) {
+        await store.removeLibraryItem(item.id);
+      }
+    }
+  });
+
+  testWidgets('广告库页展示内部广告数据与添加入口', (tester) async {
+    _mockNative(tester);
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const CastLibraryPage()),
+    );
+    await _pumpUntilIdle(tester);
+    expect(find.text('广告库'), findsOneWidget);
+    expect(find.text('从手机添加'), findsOneWidget);
+    expect(find.text('WebDAV 下载'), findsOneWidget);
+    expect(find.text('内部广告数据'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('首页待播视频与广告列表都可以长按拖动排序', (tester) async {
+    _mockNative(tester);
+    final store = CastStore.instance;
+    await store.ensureLoaded();
+    while (store.videos.isNotEmpty) {
+      await store.removeVideoAt(0);
+    }
+    while (store.ads.isNotEmpty) {
+      await store.removeAdAt(0);
+    }
+    for (final item in List<CastLibraryItem>.from(store.library)) {
+      if (item.path.startsWith('content://drag-test/')) {
+        await store.removeLibraryItem(item.id);
+      }
+    }
+    await store.addVideos(const [
+      CastVideoItem(
+          id: 'd1',
+          uri: 'content://drag-test/v1',
+          name: '拖拽视频一',
+          durationMs: 1000),
+      CastVideoItem(
+          id: 'd2',
+          uri: 'content://drag-test/v2',
+          name: '拖拽视频二',
+          durationMs: 1000),
+      CastVideoItem(
+          id: 'd3',
+          uri: 'content://drag-test/v3',
+          name: '拖拽视频三',
+          durationMs: 1000),
+    ]);
+    await store.addLocalLibraryItems(const [
+      CastVideoItem(
+          id: 'da1',
+          uri: 'content://drag-test/a1',
+          name: '拖拽广告一',
+          durationMs: 500),
+      CastVideoItem(
+          id: 'da2',
+          uri: 'content://drag-test/a2',
+          name: '拖拽广告二',
+          durationMs: 500),
+      CastVideoItem(
+          id: 'da3',
+          uri: 'content://drag-test/a3',
+          name: '拖拽广告三',
+          durationMs: 500),
+    ]);
+    for (final item in store.library
+        .where((e) => e.path.startsWith('content://drag-test/a'))) {
+      await store.setLibraryAdSelected(item, true);
+    }
+
+    tester.binding.window.physicalSizeTestValue = const Size(390, 2400);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const CastHomePage()),
+    );
+    await _pumpUntilIdle(tester);
+
+    Future<void> dragRowByText(String text, double dy) async {
+      final center = tester.getCenter(find.text(text));
+      final gesture = await tester.startGesture(center);
+      await tester.pump(const Duration(milliseconds: 650));
+      await gesture.moveBy(Offset(0, dy));
+      await tester.pump(const Duration(milliseconds: 60));
+      await gesture.moveBy(Offset(0, dy));
+      await tester.pump(const Duration(milliseconds: 60));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    // 长按整行（不是小手柄）拖动视频。
+    await dragRowByText('拖拽视频一', 70);
+    expect(store.videos.map((v) => v.name).toList(), ['拖拽视频二', '拖拽视频一', '拖拽视频三']);
+
+    // 广告列表同样支持长按拖动。
+    await dragRowByText('拖拽广告一', 70);
+    expect(store.ads.map((a) => a.title).toList(), ['拖拽广告二', '拖拽广告一', '拖拽广告三']);
+
+    while (store.videos.isNotEmpty) {
+      await store.removeVideoAt(0);
+    }
+    while (store.ads.isNotEmpty) {
+      await store.removeAdAt(0);
+    }
+    for (final item in List<CastLibraryItem>.from(store.library)) {
+      if (item.path.startsWith('content://drag-test/')) {
+        await store.removeLibraryItem(item.id);
+      }
+    }
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
+  testWidgets('选择设备前检查手机 Wi-Fi：关闭时提示去开启且不发起搜索', (tester) async {
+    var discoverCalled = false;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_pathProviderChannel, (call) async {
+      throw PlatformException(code: 'unavailable', message: '测试环境无目录');
+    });
+    messenger.setMockMethodCallHandler(_castChannel, (call) async {
+      switch (call.method) {
+        case 'isWifiEnabled':
+          return false;
+        case 'discoverDevices':
+          discoverCalled = true;
+          return <dynamic>[];
+        default:
+          return true;
+      }
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(_pathProviderChannel, null);
+      messenger.setMockMethodCallHandler(_castChannel, null);
+    });
+
+    tester.binding.window.physicalSizeTestValue = const Size(390, 900);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const CastDevicePage()),
+    );
+    await _pumpUntilIdle(tester);
+    expect(find.text('手机还没打开 Wi-Fi'), findsOneWidget);
+    expect(find.text('去开启 Wi-Fi'), findsOneWidget);
+    expect(discoverCalled, isFalse);
+
+    // 打开 Wi-Fi 后再点重新搜索，正常进入局域网发现。
+    messenger.setMockMethodCallHandler(_castChannel, (call) async {
+      switch (call.method) {
+        case 'isWifiEnabled':
+          return true;
+        case 'discoverDevices':
+          return <dynamic>[];
+        default:
+          return true;
+      }
+    });
+    await tester.tap(find.text('我已开启，重新搜索'));
+    await _pumpUntilIdle(tester);
+    expect(find.text('没有发现电视'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
 

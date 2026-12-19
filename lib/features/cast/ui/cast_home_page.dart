@@ -425,7 +425,7 @@ class _CastHomePageState extends State<CastHomePage> {
               child: RzSectionTitle(
                 title: '广告列表',
                 subtitle: ads.isEmpty
-                    ? '从 WebDAV 素材库或手机里挑几条，插播时按顺序 / 随机播放'
+                    ? '从广告库里挑几条，插播时按顺序 / 随机播放'
                     : '已选 ${ads.length} 条 · 长按拖动可排序',
               ),
             ),
@@ -453,7 +453,7 @@ class _CastHomePageState extends State<CastHomePage> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '点「选择广告」：可以从 WebDAV 下载广告素材，也可以直接用手机里的视频',
+                  '点「选择广告」从内部广告库里勾选；广告库支持从手机本地添加，也可以从 WebDAV 下载',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 11.5,
@@ -629,15 +629,17 @@ class _OrderableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RzSheet(
-      padding: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 9, 2, 9),
-        child: Row(
-          children: [
-            ReorderableDragStartListener(
-              index: index,
-              child: Padding(
+    // 整行都支持「长按后拖动」排序：手指按在文字 / 图标上长按即可拖动，
+    // 不用精确按住左侧的小手柄；普通上下滑动仍然是滚动页面。
+    return ReorderableDelayedDragStartListener(
+      index: index,
+      child: RzSheet(
+        padding: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 9, 2, 9),
+          child: Row(
+            children: [
+              Padding(
                 padding: const EdgeInsets.all(4),
                 child: Icon(
                   Icons.drag_indicator_rounded,
@@ -645,63 +647,64 @@ class _OrderableRow extends StatelessWidget {
                   color: AppTheme.faint,
                 ),
               ),
-            ),
-            const SizedBox(width: 2),
-            leading,
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.ink,
-                            height: 1.3,
+              const SizedBox(width: 2),
+              leading,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.ink,
+                              height: 1.3,
+                            ),
                           ),
                         ),
-                      ),
-                      if (tag != null) ...[
-                        const SizedBox(width: 6),
-                        tag!,
+                        if (tag != null) ...[
+                          const SizedBox(width: 6),
+                          tag!,
+                        ],
                       ],
-                    ],
-                  ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.muted,
-                        fontFeatures: AppTheme.tabular,
-                      ),
                     ),
+                    if (subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.muted,
+                          fontFeatures: AppTheme.tabular,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
-            IconButton(
-              tooltip: '移除',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-              onPressed: onRemove,
-              icon: Icon(
-                Icons.close_rounded,
-                size: 18,
-                color: AppTheme.faint,
+              IconButton(
+                tooltip: '移除',
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints(minWidth: 34, minHeight: 34),
+                onPressed: onRemove,
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: AppTheme.faint,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

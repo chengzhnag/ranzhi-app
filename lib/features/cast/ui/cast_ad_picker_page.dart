@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/cast_models.dart';
-import '../data/cast_native.dart';
 import '../data/cast_store.dart';
-import 'cast_webdav_page.dart';
+import 'cast_library_page.dart';
 
-/// 选择广告：从已下载的 WebDAV 素材库勾选，或从手机本地添加视频。
+/// 选择广告：只从「投屏排播」内部广告库里勾选这次要播的广告。
+/// 添加本地广告 / 从 WebDAV 下载都在广告库页面完成。
 class CastAdPickerPage extends StatefulWidget {
   const CastAdPickerPage({Key? key}) : super(key: key);
 
@@ -17,7 +17,6 @@ class CastAdPickerPage extends StatefulWidget {
 
 class _CastAdPickerPageState extends State<CastAdPickerPage> {
   final CastStore _store = CastStore.instance;
-  bool _pickingLocal = false;
 
   @override
   void initState() {
@@ -25,53 +24,11 @@ class _CastAdPickerPageState extends State<CastAdPickerPage> {
     _store.ensureLoaded();
   }
 
-  void _toast(String msg) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
-      );
-  }
-
-  Future<void> _openWebDav() async {
+  Future<void> _openLibrary() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const CastWebDavPage()),
+      MaterialPageRoute(builder: (_) => const CastLibraryPage()),
     );
     if (mounted) setState(() {});
-  }
-
-  Future<void> _pickLocal() async {
-    if (_pickingLocal) return;
-    setState(() => _pickingLocal = true);
-    try {
-      final picked = await CastNative.pickVideos();
-      if (!mounted) return;
-      var added = 0;
-      for (final v in picked) {
-        final ok = await _store.addAd(
-          CastAdItem(
-            id: newCastId('ad'),
-            title: v.name,
-            source: 'local',
-            uri: v.uri,
-            durationMs: v.durationMs,
-            sizeBytes: v.sizeBytes,
-          ),
-        );
-        if (ok) added++;
-      }
-      if (!mounted) return;
-      if (picked.isNotEmpty) {
-        _toast(added > 0 ? '已添加 $added 条本地广告' : '选中的视频已经在广告列表里了');
-      }
-    } on CastNativeException catch (e) {
-      _toast(e.message);
-    } catch (_) {
-      _toast('选择视频失败，请重试');
-    } finally {
-      if (mounted) setState(() => _pickingLocal = false);
-    }
   }
 
   @override
@@ -79,14 +36,14 @@ class _CastAdPickerPageState extends State<CastAdPickerPage> {
     return RzScaffold(
       eyebrow: '投屏排播',
       title: '选择广告',
-      caption: '从素材库或手机里挑出这次要播的广告',
+      caption: '从内部广告库里勾选这次要播的广告',
       actions: [
         Padding(
           padding: const EdgeInsets.only(right: 6),
           child: RzHeaderButton(
-            icon: Icons.cloud_download_outlined,
-            tooltip: 'WebDAV 下载素材',
-            onTap: _openWebDav,
+            icon: Icons.video_library_outlined,
+            tooltip: '广告库',
+            onTap: _openLibrary,
           ),
         ),
       ],
@@ -105,25 +62,39 @@ class _CastAdPickerPageState extends State<CastAdPickerPage> {
       children: [
         RzInfoNote(
           tone: selectedCount > 0 ? RzNoteTone.accent : RzNoteTone.neutral,
-          text: '已选 $selectedCount 条广告。勾选后会立即保存，返回后可直接开始投屏。',
+          text: selectedCount > 0
+              ? '已选 $selectedCount 条广告。勾选结果会立即保存，返回后可直接开始投屏。'
+              : '还没有选广告。从下面的广告库里勾选这次要播的条目。',
         ),
         const SizedBox(height: 16),
-        RzSectionTitle(
-          title: 'WebDAV 广告素材库',
-          subtitle: library.isEmpty
-              ? '把 WebDAV 上的广告视频下载到手机，再在这里勾选使用'
-              : '已下载 ${library.length} 条，点一下勾选 / 取消',
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: RzSectionTitle(
+                title: '内部广告库',
+                subtitle: library.isEmpty
+                    ? '广告库还是空的，先添加广告再勾选'
+                    : '共 ${library.length} 条 · 点一下勾选 / 取消',
+              ),
+            ),
+            TextButton.icon(
+              onPressed: _openLibrary,
+              icon: const Icon(Icons.add_rounded, size: 17),
+              label: const Text('广告库管理'),
+            ),
+          ],
         ),
         if (library.isEmpty)
           RzSheet(
             padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
             child: Column(
               children: [
-                Icon(Icons.cloud_download_outlined,
+                Icon(Icons.campaign_outlined,
                     size: 30, color: AppTheme.faint),
                 const SizedBox(height: 8),
                 Text(
-                  '还没有下载广告素材',
+                  '还没有广告',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -132,7 +103,7 @@ class _CastAdPickerPageState extends State<CastAdPickerPage> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '连接已配置的 WebDAV 目录，挑几个广告视频下载到手机',
+                  '先到广告库从手机添加视频，或从 WebDAV 下载广告素材，\n再回来勾选要播的广告',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 11.5,
@@ -148,9 +119,9 @@ class _CastAdPickerPageState extends State<CastAdPickerPage> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: _openWebDav,
-                  icon: const Icon(Icons.cloud_download_outlined, size: 18),
-                  label: const Text('去 WebDAV 下载素材'),
+                  onPressed: _openLibrary,
+                  icon: const Icon(Icons.video_library_outlined, size: 18),
+                  label: const Text('去广告库添加广告'),
                 ),
               ],
             ),
@@ -159,81 +130,16 @@ class _CastAdPickerPageState extends State<CastAdPickerPage> {
           for (final item in library) ...[
             _LibraryAdTile(
               item: item,
-              selected: _store.ads.any((a) => a.libraryId == item.id),
+              selected: _store.isLibrarySelected(item.id),
               onChanged: (v) => _store.setLibraryAdSelected(item, v),
             ),
             const SizedBox(height: 8),
           ],
-        const SizedBox(height: 16),
-        const RzSectionTitle(
-          title: '手机本地视频',
-          subtitle: '选中的视频会直接加入广告列表',
-        ),
-        RzSheet(
-          padding: EdgeInsets.zero,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: _pickingLocal ? null : _pickLocal,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
-                child: Row(
-                  children: [
-                    RzIconBadge(
-                      icon: Icons.add_rounded,
-                      size: 38,
-                      color: AppTheme.primary,
-                    ),
-                    const SizedBox(width: 11),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '从手机添加广告视频',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppTheme.ink,
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '调用系统视频选择器，可多选',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.muted,
-                              height: 1.35,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_pickingLocal)
-                      const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    else
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 19,
-                        color: AppTheme.faint,
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
         const SizedBox(height: 14),
         const RzInfoNote(
           tone: RzNoteTone.neutral,
-          text: '广告的播放顺序可以在「投屏排播」首页长按拖动调整；'
-              'WebDAV 素材从手机删除后，对应的已选广告会在投屏时自动跳过。',
+          text: '勾选的广告按首页「广告列表」里的顺序播放，可以在首页长按拖动调整顺序；'
+              '在广告库里移除一条广告后，它也会从已选列表里取消。',
         ),
       ],
     );
@@ -303,7 +209,10 @@ class _LibraryAdTile extends StatelessWidget {
                     ],
                   ),
                 ),
-                RzTag('WebDAV', color: AppTheme.primary),
+                RzTag(
+                  item.isWebDav ? 'WebDAV' : '本地',
+                  color: item.isWebDav ? AppTheme.primary : AppTheme.muted,
+                ),
               ],
             ),
           ),

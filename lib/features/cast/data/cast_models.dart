@@ -139,13 +139,15 @@ class CastAdItem {
   }
 }
 
-/// WebDAV 下载到手机「广告素材库」里的一个视频。
+/// 内部广告库里的一个广告（来源：手机本地添加或 WebDAV 下载）。
+/// 「选择广告」只从广告库里勾选，不再直接引用散落在外的文件。
 class CastLibraryItem {
   final String id;
   final String title;
-  final String fileName; // 存在素材库目录里的文件名
-  final String path; // 素材库文件完整路径
-  final String remotePath; // WebDAV 上的相对路径
+  final String source; // 'local' | 'webdav'
+  final String fileName; // WebDAV 素材存在手机里的文件名（本地广告为空）
+  final String path; // WebDAV：本地文件完整路径；本地：content:// 地址
+  final String remotePath; // WebDAV 上的相对路径（本地广告为空）
   final int sizeBytes;
   final int durationMs;
   final int remoteModifiedMs;
@@ -153,6 +155,7 @@ class CastLibraryItem {
   const CastLibraryItem({
     required this.id,
     required this.title,
+    this.source = 'webdav',
     required this.fileName,
     required this.path,
     required this.remotePath,
@@ -160,6 +163,9 @@ class CastLibraryItem {
     this.durationMs = 0,
     this.remoteModifiedMs = 0,
   });
+
+  bool get isWebDav => source == 'webdav';
+  bool get isLocal => source == 'local';
 
   CastLibraryItem copyWith({
     String? path,
@@ -170,6 +176,7 @@ class CastLibraryItem {
     return CastLibraryItem(
       id: id,
       title: title,
+      source: source,
       fileName: fileName,
       path: path ?? this.path,
       remotePath: remotePath,
@@ -182,6 +189,7 @@ class CastLibraryItem {
   Map<String, dynamic> toJson() => {
         'id': id,
         'title': title,
+        'source': source,
         'fileName': fileName,
         'path': path,
         'remotePath': remotePath,
@@ -191,12 +199,18 @@ class CastLibraryItem {
       };
 
   factory CastLibraryItem.fromJson(Map<String, dynamic> json) {
+    final remotePath = (json['remotePath'] ?? '').toString();
+    final rawSource = (json['source'] ?? '').toString();
+    final source = rawSource == 'local' || rawSource == 'webdav'
+        ? rawSource
+        : (remotePath.isEmpty ? 'local' : 'webdav');
     return CastLibraryItem(
       id: (json['id'] ?? '').toString(),
       title: (json['title'] ?? '').toString(),
+      source: source,
       fileName: (json['fileName'] ?? '').toString(),
       path: (json['path'] ?? '').toString(),
-      remotePath: (json['remotePath'] ?? '').toString(),
+      remotePath: remotePath,
       sizeBytes:
           (json['sizeBytes'] is num) ? (json['sizeBytes'] as num).toInt() : 0,
       durationMs:

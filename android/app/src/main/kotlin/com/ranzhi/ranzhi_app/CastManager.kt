@@ -833,6 +833,33 @@ object CastManager {
 
     fun handle(activity: Activity, call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            // 手机本身有没有打开 Wi-Fi 开关（投屏前先判断，关闭时引导用户去打开）。
+            "isWifiEnabled" -> {
+                try {
+                    val wm = activity.applicationContext
+                        .getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                    // 取不到系统服务时不拦截，交给后面的搜索流程处理。
+                    result.success(wm?.isWifiEnabled ?: true)
+                } catch (_: Exception) {
+                    result.success(true)
+                }
+            }
+            // Android 10+ 不允许 App 直接开关 Wi-Fi，只能跳到系统 Wi-Fi 设置页。
+            "openWifiSettings" -> {
+                try {
+                    val intent = Intent(android.provider.Settings.ACTION_WIFI_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    activity.applicationContext.startActivity(intent)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error(
+                        "NO_SETTINGS",
+                        "无法打开系统 Wi-Fi 设置，请手动到系统设置里打开 Wi-Fi",
+                        null,
+                    )
+                }
+            }
             "discoverDevices" -> runAsync(result) {
                 CastSsdp.discover(activity.applicationContext, 3600L)
             }

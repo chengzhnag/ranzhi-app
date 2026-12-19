@@ -12,8 +12,8 @@ import '../data/cast_native.dart';
 import '../data/cast_store.dart';
 import '../data/cast_webdav.dart';
 
-/// WebDAV 广告素材库：列出云端目录里的视频，勾选下载到手机「素材库」，
-/// 下载后到「选择广告」里勾选使用。
+/// 从 WebDAV 下载广告到内部广告库：列出云端目录里的视频，勾选下载到手机，
+/// 下载后进入「广告库」，再到「选择广告」里勾选使用。
 class CastWebDavPage extends StatefulWidget {
   const CastWebDavPage({Key? key}) : super(key: key);
 
@@ -257,7 +257,7 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
       _selected.clear();
       _statusOk = failures.isEmpty;
       _status = failures.isEmpty
-          ? '已下载 $okCount 个素材，到「选择广告」里勾选即可使用'
+          ? '已下载 $okCount 条到广告库，到「选择广告」里勾选即可使用'
           : '已下载 $okCount 个；失败 ${failures.length} 个（${failures.first}）';
     });
     _toast(_status ?? '下载完成');
@@ -267,9 +267,9 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('删除本地素材？'),
+        title: const Text('从广告库移除？'),
         content: Text(
-          '会从手机里删除「${item.title}」。已加入广告列表的对应广告不会自动移除，投屏时会自动跳过。',
+          '会从广告库移除「${item.title}」并删除手机里下载的副本，同时取消它在广告列表里的勾选。',
         ),
         actions: [
           TextButton(
@@ -279,7 +279,7 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
           TextButton(
             style: TextButton.styleFrom(primary: AppTheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除'),
+            child: const Text('移除'),
           ),
         ],
       ),
@@ -290,7 +290,7 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
     setState(() {
       _selected.remove(item.remotePath);
     });
-    _toast('已删除本地素材「${item.title}」');
+    _toast('已从广告库移除「${item.title}」');
   }
 
   String _fmtDate(int ms) {
@@ -303,9 +303,9 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
   @override
   Widget build(BuildContext context) {
     return RzScaffold(
-      eyebrow: '投屏排播 · 广告素材库',
-      title: 'WebDAV 广告素材库',
-      caption: '从 WebDAV 目录下载广告视频到手机，下载后在「选择广告」里勾选使用',
+      eyebrow: '投屏排播 · 广告库',
+      title: 'WebDAV 下载广告',
+      caption: '把 WebDAV 目录里的广告视频下载到内部广告库，再到「选择广告」里勾选',
       bottomNavigationBar:
           _downloading ? _buildProgressBar() : _buildBottomBar(),
       body: AnimatedBuilder(
@@ -400,7 +400,7 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
           ),
           const SizedBox(height: 2),
           Text(
-            '下载中请保持 App 在前台，完成后可到「选择广告」里勾选（${two(_dlIndex + 1)}/${two(_dlTotal)}）',
+            '下载中请保持 App 在前台，完成后进入广告库，再到「选择广告」里勾选（${two(_dlIndex + 1)}/${two(_dlTotal)}）',
             style: TextStyle(fontSize: 10.5, color: AppTheme.muted),
           ),
         ],
@@ -518,7 +518,7 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(2, 0, 2, 8),
             child: Text(
-              '目录里有 ${_entries.length} 个视频 · 已下载 ${_store.library.length} 个素材',
+              '目录里有 ${_entries.length} 个视频 · 广告库共 ${_store.library.length} 条',
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
@@ -677,12 +677,12 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
                 if (updated)
                   const RzTag('有更新', color: AppTheme.warn)
                 else if (local != null)
-                  const RzTag('已下载', color: AppTheme.success)
+                  const RzTag('已入库', color: AppTheme.success)
                 else
                   RzTag('未下载', color: AppTheme.muted),
                 if (local != null && !_downloading)
                   IconButton(
-                    tooltip: '删除本地素材',
+                    tooltip: '从广告库移除',
                     padding: EdgeInsets.zero,
                     constraints:
                         const BoxConstraints(minWidth: 34, minHeight: 34),

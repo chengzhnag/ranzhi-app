@@ -47,6 +47,30 @@ class CastNative {
     return fallback;
   }
 
+  /// 检查手机本身的 Wi-Fi 开关是否打开；无法判断时返回 true，避免误拦截搜索。
+  static Future<bool> isWifiEnabled() async {
+    try {
+      final v = await _channel.invokeMethod<bool>('isWifiEnabled');
+      return v ?? true;
+    } on MissingPluginException {
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// 打开系统 Wi-Fi 设置页（Android 10+ 不允许 App 直接开关 Wi-Fi）。
+  static Future<void> openWifiSettings() async {
+    try {
+      await _channel.invokeMethod<bool>('openWifiSettings');
+    } on PlatformException catch (e) {
+      throw CastNativeException(
+          _describe(e, '无法打开系统 Wi-Fi 设置，请手动到设置里打开'));
+    } on MissingPluginException {
+      throw const CastNativeException('当前设备不支持打开系统 Wi-Fi 设置');
+    }
+  }
+
   /// 搜索同一 Wi-Fi 下的 DLNA 电视（耗时约 3–4 秒）。
   static Future<List<CastDevice>> discoverDevices() async {
     try {

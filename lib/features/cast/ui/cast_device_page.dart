@@ -13,15 +13,51 @@ class CastDevicePage extends StatefulWidget {
   State<CastDevicePage> createState() => _CastDevicePageState();
 }
 
-class _CastDevicePageState extends State<CastDevicePage> {
+class _CastDevicePageState extends State<CastDevicePage>
+    with WidgetsBindingObserver {
   final List<CastDevice> _devices = <CastDevice>[];
   bool _searching = false;
+  bool _wifiOff = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _search();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 用户去系统设置打开 Wi-Fi 后返回 App，自动重新检查并搜索。
+    if (state == AppLifecycleState.resumed && _wifiOff && !_searching) {
+      _search();
+    }
+  }
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+      );
+  }
+
+  Future<void> _openWifiSettings() async {
+    try {
+      await CastNative.openWifiSettings();
+    } on CastNativeException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast('无法打开系统 Wi-Fi 设置，请手动到系统设置里打开 Wi-Fi');
+    }
   }
 
   Future<void> _search() async {
@@ -29,7 +65,19 @@ class _CastDevicePageState extends State<CastDevicePage> {
     setState(() {
       _searching = true;
       _error = null;
+      _wifiOff = false;
     });
+    // 先判断手机本身的 Wi-Fi 开关：关闭时不做无意义的局域网搜索，直接引导打开。
+    final wifiOn = await CastNative.isWifiEnabled();
+    if (!mounted) return;
+    if (!wifiOn) {
+      setState(() {
+        _devices.clear();
+        _searching = false;
+        _wifiOff = true;
+      });
+      return;
+    }
     try {
       final list = await CastNative.discoverDevices();
       if (!mounted) return;
@@ -60,7 +108,7 @@ class _CastDevicePageState extends State<CastDevicePage> {
     return RzScaffold(
       eyebrow: '投屏排播',
       title: '选择投屏设备',
-      caption: '请确保手机和电视连接同一个 Wi-Fi，电视已开启「多屏互动 / 无线投屏」',
+      caption: '请先打开手机 Wi-Fi，并让手机和电视连接同一个 Wi-Fi；电视已开启「多屏互动 / 无线投屏」',
       actions: [
         Padding(
           padding: const EdgeInsets.only(right: 6),
@@ -76,6 +124,49 @@ class _CastDevicePageState extends State<CastDevicePage> {
   }
 
   Widget _buildBody() {
+    if (_wifiOff) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: [
+          const SizedBox(height: 12),
+          const RzEmptyState(
+            icon: Icons.wifi_off_rounded,
+            title: '手机还没打开 Wi-Fi',
+            hint: '投屏需要手机和电视连在同一个 Wi-Fi。\n请先打开手机的 Wi-Fi 开关，再重新搜索。',
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: _openWifiSettings,
+            icon: const Icon(Icons.wifi_rounded, size: 18),
+            label: const Text('去开启 Wi-Fi'),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: _search,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('我已开启，重新搜索'),
+          ),
+          const SizedBox(height: 16),
+          const RzInfoNote(
+            tone: RzNoteTone.warn,
+            text: '检测到手机 Wi-Fi 处于关闭状态，暂时无法搜索局域网里的电视。'
+                '打开 Wi-Fi 并连上家里的路由器后再搜索。',
+          ),
+        ],
+      );
+    }
     if (_searching) {
       return Center(
         child: Column(

@@ -8,8 +8,10 @@ import 'package:path_provider/path_provider.dart';
 import 'cast_models.dart';
 
 /// 「投屏排播」数据仓库：
-///  - 配置保存在 App 私有目录 `cast/config.json`（视频列表、广告列表、播放规则、上次设备）；
-///  - WebDAV 下载的广告素材保存在 `cast/cast_library/`，元数据在 `cast/library.json`；
+///  - 配置保存在 App 私有目录 `cast/config.json`（视频列表、已选广告、播放规则、上次设备）；
+///  - 内部广告库保存在 `cast/library.json`，同时容纳「手机本地添加」和「WebDAV 下载」的广告；
+///    WebDAV 下载的视频文件放在 `cast/cast_library/`，本地广告保存系统选择器给的 content:// 地址；
+///  - 「选择广告」只从内部广告库勾选，已选广告用 libraryId 指向库中条目；
 ///  - 内存操作立即生效并异步落盘；测试环境取不到目录时仍保留内存状态，不影响逻辑测试。
 class CastStore extends ChangeNotifier {
   CastStore._();
@@ -70,6 +72,7 @@ class CastStore extends ChangeNotifier {
       _rootPath = root.path;
       await _loadConfig(File(p.join(root.path, 'config.json')));
       await _loadLibrary(File(p.join(root.path, 'library.json')));
+      await _migrateLegacyLocalAds();
     } catch (_) {
       _rootPath ??= '';
     }
@@ -139,6 +142,45 @@ class CastStore extends ChangeNotifier {
     } catch (_) {
       // 素材库索引损坏时回退为空。
     }
+  }
+
+  /// 旧版本里「本地广告」直接存在已选列表里（没有 libraryId）。
+  /// 启动时把这些广告补进内部广告库并建立关联，保证升级后仍能正常勾选 / 取消。
+  Future<void> _migrateLegacyLocalAds() async {
+    var configChanged = false;
+    var libraryChanged = false;
+    for (var i = 0; i < _ads.length; i++) {
+      final a = _ads[i];
+      if (a.libraryId != null) continue;
+      if (a.source == 'webdav') continue;
+      CastLibraryItem? lib = libraryByPath(a.uri);
+      if (lib == null) {
+        lib = CastLibraryItem(
+          id: newCastId('lib'),
+          title: a.title,
+          source: 'local',
+          fileName: '',
+          path: a.uri,
+          remotePath: '',
+          sizeBytes: a.sizeBytes,
+          durationMs: a.durationMs,
+        );
+        _library.add(lib);
+        libraryChanged = true;
+      }
+      _ads[i] = CastAdItem(
+        id: a.id,
+        title: a.title,
+        source: 'local',
+        uri: a.uri,
+        durationMs: a.durationMs,
+        sizeBytes: a.sizeBytes,
+        libraryId: lib.id,
+      );
+      configChanged = true;
+    }
+    if (libraryChanged) await _persistLibrary();
+    if (configChanged) await _persist();
   }
 
   Future<void> _persist() async {
@@ -270,7 +312,12 @@ class CastStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 按素材库条目取消 / 勾选广告。
+  /// 内部广告库里的某条广告是否已被勾选进「广告列表」。
+  bool isLibrarySelected(String itemId) {
+    return _ads.any((a) => a.libraryId == itemId);
+  }
+
+  /// 按内部广告库条目取消 / 勾选广告（无论来源是本地还是 WebDAV）。
   Future<bool> setLibraryAdSelected(CastLibraryItem item, bool selected) async {
     await ensureLoaded();
     final existing = _ads.indexWhere((a) => a.libraryId == item.id);
@@ -280,7 +327,7 @@ class CastStore extends ChangeNotifier {
         CastAdItem(
           id: newCastId('ad'),
           title: item.title,
-          source: 'webdav',
+          source: item.source,
           uri: item.path,
           durationMs: item.durationMs,
           sizeBytes: item.sizeBytes,
@@ -363,7 +410,7 @@ class CastStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ── WebDAV 广告素材库 ────────────────────────────────────────────────
+  // ── 内部广告库（本地添加 + WebDAV 下载）────────────────────────────────
 
   CastLibraryItem? libraryById(String? id) {
     if (id == null) return null;
@@ -373,14 +420,51 @@ class CastStore extends ChangeNotifier {
     return null;
   }
 
+  /// WebDAV 条目按云端相对路径匹配；本地广告不参与匹配。
   CastLibraryItem? libraryByRemotePath(String remotePath) {
     for (final item in _library) {
-      if (item.remotePath == remotePath) return item;
+      if (item.isWebDav && item.remotePath == remotePath) return item;
     }
     return null;
   }
 
-  /// 新增或更新一条素材库记录，并把已选广告里的对应项同步成最新地址/时长。
+  /// 按播放地址匹配内部广告库条目（本地为 content:// 地址）。
+  CastLibraryItem? libraryByPath(String path) {
+    for (final item in _library) {
+      if (item.path == path) return item;
+    }
+    return null;
+  }
+
+  /// 把手机本地选中的视频加入内部广告库（同地址自动去重），返回实际新增数量。
+  /// 只入库，不自动勾选；到「选择广告」里再决定播哪几条。
+  Future<int> addLocalLibraryItems(List<CastVideoItem> items) async {
+    await ensureLoaded();
+    var added = 0;
+    for (final v in items) {
+      if (libraryByPath(v.uri) != null) continue;
+      _library.add(
+        CastLibraryItem(
+          id: newCastId('lib'),
+          title: v.name,
+          source: 'local',
+          fileName: '',
+          path: v.uri,
+          remotePath: '',
+          sizeBytes: v.sizeBytes,
+          durationMs: v.durationMs,
+        ),
+      );
+      added++;
+    }
+    if (added > 0) {
+      await _persistLibrary();
+      notifyListeners();
+    }
+    return added;
+  }
+
+  /// 新增或更新一条内部广告库记录，并把已选广告里的对应项同步成最新地址/时长。
   Future<void> upsertLibraryItem(CastLibraryItem item) async {
     await ensureLoaded();
     final idx = _library.indexWhere((e) => e.id == item.id);
@@ -395,7 +479,7 @@ class CastStore extends ChangeNotifier {
         _ads[i] = CastAdItem(
           id: a.id,
           title: item.title,
-          source: 'webdav',
+          source: item.source,
           uri: item.path,
           durationMs: item.durationMs,
           sizeBytes: item.sizeBytes,
@@ -408,14 +492,20 @@ class CastStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 从素材库删除，同时删掉本地文件（已选广告保留，但播放时会自动跳过失效项）。
+  /// 从内部广告库删除一条广告：
+  ///  - 已选广告里的对应项一起移除，避免留下失效条目；
+  ///  - 仅 WebDAV 下载的素材会删除手机里的副本，本地视频不会删除原文件。
   Future<void> removeLibraryItem(String id) async {
     await ensureLoaded();
     final item = libraryById(id);
     if (item == null) return;
     _library.removeWhere((e) => e.id == id);
+    final beforeAds = _ads.length;
+    _ads.removeWhere((a) => a.libraryId == id);
     await _persistLibrary();
+    if (_ads.length != beforeAds) await _persist();
     notifyListeners();
+    if (!item.isWebDav) return;
     try {
       final f = File(item.path);
       if (await f.exists()) await f.delete();
@@ -424,15 +514,25 @@ class CastStore extends ChangeNotifier {
     }
   }
 
-  /// 当前生效的广告（过滤掉素材库文件已被删除的项）。
+  /// 当前生效的广告：按已选顺序从内部广告库里取最新信息，库里已删掉的自动跳过。
   List<CastAdItem> playableAds() {
     final out = <CastAdItem>[];
     for (final a in _ads) {
-      if (a.source == 'webdav') {
-        final lib = libraryById(a.libraryId);
-        if (lib == null) continue;
-        out.add(a);
-      } else {
+      final lib = libraryById(a.libraryId);
+      if (lib != null) {
+        out.add(
+          CastAdItem(
+            id: a.id,
+            title: lib.title,
+            source: lib.source,
+            uri: lib.path,
+            durationMs: lib.durationMs,
+            sizeBytes: lib.sizeBytes,
+            libraryId: lib.id,
+          ),
+        );
+      } else if (a.libraryId == null && a.source != 'webdav') {
+        // 兼容尚未迁移的本地广告。
         out.add(a);
       }
     }

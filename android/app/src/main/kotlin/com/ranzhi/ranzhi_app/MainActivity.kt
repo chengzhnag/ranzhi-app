@@ -197,6 +197,8 @@ class MainActivity : FlutterFragmentActivity() {
         when (call.method) {
             "pickVideos" -> startCastVideoPick(result)
             "requestNotificationPermission" -> requestNotificationPermission(result)
+            "isWifiEnabled",
+            "openWifiSettings",
             "discoverDevices",
             "publishMedia",
             "stopMediaServer",
