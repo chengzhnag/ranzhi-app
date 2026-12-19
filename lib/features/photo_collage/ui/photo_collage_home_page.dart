@@ -333,6 +333,10 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
+      // 关键：显式清零 padding，否则 ScrollView 在 padding=null 时会吞掉
+      // MediaQuery.padding（真机状态栏高度），让标题下方凭空多出一截，
+      // 与「样式微调/实时预览」用普通卡片的 section 视觉不一致。
+      padding: EdgeInsets.zero,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 4,
         mainAxisSpacing: 8,

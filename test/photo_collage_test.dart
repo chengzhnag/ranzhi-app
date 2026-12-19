@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ranzhi_app/features/photo_collage/data/collage_models.dart';
 import 'package:ranzhi_app/features/photo_collage/data/collage_native.dart';
 import 'package:ranzhi_app/features/photo_collage/ui/photo_collage_home_page.dart';
-import 'package:ranzhi_app/features/photo_collage/ui/collage_canvas.dart';
 import 'package:ranzhi_app/features/photo_collage/ui/collage_result_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
 
@@ -316,6 +315,49 @@ void main() {
       await _pumpIdle(tester);
       expect(calls.contains('collage:shareFile'), isTrue);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('版式网格与 section 间距', () {
+    testWidgets('选择版式网格不吃系统顶部 padding，标题下间距与样式微调一致',
+        (tester) async {
+      _mockChannels(tester);
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1800);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      // 用 MediaQuery 注入模拟状态栏 padding top=44（覆盖 MaterialApp 的默认 MediaQuery）。
+      // ScrollView 在 padding=null 时会吞掉 MediaQuery.padding，
+      // 使「选择版式」标题下方凭空多出 44px，与其他 section 不一致。
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: MediaQuery(
+            data: MediaQueryData.fromWindow(tester.binding.window).copyWith(
+              padding: const EdgeInsets.only(top: 44),
+            ),
+            child: const PhotoCollageHomePage(),
+          ),
+        ),
+      );
+      await _pumpIdle(tester);
+
+      // 量「选择版式」标题底部 → 第一张版式卡顶部的间距。
+      final layoutTitle = find.text('选择版式');
+      expect(layoutTitle, findsOneWidget);
+      final titleBottom = tester.getRect(layoutTitle).bottom;
+      final firstLayoutCard = find.byKey(const ValueKey('layout-grid9'));
+      expect(firstLayoutCard, findsOneWidget);
+      final layoutGap = tester.getRect(firstLayoutCard).top - titleBottom;
+
+      // 修复目标：标题下只有 SizedBox(10) + 卡片自身布局，不应额外多出 44px。
+      // 正常应在 ~10-20px 量级；若吞了 padding 会到 ~54px。
+      expect(
+        layoutGap,
+        lessThan(30),
+        reason: '版式网格不应吞掉 MediaQuery 顶部 padding（实测间距 $layoutGap）',
+      );
     });
   });
 
