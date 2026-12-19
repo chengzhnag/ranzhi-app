@@ -13,7 +13,7 @@ import '../data/moments_native.dart';
 import '../data/moments_store.dart';
 import 'moments_widgets.dart';
 
-/// 成长拼图：选 2–9 条记录，生成一张竖版拼图长图，
+/// 成长拼图：选 2 条及以上记录，生成一张竖版拼图长图，
 /// 可分享到系统分享面板或另存为 PNG（不自动写入手机图库）。
 class MomentsCollagePage extends StatefulWidget {
   final String themeId;
@@ -25,8 +25,6 @@ class MomentsCollagePage extends StatefulWidget {
 }
 
 class _MomentsCollagePageState extends State<MomentsCollagePage> {
-  static const int _maxPick = 9;
-
   final MomentsStore _store = MomentsStore.instance;
   final GlobalKey _collageKey = GlobalKey();
   final Set<String> _selected = <String>{};
@@ -68,8 +66,6 @@ class _MomentsCollagePageState extends State<MomentsCollagePage> {
     setState(() {
       if (_selected.contains(id)) {
         _selected.remove(id);
-      } else if (_selected.length >= _maxPick) {
-        _toast('最多选 $_maxPick 条记录');
       } else {
         _selected.add(id);
       }
@@ -193,7 +189,7 @@ class _MomentsCollagePageState extends State<MomentsCollagePage> {
       title: _preview ? '拼图预览' : '选择照片',
       caption: _preview
           ? '确认效果后可以分享给朋友，或另存为图片（不会自动写入图库）'
-          : '从「$_themeName」里选 2–$_maxPick 条记录，按时间先后拼成一张长图',
+          : '从「$_themeName」里选 2 条以上记录，按时间先后拼成一张长图',
       actions: _preview
           ? <Widget>[
               Padding(
@@ -252,7 +248,7 @@ class _MomentsCollagePageState extends State<MomentsCollagePage> {
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
           child: Text(
-            '已选 ${_selected.length}/$_maxPick · 按日期先后排列',
+            '已选 ${_selected.length} 条 · 按日期先后排列',
             style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
           ),
         ),
