@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -19,6 +20,35 @@ class MomentsNative {
   MomentsNative._();
 
   static const MethodChannel _channel = MethodChannel('com.ranzhi.app/moments');
+
+  /// 原生侧推送的事件：用户点了拍照提醒通知，需要打开对应主题页。
+  static final StreamController<String> _openThemeController =
+      StreamController<String>.broadcast();
+  static Stream<String> get openThemeRequests => _openThemeController.stream;
+  static bool _handlerInstalled = false;
+
+  /// 注册原生回调（App 启动时调用一次即可）。
+  static void installHandler() {
+    if (_handlerInstalled) return;
+    _handlerInstalled = true;
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'openTheme') {
+        final id = call.arguments?.toString() ?? '';
+        if (id.isNotEmpty) _openThemeController.add(id);
+      }
+      return null;
+    });
+  }
+
+  /// 冷启动时取走通知带来的主题 id（取一次后原生侧清空）。
+  static Future<String?> consumePendingThemeId() async {
+    try {
+      final id = await _channel.invokeMethod<String>('getPendingThemeId');
+      return (id == null || id.isEmpty) ? null : id;
+    } catch (_) {
+      return null;
+    }
+  }
 
   static String _describe(PlatformException e, String fallback) {
     // 原生侧给了具体中文原因时优先展示（权限被拒、初始化失败等各有不同文案）。

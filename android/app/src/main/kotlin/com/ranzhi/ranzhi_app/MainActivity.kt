@@ -11,6 +11,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.FileProvider
@@ -63,6 +64,36 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingPickMax: Int = 0
     private var pendingNotifResult: MethodChannel.Result? = null
     private val momentsExecutor = Executors.newFixedThreadPool(2)
+    // 点拍照提醒通知进入 App 时要打开的主题 id；Flutter 启动后主动取走一次。
+    private var momentsChannel: MethodChannel? = null
+    private var pendingThemeId: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        // 冷启动：先取出通知带来的主题 id，再交给 Flutter（避免旋转/重建时重复处理）。
+        val target = intent?.getStringExtra(MomentReminderScheduler.EXTRA_OPEN_THEME)
+        if (!target.isNullOrBlank()) {
+            pendingThemeId = target
+            intent?.removeExtra(MomentReminderScheduler.EXTRA_OPEN_THEME)
+        }
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // App 已在前台/后台时点通知：直接把主题 id 推给 Flutter 跳转。
+        val target = intent.getStringExtra(MomentReminderScheduler.EXTRA_OPEN_THEME)
+        intent.removeExtra(MomentReminderScheduler.EXTRA_OPEN_THEME)
+        if (!target.isNullOrBlank()) {
+            val channel = momentsChannel
+            if (channel != null) {
+                pendingThemeId = null
+                channel.invokeMethod("openTheme", target)
+            } else {
+                pendingThemeId = target
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -98,13 +129,19 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MOMENTS_CHANNEL)
-            .setMethodCallHandler { call, result -> handleMomentsCall(call, result) }
+        val moments = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MOMENTS_CHANNEL)
+        momentsChannel = moments
+        moments.setMethodCallHandler { call, result -> handleMomentsCall(call, result) }
     }
 
     /** 「时光记」原生能力：打开内置相机 / 生成缩略图 / 保存 ZIP。 */
     private fun handleMomentsCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "getPendingThemeId" -> {
+                val id = pendingThemeId
+                pendingThemeId = null
+                result.success(id)
+            }
             "openCamera" -> {
                 val outputPath = call.argument<String>("outputPath")
                 if (outputPath.isNullOrBlank()) {

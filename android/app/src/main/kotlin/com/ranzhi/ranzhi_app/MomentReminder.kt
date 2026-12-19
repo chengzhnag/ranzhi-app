@@ -29,6 +29,8 @@ object MomentReminderScheduler {
     const val EXTRA_MODE = "mode"
     const val EXTRA_EVERY_DAYS = "everyDays"
     const val EXTRA_WEEKDAY = "weekday"
+    // 点通知时带给 MainActivity 的主题 id，用于直达对应主题页。
+    const val EXTRA_OPEN_THEME = "momentThemeId"
 
     private fun requestCode(id: String): Int = id.hashCode() and 0x7fffffff
 
@@ -189,16 +191,17 @@ object MomentReminderScheduler {
     fun showNotification(context: Context, id: String, title: String, body: String) {
         ensureChannel(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        // 点击通知直接打开 MainActivity，并带上主题 id（MainActivity 为 singleTop，
+        // 已在前台时会走 onNewIntent 交给 Flutter 跳到对应主题页）。
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_THEME, id)
+        }
         var flags = PendingIntent.FLAG_UPDATE_CURRENT
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags = flags or PendingIntent.FLAG_IMMUTABLE
         }
-        val contentIntent = if (launch != null) {
-            PendingIntent.getActivity(context, requestCode(id), launch, flags)
-        } else {
-            null
-        }
+        val contentIntent = PendingIntent.getActivity(context, requestCode(id), open, flags)
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, CHANNEL_ID)
         } else {
@@ -210,7 +213,7 @@ object MomentReminderScheduler {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setDefaults(Notification.DEFAULT_ALL)
-        if (contentIntent != null) builder.setContentIntent(contentIntent)
+        builder.setContentIntent(contentIntent)
         try {
             nm.notify(requestCode(id), builder.build())
         } catch (_: SecurityException) {
