@@ -45,6 +45,9 @@ void main() {
     expect(find.text('行迹攻略'), findsOneWidget);
     expect(find.text('投屏排播'), findsOneWidget);
     expect(find.text('密码库'), findsOneWidget);
+    expect(find.text('本地加密保存，点开查看'), findsOneWidget);
+    expect(find.text('条记录'), findsOneWidget);
+    expect(find.text('未解锁'), findsNothing);
     expect(find.text('即将上线'), findsNothing);
     expect(find.text('已上线'), findsNothing);
     expect(tester.takeException(), isNull);

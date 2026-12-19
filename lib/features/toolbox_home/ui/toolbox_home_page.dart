@@ -20,8 +20,9 @@ import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部四个模块（时光记、行迹攻略、投屏排播、密码库），密码库以沉稳墨色呈现，
-/// 不再以主卡姿态突出。所有颜色取自当前主题令牌，四套主题自动适配。
+/// 全部四个模块（时光记、行迹攻略、投屏排播、密码库），四个模块等权重呈现，
+/// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
+/// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
   final VaultRepository? repository;
   const ToolboxHomePage({Key? key, this.repository}) : super(key: key);
@@ -232,12 +233,12 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     return RzScaffold(
       header: false,
       body: ListView(
-        padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 112),
+        padding: EdgeInsets.fromLTRB(18, topInset + 10, 18, 112),
         children: [
           RzReveal(delayMs: 0, child: _buildMasthead()),
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
           RzReveal(delayMs: 80, child: _buildSectionHeader()),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           RzReveal(
             delayMs: 130,
             child: AnimatedBuilder(
@@ -245,11 +246,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
               builder: (context, _) => _buildMomentsTile(),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           RzReveal(
             delayMs: 175,
             child: SizedBox(
-              height: 172,
+              height: 192,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -259,7 +260,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                       builder: (context, _) => _buildGuidesTile(),
                     ),
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: AnimatedBuilder(
                       animation: CastStore.instance,
@@ -270,7 +271,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
               ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           RzReveal(delayMs: 220, child: _buildVaultTile()),
         ],
       ),
@@ -284,7 +285,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(26),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -308,19 +309,19 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 14, 18),
+            padding: const EdgeInsets.fromLTRB(20, 18, 16, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
                     Container(
-                      width: 34,
-                      height: 34,
+                      width: 38,
+                      height: 38,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.16),
-                        borderRadius: BorderRadius.circular(11),
+                        color: Colors.white.withOpacity(0.18),
+                        borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: Colors.white.withOpacity(0.18),
                         ),
@@ -328,7 +329,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                       child: const Text(
                         '然',
                         style: TextStyle(
-                          fontSize: 17,
+                          fontSize: 19,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                           height: 1.1,
@@ -336,34 +337,38 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '私人工具箱',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white.withOpacity(0.92),
-                            letterSpacing: 0.6,
-                            height: 1.25,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '私人工具箱',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withOpacity(0.94),
+                              letterSpacing: 0.6,
+                              height: 1.25,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          'RANZHI · LOCAL FIRST',
-                          style: TextStyle(
-                            fontFamily: AppTheme.mono,
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.white.withOpacity(0.52),
-                            letterSpacing: 1.1,
-                            height: 1.2,
+                          const SizedBox(height: 1),
+                          Text(
+                            'RANZHI · LOCAL FIRST',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: AppTheme.mono,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white.withOpacity(0.62),
+                              letterSpacing: 1.1,
+                              height: 1.2,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     if (unlocked)
                       _buildMastheadLock()
                     else
@@ -391,9 +396,9 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                             Text(
                               '本机存储',
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w600,
-                                color: Colors.white.withOpacity(0.84),
+                                color: Colors.white.withOpacity(0.88),
                                 height: 1.2,
                               ),
                             ),
@@ -402,14 +407,14 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 20),
                 const Text(
                   '然之',
                   style: TextStyle(
-                    fontSize: 31,
+                    fontSize: 35,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
-                    letterSpacing: 2,
+                    letterSpacing: 2.4,
                     height: 1.05,
                   ),
                 ),
@@ -417,18 +422,18 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 Text(
                   '把常用工具，收进一个地方。',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: Colors.white.withOpacity(0.93),
+                    color: Colors.white.withOpacity(0.95),
                     height: 1.35,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 4),
                 Text(
                   '数据只存在本机，安全由你掌控',
                   style: TextStyle(
-                    fontSize: 11,
-                    color: Colors.white.withOpacity(0.62),
+                    fontSize: 12,
+                    color: Colors.white.withOpacity(0.7),
                     height: 1.4,
                   ),
                 ),
@@ -487,11 +492,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         child: InkWell(
           onTap: _lock,
           child: const SizedBox(
-            width: 34,
-            height: 34,
+            width: 38,
+            height: 38,
             child: Icon(
               Icons.lock_outline_rounded,
-              size: 17,
+              size: 19,
               color: Colors.white,
             ),
           ),
@@ -510,7 +515,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             Text(
               '全部模块',
               style: TextStyle(
-                fontSize: 15.5,
+                fontSize: 17,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.ink,
                 letterSpacing: 0.2,
@@ -519,16 +524,16 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             ),
             const SizedBox(width: 8),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
               decoration: BoxDecoration(
                 color: AppTheme.primaryWash,
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(7),
               ),
               child: Text(
                 '04',
                 style: TextStyle(
                   fontFamily: AppTheme.mono,
-                  fontSize: 9.5,
+                  fontSize: 10.5,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.primary,
                   height: 1.2,
@@ -540,14 +545,14 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             Text(
               '点一下直接进入',
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 11.5,
                 color: AppTheme.muted,
                 height: 1.3,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 9),
+        const SizedBox(height: 10),
         Container(height: 1, color: AppTheme.hairline),
       ],
     );
@@ -564,7 +569,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       icon: Icons.photo_camera_back_outlined,
       index: '01',
       title: '时光记',
-      subtitle: '拍下每一次变化，照片只留在本机',
+      subtitle: '拍下每一次变化，照片只留本机',
       statValue: '$themeCount',
       statUnit: '个主题',
       onTap: _openMoments,
@@ -580,7 +585,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       icon: Icons.map_outlined,
       index: '02',
       title: '行迹攻略',
-      subtitle: '粘贴攻略，点选想去的地方',
+      subtitle: '粘贴攻略，点选景点',
       statValue: '$count',
       statUnit: '份攻略',
       onTap: _openGuides,
@@ -597,30 +602,25 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       icon: Icons.cast_connected_rounded,
       index: '03',
       title: '投屏排播',
-      subtitle: videoCount > 0
-          ? '$videoCount 个视频 · $adCount 条广告'
-          : '多视频连播，按间隔插广告',
+      subtitle:
+          videoCount > 0 ? '$videoCount 个视频 · $adCount 条广告' : '多视频连播，自动插广告',
       statValue: '$videoCount',
       statUnit: '个视频',
       onTap: _openCast,
     );
   }
 
-  /// 密码库：横向通栏卡，用沉稳墨色呈现，不再抢主视觉。
+  /// 密码库：横向通栏卡，与其他模块一致的样式，不展示任何未解锁状态。
   Widget _buildVaultTile() {
     final count = _count;
-    final unlocked = vaultDatabase.isOpen && Session.dbKey != null;
-    final subtitle = count != null
-        ? '本地加密保存，点击进入'
-        : (unlocked ? '点击进入' : '本地加密保存，点击解锁进入');
     return _buildWideTile(
-      accent: unlocked ? AppTheme.success : AppTheme.inkSoft,
+      accent: AppTheme.chartPalette[3],
       icon: Icons.key_rounded,
       index: '04',
       title: '密码库',
-      subtitle: subtitle,
+      subtitle: '本地加密保存，点开查看',
       statValue: count != null ? '$count' : '—',
-      statUnit: count != null ? '条记录' : (unlocked ? '条记录' : '未解锁'),
+      statUnit: '条记录',
       onTap: _openVault,
     );
   }
@@ -636,28 +636,28 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     required VoidCallback onTap,
   }) {
     return _PressTile(
-      height: 112,
+      height: 124,
       onTap: onTap,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
             AppTheme.surface,
-            Color.alphaBlend(accent.withOpacity(0.10), AppTheme.surface),
+            Color.alphaBlend(accent.withOpacity(0.12), AppTheme.surface),
           ],
         ),
-        border: Border.all(color: accent.withOpacity(0.16)),
+        border: Border.all(color: accent.withOpacity(0.22)),
       ),
       child: Stack(
         children: [
           Positioned(
-            right: -26,
-            bottom: -40,
+            right: -28,
+            bottom: -44,
             child: Container(
-              width: 124,
-              height: 124,
+              width: 136,
+              height: 136,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: accent.withOpacity(0.06),
@@ -665,29 +665,29 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             ),
           ),
           Positioned(
-            right: 16,
-            top: 12,
+            right: 18,
+            top: 13,
             child: Text(
               index,
               style: TextStyle(
                 fontFamily: AppTheme.mono,
-                fontSize: 10,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: accent.withOpacity(0.55),
+                color: accent.withOpacity(0.65),
                 letterSpacing: 0.5,
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            padding: const EdgeInsets.fromLTRB(15, 15, 15, 15),
             child: Row(
               children: [
                 Container(
-                  width: 48,
-                  height: 48,
+                  width: 52,
+                  height: 52,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(15),
+                    borderRadius: BorderRadius.circular(16),
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -698,7 +698,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     ),
                     border: Border.all(color: accent.withOpacity(0.20)),
                   ),
-                  child: Icon(icon, size: 23, color: accent),
+                  child: Icon(icon, size: 25, color: accent),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -711,7 +711,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 16.5,
+                          fontSize: 18,
                           fontWeight: FontWeight.w800,
                           color: AppTheme.ink,
                           letterSpacing: 0.1,
@@ -724,7 +724,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           color: AppTheme.muted,
                           height: 1.35,
                         ),
@@ -740,7 +740,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     Text(
                       statValue,
                       style: TextStyle(
-                        fontSize: 24,
+                        fontSize: 27,
                         fontWeight: FontWeight.w800,
                         color: accent,
                         height: 1.0,
@@ -752,7 +752,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     Text(
                       statUnit,
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.w600,
                         color: AppTheme.muted,
                         height: 1.2,
@@ -762,16 +762,16 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 ),
                 const SizedBox(width: 10),
                 Container(
-                  width: 28,
-                  height: 28,
+                  width: 30,
+                  height: 30,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    color: accent.withOpacity(0.10),
+                    color: accent.withOpacity(0.12),
                     shape: BoxShape.circle,
                   ),
                   child: Icon(
                     Icons.arrow_forward_rounded,
-                    size: 15,
+                    size: 16,
                     color: accent,
                   ),
                 ),
@@ -796,41 +796,41 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     return _PressTile(
       onTap: onTap,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
             AppTheme.surface,
-            Color.alphaBlend(accent.withOpacity(0.13), AppTheme.surface),
+            Color.alphaBlend(accent.withOpacity(0.15), AppTheme.surface),
           ],
         ),
-        border: Border.all(color: accent.withOpacity(0.17)),
+        border: Border.all(color: accent.withOpacity(0.22)),
       ),
       child: Stack(
         children: [
           Positioned(
-            right: -14,
-            bottom: -12,
+            right: -18,
+            bottom: -14,
             child: Icon(
               icon,
-              size: 96,
-              color: accent.withOpacity(0.06),
+              size: 90,
+              color: accent.withOpacity(0.05),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            padding: const EdgeInsets.fromLTRB(15, 15, 15, 15),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
                     Container(
-                      width: 42,
-                      height: 42,
+                      width: 46,
+                      height: 46,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(13),
+                        borderRadius: BorderRadius.circular(14),
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
@@ -841,23 +841,23 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                         ),
                         border: Border.all(color: accent.withOpacity(0.20)),
                       ),
-                      child: Icon(icon, size: 20, color: accent),
+                      child: Icon(icon, size: 22, color: accent),
                     ),
                     const Spacer(),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
+                        horizontal: 7,
+                        vertical: 2.5,
                       ),
                       decoration: BoxDecoration(
-                        color: accent.withOpacity(0.11),
-                        borderRadius: BorderRadius.circular(6),
+                        color: accent.withOpacity(0.13),
+                        borderRadius: BorderRadius.circular(7),
                       ),
                       child: Text(
                         index,
                         style: TextStyle(
                           fontFamily: AppTheme.mono,
-                          fontSize: 9.5,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w700,
                           color: accent,
                           height: 1.2,
@@ -873,7 +873,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 17,
+                    fontSize: 18.5,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.ink,
                     letterSpacing: 0.1,
@@ -886,7 +886,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: AppTheme.muted,
                     height: 1.4,
                   ),
@@ -898,7 +898,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     Text(
                       statValue,
                       style: TextStyle(
-                        fontSize: 23,
+                        fontSize: 26,
                         fontWeight: FontWeight.w800,
                         color: accent,
                         height: 1.0,
@@ -912,7 +912,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                       child: Text(
                         statUnit,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           color: AppTheme.muted,
                           height: 1.2,
@@ -921,16 +921,16 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     ),
                     const Spacer(),
                     Container(
-                      width: 26,
-                      height: 26,
+                      width: 28,
+                      height: 28,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: accent.withOpacity(0.11),
+                        color: accent.withOpacity(0.13),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
                         Icons.arrow_forward_rounded,
-                        size: 14,
+                        size: 15,
                         color: accent,
                       ),
                     ),
@@ -958,11 +958,11 @@ class _MastheadPatternPainter extends CustomPainter {
     const radii = [64.0, 98.0, 132.0, 166.0];
     for (var i = 0; i < radii.length; i++) {
       stroke
-        ..strokeWidth = i == 1 ? 1.4 : 1.0
-        ..color = accent.withOpacity(i == 1 ? 0.20 : 0.12);
+        ..strokeWidth = i == 1 ? 1.6 : 1.1
+        ..color = accent.withOpacity(i == 1 ? 0.24 : 0.15);
       canvas.drawCircle(center, radii[i], stroke);
     }
-    final dot = Paint()..color = accent.withOpacity(0.18);
+    final dot = Paint()..color = accent.withOpacity(0.22);
     for (var row = 0; row < 3; row++) {
       for (var col = 0; col < 4; col++) {
         canvas.drawCircle(
@@ -970,7 +970,7 @@ class _MastheadPatternPainter extends CustomPainter {
             size.width - 22 - col * 9.0,
             size.height - 20 - row * 9.0,
           ),
-          1.3,
+          1.5,
           dot,
         );
       }
@@ -1013,7 +1013,7 @@ class _PressTileState extends State<_PressTile> {
       child: Container(
         height: widget.height,
         decoration: const BoxDecoration(
-          borderRadius: BorderRadius.all(Radius.circular(20)),
+          borderRadius: BorderRadius.all(Radius.circular(22)),
           boxShadow: [
             BoxShadow(
               color: Color(0x0D101828),
@@ -1029,7 +1029,7 @@ class _PressTileState extends State<_PressTile> {
         ),
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(22),
           clipBehavior: Clip.antiAlias,
           child: Ink(
             decoration: widget.decoration,
