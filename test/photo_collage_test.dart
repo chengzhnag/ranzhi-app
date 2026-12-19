@@ -241,7 +241,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('collage-pick-button')));
       await _pumpIdle(tester);
-      expect(find.text('已选 3 张 · 长按图片可拖动排序，点「+」添加，点角标移除'),
+      expect(find.text('已选 3 张 · 长按图片可拖动排序，点角标移除'),
           findsOneWidget);
       expect(find.text('生成拼图（3 张）'), findsOneWidget);
 
@@ -415,8 +415,9 @@ void main() {
       // 选图应生效：出现「已选 3 张」提示（提示行 + 预览标题各一处）。
       expect(find.textContaining('已选 3 张'), findsWidgets);
 
-      // 缩略图可长按拖动排序（每张一个拖动监听器），「+」追加按钮独立固定。
+      // 缩略图可长按拖动排序（每张一个拖动监听器）；「继续添加」小按钮换行独立。
       expect(find.byKey(const ValueKey('collage-add-button')), findsOneWidget);
+      expect(find.text('继续添加'), findsOneWidget);
       expect(find.byType(ReorderableDelayedDragStartListener), findsNWidgets(3));
 
       // 九宫格有 9 个槽位角标；角标与缩略图序号对应。

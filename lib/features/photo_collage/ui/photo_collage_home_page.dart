@@ -272,7 +272,7 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
     );
   }
 
-  /// 选图卡：空态可点整卡，有图时显示缩略图横列 + 追加按钮。
+  /// 选图卡：空态可点整卡；有图时首行图片独占并左右滚动，次行小图标继续添加。
   Widget _buildPickerCard() {
     if (_images.isEmpty) {
       return _EmptyPicker(
@@ -285,73 +285,91 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // 第一行：图片缩略图独占整行、左右滚动，可长按拖动排序。
           SizedBox(
             height: 84,
-            // 图片缩略图可长按拖动排序；「+」追加按钮固定在末尾不参与排序。
-            child: Row(
-              children: [
-                Expanded(
-                  child: ReorderableListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    shrinkWrap: true,
-                    buildDefaultDragHandles: false,
-                    padding: EdgeInsets.zero,
-                    itemCount: _images.length,
-                    onReorder: _reorderImages,
-                    proxyDecorator: (child, index, animation) => Material(
-                      color: Colors.transparent,
-                      elevation: 4,
-                      borderRadius: BorderRadius.circular(10),
-                      child: child,
-                    ),
-                    itemBuilder: (context, index) {
-                      final item = _images[index];
-                      // 用图片路径做 key：拖动换序后 key 稳定，避免复用错乱。
-                      return Padding(
-                        key: ValueKey('thumb-${item.path}'),
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ReorderableDelayedDragStartListener(
-                          index: index,
-                          child: _Thumb(
-                            image: item,
-                            index: index,
-                            onRemove:
-                                _generating ? null : () => _removeAt(index),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                // 固定「+」追加入口：横向列表末尾，始终可见可点。
-                GestureDetector(
-                  key: const ValueKey('collage-add-button'),
-                  onTap: _picking ? null : () => _pickImages(),
-                  child: Container(
-                    width: 72,
-                    height: 84,
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryWash,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: AppTheme.primary.withOpacity(0.25),
-                      ),
-                    ),
-                    child: Icon(
-                      _picking
-                          ? Icons.hourglass_top_rounded
-                          : Icons.add_photo_alternate_outlined,
-                      color: AppTheme.primary,
-                      size: 26,
+            child: ReorderableListView.builder(
+              scrollDirection: Axis.horizontal,
+              shrinkWrap: true,
+              buildDefaultDragHandles: false,
+              padding: EdgeInsets.zero,
+              itemCount: _images.length,
+              onReorder: _reorderImages,
+              proxyDecorator: (child, index, animation) => Material(
+                color: Colors.transparent,
+                elevation: 4,
+                borderRadius: BorderRadius.circular(10),
+                child: child,
+              ),
+              itemBuilder: (context, index) {
+                final item = _images[index];
+                // 用图片路径做 key：拖动换序后 key 稳定，避免复用错乱。
+                return Padding(
+                  key: ValueKey('thumb-${item.path}'),
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ReorderableDelayedDragStartListener(
+                    index: index,
+                    child: _Thumb(
+                      image: item,
+                      index: index,
+                      onRemove:
+                          _generating ? null : () => _removeAt(index),
                     ),
                   ),
-                ),
-              ],
+                );
+              },
             ),
           ),
-          const SizedBox(height: 9),
+          // 第二行：添加入口降级为小图标 chip，与图片列表分行、弱化为次要操作。
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const ValueKey('collage-add-button'),
+                onTap: _picking ? null : () => _pickImages(),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.primaryWash,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: AppTheme.primary.withOpacity(0.28),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _picking
+                            ? Icons.hourglass_top_rounded
+                            : Icons.add_photo_alternate_outlined,
+                        size: 15,
+                        color: AppTheme.primary,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        _picking ? '添加中…' : '继续添加',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryDeep,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
           Text(
-            '已选 ${_images.length} 张 · 长按图片可拖动排序，点「+」添加，点角标移除',
+            '已选 ${_images.length} 张 · 长按图片可拖动排序，点角标移除',
             style: TextStyle(fontSize: 11, color: AppTheme.muted),
           ),
         ],
