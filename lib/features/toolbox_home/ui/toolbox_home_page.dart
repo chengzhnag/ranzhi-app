@@ -12,6 +12,7 @@ import '../../travel_guides/data/guide_store.dart';
 import '../../cast/data/cast_store.dart';
 import '../../cast/ui/cast_home_page.dart';
 import '../../file_share/ui/file_share_home_page.dart';
+import '../../photo_collage/ui/photo_collage_home_page.dart';
 import '../../travel_guides/ui/guide_home_page.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
@@ -21,7 +22,7 @@ import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部五个模块（时光记、行迹攻略、投屏排播、密码库、文件快传），等权重呈现，
+/// 全部六个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊），等权重呈现，
 /// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
 /// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
@@ -252,6 +253,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _openPhotoCollage() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const PhotoCollageHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.of(context).padding.top;
@@ -310,7 +318,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
               children: [
                 Expanded(child: _buildFileShareTile()),
                 const SizedBox(width: 10),
-                const Expanded(child: SizedBox.shrink()),
+                Expanded(child: _buildPhotoCollageTile()),
               ],
             ),
           ),
@@ -544,7 +552,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '05',
+                '06',
                 style: TextStyle(
                   fontFamily: AppTheme.mono,
                   fontSize: 7,
@@ -641,6 +649,20 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       statValue: 'Wi-Fi',
       statUnit: '直传',
       onTap: _openFileShare,
+    );
+  }
+
+  /// 拼图工坊：第 6 个模块，补到第三行右格，凑满 2×3 网格。
+  Widget _buildPhotoCollageTile() {
+    return _buildTile(
+      accent: AppTheme.chartPalette[5],
+      icon: Icons.auto_awesome_rounded,
+      index: '06',
+      title: '拼图工坊',
+      subtitle: '多图拼接，九宫格长图',
+      statValue: '8',
+      statUnit: '种版式',
+      onTap: _openPhotoCollage,
     );
   }
 

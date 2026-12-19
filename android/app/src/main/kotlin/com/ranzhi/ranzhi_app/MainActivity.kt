@@ -12,7 +12,10 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.os.Environment
+import android.content.ContentValues
 import android.media.MediaMetadataRetriever
 import android.webkit.MimeTypeMap
 import android.os.Build
@@ -53,6 +56,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val UPDATE_CHANNEL = "com.ranzhi.app/update"
     private val CAST_CHANNEL = "com.ranzhi.app/cast"
     private val FILESHARE_CHANNEL = "com.ranzhi.app/fileshare"
+    private val COLLAGE_CHANNEL = "com.ranzhi.app/collage"
 
     private val REQ_EXPORT = 4201
     private val REQ_IMPORT = 4202
@@ -62,6 +66,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val REQ_NOTIF_PERM = 4220
     private val REQ_CAST_PICK = 4230
     private val REQ_FILESHARE_PICK = 4240
+    private val REQ_COLLAGE_STORAGE = 4245
 
     // 导出时暂存待写入的字节与等待中的回调
     private var pendingExportBytes: ByteArray? = null
@@ -89,6 +94,10 @@ class MainActivity : FlutterFragmentActivity() {
     // 文件快传：系统文件选择器结果与后台线程
     private var pendingFileSharePickResult: MethodChannel.Result? = null
     private val fileShareExecutor = Executors.newSingleThreadExecutor()
+    // 拼图工坊：低版本（Android 9 及以下）保存到相册需要先申请存储权限
+    private var pendingCollageSaveResult: MethodChannel.Result? = null
+    private var pendingCollageSavePath: String? = null
+    private var pendingCollageSaveName: String? = null
     @Volatile private var updateDownloading = false
     // 网络变化监听：连上 Wi-Fi 后通知 Flutter 补跑时光记自动备份。
     private var networkReceiverRegistered = false
@@ -204,6 +213,127 @@ class MainActivity : FlutterFragmentActivity() {
         fileShare.setMethodCallHandler { call, result ->
             handleFileShareCall(call, result)
         }
+
+        val collage =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, COLLAGE_CHANNEL)
+        collage.setMethodCallHandler { call, result ->
+            handleCollageCall(call, result)
+        }
+    }
+
+    /** 拼图工坊：把生成的 PNG 保存到系统相册，或交给系统分享面板。 */
+    private fun handleCollageCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "saveToGallery" -> {
+                val path = call.argument<String>("path")
+                val name = call.argument<String>("displayName") ?: "然之拼图.png"
+                if (path.isNullOrBlank()) {
+                    result.error("BAD_ARGS", "缺少图片文件", null)
+                    return
+                }
+                // Android 10+ 走 MediaStore 免权限；9 及以下需要 WRITE_EXTERNAL_STORAGE。
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                    checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    if (pendingCollageSaveResult != null) {
+                        result.error("BUSY", "正在申请存储权限，请稍候", null)
+                        return
+                    }
+                    pendingCollageSaveResult = result
+                    pendingCollageSavePath = path
+                    pendingCollageSaveName = name
+                    requestPermissions(
+                        arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                        REQ_COLLAGE_STORAGE,
+                    )
+                    return
+                }
+                doCollageSave(path, name, result)
+            }
+            "shareFile" -> {
+                val path = call.argument<String>("path")
+                val mime = call.argument<String>("mimeType") ?: "image/png"
+                val title = call.argument<String>("title") ?: "分享拼图"
+                if (path.isNullOrBlank()) {
+                    result.error("BAD_ARGS", "缺少图片文件", null)
+                    return
+                }
+                try {
+                    shareFile(path, mime, title)
+                    result.success(true)
+                } catch (e: Throwable) {
+                    val msg = e.message?.takeIf { it.isNotBlank() } ?: "系统分享失败"
+                    result.error("SHARE_FAILED", msg, null)
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    /** 真正执行相册保存并回传结果（可能发生在权限申请之后）。 */
+    private fun doCollageSave(path: String, name: String, result: MethodChannel.Result) {
+        try {
+            val uri = saveImageToGallery(path, name)
+            result.success(uri)
+        } catch (e: Throwable) {
+            val msg = e.message?.takeIf { it.isNotBlank() }
+                ?: "保存到相册失败，请检查相册权限"
+            result.error("SAVE_FAILED", msg, null)
+        }
+    }
+
+    /**
+     * 通过 MediaStore 把图片写入相册 Pictures/然之拼图。
+     * Android 10+ 用 RELATIVE_PATH + IS_PENDING；低版本用 DATA 列写入绝对路径。
+     */
+    private fun saveImageToGallery(path: String, displayName: String): String {
+        val source = File(path)
+        if (!source.exists()) throw IllegalStateException("图片文件不存在")
+
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(
+                    MediaStore.Images.Media.RELATIVE_PATH,
+                    "${Environment.DIRECTORY_PICTURES}/然之拼图",
+                )
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            } else {
+                @Suppress("DEPRECATION")
+                val Pictures = Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_PICTURES,
+                )
+                val dir = File(Pictures, "然之拼图")
+                dir.mkdirs()
+                @Suppress("DEPRECATION")
+                put(MediaStore.Images.Media.DATA, File(dir, displayName).absolutePath)
+            }
+        }
+
+        val resolver = contentResolver
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val uri = resolver.insert(collection, values)
+            ?: throw IllegalStateException("无法创建相册条目，请检查相册写入权限")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                source.inputStream().use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("无法写入相册")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val done = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, done, null, null)
+            }
+        } catch (e: Throwable) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+            throw e
+        }
+        return uri.toString()
     }
 
     /** 文件快传：选文件走系统选择器，文件服务与 Wi-Fi 能力交给 FileShare。 */
@@ -874,6 +1004,25 @@ class MainActivity : FlutterFragmentActivity() {
             val granted = grantResults.isNotEmpty() &&
                 grantResults[0] == PackageManager.PERMISSION_GRANTED
             res?.success(granted)
+        } else if (requestCode == REQ_COLLAGE_STORAGE) {
+            val res = pendingCollageSaveResult
+            val path = pendingCollageSavePath
+            val name = pendingCollageSaveName
+            pendingCollageSaveResult = null
+            pendingCollageSavePath = null
+            pendingCollageSaveName = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            if (res == null) return
+            if (!granted) {
+                res.error("PERMISSION_DENIED", "未获得相册写入权限，无法保存", null)
+                return
+            }
+            if (path == null) {
+                res.error("BAD_ARGS", "缺少图片文件", null)
+                return
+            }
+            doCollageSave(path, name ?: "然之拼图.png", res)
         }
     }
 

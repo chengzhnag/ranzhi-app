@@ -7,7 +7,7 @@ import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
 
 void main() {
-  testWidgets('工具箱首页展示全部五个模块且不再出现即将上线', (tester) async {
+  testWidgets('工具箱首页展示全部六个模块且不再出现即将上线', (tester) async {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
@@ -48,6 +48,8 @@ void main() {
     expect(find.text('投屏排播'), findsOneWidget);
     expect(find.text('密码库'), findsOneWidget);
     expect(find.text('文件快传'), findsOneWidget);
+    expect(find.text('拼图工坊'), findsOneWidget);
+    expect(find.text('多图拼接，九宫格长图'), findsOneWidget);
     expect(find.text('选文件开服务，局域网下载'), findsOneWidget);
     expect(find.text('本地加密，点开查看'), findsOneWidget);
     expect(find.text('条记录'), findsOneWidget);
@@ -59,16 +61,19 @@ void main() {
     expect(find.byTooltip('锁定密码库'), findsNothing);
     expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
 
-    // 模块按两列网格排列：每行两个，新模块「文件快传」单独在第三行左侧。
+    // 模块按两列网格排列：每行两个，第三行为「文件快传」+「拼图工坊」。
     final moments = tester.getCenter(find.text('时光记'));
     final guides = tester.getCenter(find.text('行迹攻略'));
     final cast = tester.getCenter(find.text('投屏排播'));
     final vault = tester.getCenter(find.text('密码库'));
     final share = tester.getCenter(find.text('文件快传'));
+    final collage = tester.getCenter(find.text('拼图工坊'));
     expect((moments.dy - guides.dy).abs() < 1, isTrue);
     expect((cast.dy - vault.dy).abs() < 1, isTrue);
     expect(cast.dy > moments.dy, isTrue);
     expect(share.dy > cast.dy, isTrue);
+    expect((share.dy - collage.dy).abs() < 1, isTrue);
+    expect(share.dx < collage.dx, isTrue);
     expect(moments.dx < guides.dx, isTrue);
     expect(cast.dx < vault.dx, isTrue);
     expect(
@@ -78,7 +83,8 @@ void main() {
           1,
       isTrue,
     );
-    expect(find.text('05'), findsNWidgets(2));
+    expect(find.text('05'), findsOneWidget);
+    expect(find.text('06'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());

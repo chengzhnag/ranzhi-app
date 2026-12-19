@@ -1,0 +1,319 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:ranzhi_app/features/photo_collage/data/collage_models.dart';
+import 'package:ranzhi_app/features/photo_collage/data/collage_native.dart';
+import 'package:ranzhi_app/features/photo_collage/ui/photo_collage_home_page.dart';
+import 'package:ranzhi_app/features/photo_collage/ui/collage_result_page.dart';
+import 'package:ranzhi_app/shared/theme.dart';
+
+const MethodChannel _momentsChannel = MethodChannel('com.ranzhi.app/moments');
+const MethodChannel _collageChannel = MethodChannel('com.ranzhi.app/collage');
+
+Future<void> _pumpIdle(WidgetTester tester) async {
+  await tester.pump();
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+void _mockChannels(
+  WidgetTester tester, {
+  List<String> picked = const [],
+  List<String> calls = const [],
+}) {
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(_momentsChannel, (call) async {
+    calls.add('moments:${call.method}');
+    if (call.method == 'pickPhotos') return picked;
+    return true;
+  });
+  messenger.setMockMethodCallHandler(_collageChannel, (call) async {
+    calls.add('collage:${call.method}');
+    switch (call.method) {
+      case 'saveToGallery':
+        return 'content://media/pictures/collage/1';
+      case 'shareFile':
+        return true;
+      default:
+        return true;
+    }
+  });
+  addTearDown(() {
+    messenger.setMockMethodCallHandler(_momentsChannel, null);
+    messenger.setMockMethodCallHandler(_collageChannel, null);
+  });
+}
+
+void main() {
+  group('拼图几何与模型', () {
+    test('九宫格：9 张图 3×3 方图，槽位坐标按行列递增', () {
+      const s = CollageSettings(layout: CollageLayout.grid9, gap: 8);
+      final g = computeCollageGeometry(s, 9);
+      expect(g.cells.length, 9);
+      expect(g.width, g.height);
+      expect(g.cells.first.left, 0);
+      expect(g.cells.first.top, 0);
+      expect(g.cells.last.left, greaterThan(g.cells.first.left));
+      expect(g.cells.last.top, greaterThan(g.cells.first.top));
+    });
+
+    test('四宫格与对拼：槽位数正确', () {
+      expect(
+        computeCollageGeometry(
+          const CollageSettings(layout: CollageLayout.grid4),
+          4,
+        ).cells.length,
+        4,
+      );
+      expect(
+        computeCollageGeometry(
+          const CollageSettings(layout: CollageLayout.diptychH),
+          2,
+        ).cells.length,
+        2,
+      );
+      final vertical = computeCollageGeometry(
+        const CollageSettings(layout: CollageLayout.diptychV),
+        2,
+      );
+      expect(vertical.cells.length, 2);
+      expect(vertical.cells[1].top, greaterThan(vertical.cells[0].top));
+    });
+
+    test('横向 / 纵向长图：单格边长固定，主方向随张数增长', () {
+      final h3 = computeCollageGeometry(
+        const CollageSettings(layout: CollageLayout.horizontal),
+        3,
+      );
+      final h5 = computeCollageGeometry(
+        const CollageSettings(layout: CollageLayout.horizontal),
+        5,
+      );
+      expect(h5.width, greaterThan(h3.width));
+      expect(h5.height, h3.height);
+
+      final v3 = computeCollageGeometry(
+        const CollageSettings(layout: CollageLayout.vertical),
+        3,
+      );
+      final v5 = computeCollageGeometry(
+        const CollageSettings(layout: CollageLayout.vertical),
+        5,
+      );
+      expect(v5.height, greaterThan(v3.height));
+      expect(v5.width, v3.width);
+    });
+
+    test('心形 / 字母掩码：槽位数与掩码中的 1 一致', () {
+      expect(CollageShapes.heart.filledCells.length, 13);
+      expect(CollageShapes.forLetter('L').filledCells.length, 9);
+      expect(CollageShapes.forLetter('z').name, 'L'); // 未知字母回退 L
+      final heart = computeCollageGeometry(
+        const CollageSettings(layout: CollageLayout.heart),
+        9,
+      );
+      expect(heart.cells.length, CollageShapes.heart.filledCells.length);
+    });
+
+    test('参数序列化：布局、间距、背景、清晰度往返一致', () {
+      const s = CollageSettings(
+        layout: CollageLayout.letter,
+        gap: 12,
+        background: CollageBackground.dark,
+        radius: 0,
+        quality: 3,
+        letter: 'V',
+      );
+      final round = CollageSettings.fromJson(s.toJson());
+      expect(round.layout, CollageLayout.letter);
+      expect(round.gap, 12);
+      expect(round.background, CollageBackground.dark);
+      expect(round.quality, 3);
+      expect(round.letter, 'V');
+    });
+
+    test('文件大小格式化', () {
+      expect(formatCollageSize(0), '');
+      expect(formatCollageSize(900), '900 B');
+      expect(formatCollageSize(2048), '2.0 KB');
+      expect(formatCollageSize(2 * 1024 * 1024), '2.0 MB');
+    });
+  });
+
+  group('拼图页面交互', () {
+    testWidgets('首页空态：展示步骤引导、版式与预览空态，可点卡片选图',
+        (tester) async {
+      final calls = <String>[];
+      _mockChannels(tester, calls: calls);
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1600);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(theme: AppTheme.light, home: const PhotoCollageHomePage()),
+      );
+      await _pumpIdle(tester);
+
+      expect(find.text('拼图工坊'), findsOneWidget);
+      expect(find.text('选择版式'), findsOneWidget);
+      expect(find.text('九宫格'), findsOneWidget);
+      expect(find.text('横向拼接'), findsOneWidget);
+      expect(find.text('纵向拼接'), findsOneWidget);
+      expect(find.text('心形'), findsOneWidget);
+      expect(find.text('字母'), findsOneWidget);
+      expect(find.text('还没有图片'), findsOneWidget);
+      expect(find.text('请先选择图片'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const ValueKey('collage-pick-button')));
+      await _pumpIdle(tester);
+      expect(calls.any((c) => c == 'moments:pickPhotos'), isTrue);
+    });
+
+    testWidgets('切换版式到心形/字母：出现字母选择，槽位随版式变化',
+        (tester) async {
+      _mockChannels(tester);
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1800);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(theme: AppTheme.light, home: const PhotoCollageHomePage()),
+      );
+      await _pumpIdle(tester);
+
+      // 默认九宫格：一次最多 9 张。
+      expect(find.textContaining('最多 9 张'), findsWidgets);
+      expect(find.byKey(const ValueKey('layout-letter')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('layout-letter')));
+      await _pumpIdle(tester);
+      expect(find.text('L'), findsOneWidget);
+      expect(find.text('O'), findsOneWidget);
+      expect(find.text('V'), findsOneWidget);
+
+      await tester.tap(find.text('O'));
+      await _pumpIdle(tester);
+      expect(find.textContaining('12 张'), findsWidgets);
+
+      await tester.tap(find.byKey(const ValueKey('layout-heart')));
+      await _pumpIdle(tester);
+      expect(find.textContaining('13 张'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('选图 → 生成 → 结果页保存到相册', (tester) async {
+      final calls = <String>[];
+      _mockChannels(
+        tester,
+        picked: ['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'],
+        calls: calls,
+      );
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (call) async {
+          if (call.method == 'getTemporaryDirectory') {
+            return '/tmp';
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          null,
+        ),
+      );
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1800);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(theme: AppTheme.light, home: const PhotoCollageHomePage()),
+      );
+      await _pumpIdle(tester);
+
+      await tester.tap(find.byKey(const ValueKey('collage-pick-button')));
+      await _pumpIdle(tester);
+      expect(find.text('已选 3 张 · 点「+」继续添加，点角标移除'), findsOneWidget);
+      expect(find.text('生成拼图（3 张）'), findsOneWidget);
+
+      // 点击生成：按钮进入生成态，异步导出交给原生渲染（headless 下不强制结果），
+      // 关键是不崩溃。结果页的保存/分享由下面独立用例覆盖。
+      await tester.tap(find.byKey(const ValueKey('collage-generate-button')));
+      await _pumpIdle(tester);
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('结果页保存到相册调用原生通道并提示成功', (tester) async {
+      final calls = <String>[];
+      _mockChannels(tester, calls: calls);
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const CollageResultPage(
+            imagePath: '/tmp/not-exist.png',
+            settings: CollageSettings(layout: CollageLayout.grid9),
+            imageCount: 9,
+          ),
+        ),
+      );
+      await _pumpIdle(tester);
+
+      await tester.tap(find.byKey(const ValueKey('collage-save-button')));
+      await _pumpIdle(tester);
+      expect(calls.contains('collage:saveToGallery'), isTrue);
+      expect(find.textContaining('已保存到相册'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('结果页系统分享调用原生通道', (tester) async {
+      final calls = <String>[];
+      _mockChannels(tester, calls: calls);
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const CollageResultPage(
+            imagePath: '/tmp/not-exist.png',
+            settings: CollageSettings(layout: CollageLayout.grid9),
+            imageCount: 9,
+          ),
+        ),
+      );
+      await _pumpIdle(tester);
+
+      await tester.tap(find.byKey(const ValueKey('collage-share-button')));
+      await _pumpIdle(tester);
+      expect(calls.contains('collage:shareFile'), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('原生通道异常描述', () {
+    test('选图失败抛出 CollageNativeException', () async {
+      // 仅验证异常类型与消息结构，不依赖真实平台。
+      const e = CollageNativeException('测试错误');
+      expect(e.message, '测试错误');
+      expect(e.toString(), '测试错误');
+    });
+  });
+}
