@@ -77,6 +77,12 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
       _result = msg;
       _resultOk = ok;
     });
+    // 操作按钮在页面中下部，结果提示可能在屏幕外，额外用提示条即时反馈。
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
+      );
   }
 
   Future<void> _backup() async {
@@ -419,7 +425,9 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              '每次保存、修改或删除攻略后，自动备份一次；失败不影响本机使用',
+                              account == null
+                                  ? '请先配置 WebDAV 服务器，配置完成后才能开启自动备份'
+                                  : '每次保存、修改或删除攻略后，自动备份一次；失败不影响本机使用',
                               style: TextStyle(
                                 fontSize: 11,
                                 height: 1.45,
@@ -431,7 +439,9 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
                       ),
                       Switch(
                         value: _store.autoBackup,
-                        onChanged: _busy == null ? _setAutoBackup : null,
+                        onChanged: (_busy == null && account != null)
+                            ? _setAutoBackup
+                            : null,
                       ),
                     ],
                   ),

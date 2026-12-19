@@ -114,22 +114,26 @@ void main() {
     await tester.tap(splitLabel);
     await tester.pumpAndSettle();
 
-    // 进入拆节编辑页：默认名称与描述已按选区带出。
-    expect(find.text('拆出一节'), findsWidgets);
-    final editFields = find.byType(TextField);
-    expect(editFields, findsNWidgets(2));
+    // 底部弹出拆节面板（不用离开粘贴页）：默认名称与描述已按选区带出。
+    expect(find.text('拆出一节'), findsOneWidget);
+    final sheetFields = find.descendant(
+      of: find.byType(BottomSheet),
+      matching: find.byType(TextField),
+    );
+    expect(sheetFields, findsNWidgets(2));
     expect(
-      tester.widget<TextField>(editFields.at(0)).controller!.text,
+      tester.widget<TextField>(sheetFields.at(0)).controller!.text,
       '西湖断桥',
     );
     expect(
-      tester.widget<TextField>(editFields.at(1)).controller!.text,
+      tester.widget<TextField>(sheetFields.at(1)).controller!.text,
       contains('早上人少'),
     );
 
-    // 确认拆出 -> 回到粘贴页：草稿里有 1 节，原文里该段已被移走。
+    // 确认拆出 -> 面板关闭回到粘贴页：草稿里有 1 节，原文里该段已被移走。
     await tester.tap(find.text('拆出此节'));
     await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
     expect(find.textContaining('已拆出的节（1）'), findsOneWidget);
     expect(find.text('西湖断桥'), findsWidgets);
     final remainField = tester.widget<TextField>(find.byType(TextField).at(1));
@@ -153,6 +157,64 @@ void main() {
 
     // 清掉测试写入的内存数据，避免影响其他测试。
     await store.deleteGuide(saved.id);
+  });
+
+  testWidgets('粘贴页有未保存内容时返回会先确认', (tester) async {
+    tester.binding.window.physicalSizeTestValue = const Size(390, 844);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(ctx).push(
+                MaterialPageRoute(builder: (_) => const GuidePastePage()),
+              ),
+              child: const Text('打开粘贴页'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('打开粘贴页'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(1), '还没拆的攻略原文');
+    await tester.pump();
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('离开这次拆节？'), findsOneWidget);
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('粘贴攻略文本'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('离开'));
+    await tester.pumpAndSettle();
+    expect(find.text('打开粘贴页'), findsOneWidget);
+  });
+
+  test('删除攻略后可通过 restoreGuide 原样恢复', () async {
+    final store = TravelGuideStore.instance;
+    await store.ensureLoaded();
+    final guide = await store.createGuide(
+      title: '待撤销的攻略',
+      sections: [GuideSection(id: 'x1', name: '地点一', description: '说明')],
+    );
+    await store.deleteGuide(guide.id);
+    expect(store.guideById(guide.id), isNull);
+
+    await store.restoreGuide(guide);
+    expect(store.guideById(guide.id), isNotNull);
+    expect(store.guideById(guide.id)!.sections.first.name, '地点一');
+
+    await store.deleteGuide(guide.id);
   });
 
   testWidgets('旅游攻略DIY 首页空态与新建按钮正常显示', (tester) async {

@@ -45,15 +45,6 @@ class _GuideHomePageState extends State<GuideHomePage> {
     return '${t.year}-${t.month}-${t.day} $hm';
   }
 
-  void _toast(String msg) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(msg), duration: const Duration(seconds: 3)),
-      );
-  }
-
   Future<void> _newGuide() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const GuidePastePage()),
@@ -61,9 +52,13 @@ class _GuideHomePageState extends State<GuideHomePage> {
   }
 
   Future<void> _openGuide(TravelGuide guide) async {
-    await Navigator.of(context).push(
+    final deleted = await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => GuideDetailPage(guideId: guide.id)),
     );
+    // 在详情页删除了这份攻略时，回到首页仍可撤销。
+    if (deleted == true && mounted && _store.guideById(guide.id) == null) {
+      _showDeletedUndo(guide);
+    }
   }
 
   Future<void> _openSync() async {
@@ -104,7 +99,27 @@ class _GuideHomePageState extends State<GuideHomePage> {
     );
     if (ok != true) return;
     await _store.deleteGuide(guide.id);
-    if (mounted) _toast('已删除「${guide.title}」');
+    if (!mounted) return;
+    _showDeletedUndo(guide);
+  }
+
+  /// 删除攻略后弹出带「撤销」的提示条，误删也能一键恢复。
+  void _showDeletedUndo(TravelGuide guide) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已删除「${guide.title}」'),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              _store.restoreGuide(guide);
+            },
+          ),
+        ),
+      );
   }
 
   void _onCardAction(TravelGuide guide, String action) {

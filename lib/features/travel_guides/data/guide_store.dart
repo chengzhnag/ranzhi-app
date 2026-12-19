@@ -235,6 +235,16 @@ class TravelGuideStore extends ChangeNotifier {
     _fireLocalMutation();
   }
 
+  /// 把刚删除的攻略放回列表（提示条「撤销」用），保持原来的修改时间。
+  Future<void> restoreGuide(TravelGuide guide) async {
+    await ensureLoaded();
+    if (guideById(guide.id) != null) return;
+    _guides.add(guide);
+    await _persist();
+    notifyListeners();
+    _fireLocalMutation();
+  }
+
   /// 在攻略末尾追加若干节（粘贴拆节后保存用）。
   Future<void> addSections(
     String guideId,

@@ -4,17 +4,6 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/guide_models.dart';
 
-/// 单节编辑页的返回结果：保存返回 [section]，删除返回 [deleted] = true。
-class GuideSectionEditResult {
-  final GuideSection? section;
-  final bool deleted;
-
-  const GuideSectionEditResult({
-    this.section,
-    this.deleted = false,
-  });
-}
-
 /// 编辑一节「地点 + 描述」：新增、修改、粘贴拆节时都用这一页。
 class GuideSectionEditorPage extends StatefulWidget {
   final GuideSection? section;

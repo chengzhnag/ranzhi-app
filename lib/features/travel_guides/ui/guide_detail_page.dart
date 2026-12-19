@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
@@ -156,7 +157,27 @@ class _GuideDetailPageState extends State<GuideDetailPage> {
     if (ok != true) return;
     await _store.deleteGuide(widget.guideId);
     if (!mounted) return;
-    Navigator.of(context).pop();
+    // 带结果返回，让上一页（首页）能弹出「撤销」提示条。
+    Navigator.of(context).pop(true);
+  }
+
+  /// 把当前攻略拼成纯文本复制到剪贴板，方便直接粘贴发给同行的人。
+  Future<void> _copyText() async {
+    final guide = _store.guideById(widget.guideId);
+    if (guide == null) return;
+    if (guide.sections.isEmpty) {
+      _toast('攻略里还没有地点，先添加一节再复制');
+      return;
+    }
+    final b = StringBuffer(guide.title);
+    for (var i = 0; i < guide.sections.length; i++) {
+      final s = guide.sections[i];
+      b.write('\n${i + 1}. ${s.name}');
+      final desc = s.description.trim();
+      if (desc.isNotEmpty) b.write('\n$desc');
+    }
+    await Clipboard.setData(ClipboardData(text: b.toString()));
+    if (mounted) _toast('已复制攻略文字，可直接粘贴发给同行的人');
   }
 
   Future<void> _exportImage() async {
@@ -183,6 +204,9 @@ class _GuideDetailPageState extends State<GuideDetailPage> {
     switch (action) {
       case 'rename':
         await _rename();
+        break;
+      case 'copy':
+        await _copyText();
         break;
       case 'sync':
         await _openSync();
@@ -289,6 +313,7 @@ class _GuideDetailPageState extends State<GuideDetailPage> {
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                           itemCount: sections.length,
                           onReorder: (oldIndex, newIndex) {
+                            HapticFeedback.selectionClick();
                             _store.reorderSections(
                               widget.guideId,
                               oldIndex,
@@ -478,6 +503,7 @@ class _DetailMenu extends StatelessWidget {
       onSelected: onSelected,
       itemBuilder: (ctx) => [
         _item('rename', Icons.edit_outlined, '重命名攻略', AppTheme.ink),
+        _item('copy', Icons.copy_all_rounded, '复制攻略文字', AppTheme.ink),
         _item('sync', Icons.cloud_outlined, '云同步与备份', AppTheme.ink),
         const PopupMenuDivider(height: 6),
         _item('delete', Icons.delete_outline_rounded, '删除攻略', AppTheme.error),

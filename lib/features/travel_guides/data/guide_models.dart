@@ -111,3 +111,14 @@ Map<String, String> deriveSectionFromSelection(String raw) {
   }
   return <String, String>{'name': name, 'description': desc};
 }
+
+/// 单节编辑结果：保存返回 [section]，删除返回 [deleted] = true。
+class GuideSectionEditResult {
+  final GuideSection? section;
+  final bool deleted;
+
+  const GuideSectionEditResult({
+    this.section,
+    this.deleted = false,
+  });
+}

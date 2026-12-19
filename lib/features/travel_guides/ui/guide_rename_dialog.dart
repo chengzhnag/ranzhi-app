@@ -23,11 +23,17 @@ class _GuideRenameDialog extends StatefulWidget {
 
 class _GuideRenameDialogState extends State<_GuideRenameDialog> {
   late final TextEditingController _controller;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialTitle);
+    // 默认全选原名，直接输入就能替换，不用先手动清空。
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _controller.text.length,
+    );
   }
 
   @override
@@ -38,7 +44,10 @@ class _GuideRenameDialogState extends State<_GuideRenameDialog> {
 
   void _submit() {
     final val = _controller.text.trim();
-    if (val.isEmpty) return;
+    if (val.isEmpty) {
+      setState(() => _error = '名称不能为空');
+      return;
+    }
     Navigator.of(context).pop(val);
   }
 
@@ -50,10 +59,14 @@ class _GuideRenameDialogState extends State<_GuideRenameDialog> {
         controller: _controller,
         autofocus: true,
         maxLength: 40,
-        decoration: const InputDecoration(
+        decoration: InputDecoration(
           hintText: '攻略名称',
           counterText: '',
+          errorText: _error,
         ),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
         onSubmitted: (_) => _submit(),
       ),
       actions: [

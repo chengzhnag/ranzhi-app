@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/guide_models.dart';
 import '../data/guide_store.dart';
 import 'guide_detail_page.dart';
-import 'guide_section_editor_page.dart';
+import 'guide_section_sheet.dart';
 
 /// 粘贴拆分页：整段粘贴攻略原文，手动划线选中想去的一段，拆成一节。
 ///  - [guideId] 为 null：新建一份攻略（保存后进入详情页）；
@@ -29,6 +30,7 @@ class _GuidePastePageState extends State<GuidePastePage> {
   TextSelection? _lastSelection;
   String _lastText = '';
   int _selectedChars = 0;
+  bool _hasText = false;
   bool _saving = false;
 
   bool get _isAppend => widget.guideId != null;
@@ -75,9 +77,17 @@ class _GuidePastePageState extends State<GuidePastePage> {
     }
     final active = _activeSelection();
     final count = active == null ? 0 : (active.end - active.start);
-    if (count != _selectedChars && mounted) {
-      setState(() => _selectedChars = count);
+    final hasText = text.trim().isNotEmpty;
+    var changed = false;
+    if (count != _selectedChars) {
+      _selectedChars = count;
+      changed = true;
     }
+    if (hasText != _hasText) {
+      _hasText = hasText;
+      changed = true;
+    }
+    if (changed && mounted) setState(() {});
   }
 
   TextSelection? _activeSelection() {
@@ -122,18 +132,15 @@ class _GuidePastePageState extends State<GuidePastePage> {
       return;
     }
     FocusScope.of(context).unfocus();
-    final result = await Navigator.of(context).push<GuideSectionEditResult>(
-      MaterialPageRoute(
-        builder: (_) => GuideSectionEditorPage(
-          section: GuideSection(
-            id: newGuideId('s'),
-            name: defaultName,
-            description: defaults['description'] ?? '',
-          ),
-          pageTitle: '拆出一节',
-          confirmLabel: '拆出此节',
-        ),
+    final result = await showGuideSectionSheet(
+      context,
+      section: GuideSection(
+        id: newGuideId('s'),
+        name: defaultName,
+        description: defaults['description'] ?? '',
       ),
+      title: '拆出一节',
+      confirmLabel: '拆出此节',
     );
     if (!mounted) return;
     final section = result?.section;
@@ -158,17 +165,15 @@ class _GuidePastePageState extends State<GuidePastePage> {
       _draft.add(section);
       _selectedChars = 0;
     });
+    HapticFeedback.selectionClick();
   }
 
   Future<void> _addManualSection() async {
     FocusScope.of(context).unfocus();
-    final result = await Navigator.of(context).push<GuideSectionEditResult>(
-      MaterialPageRoute(
-        builder: (_) => const GuideSectionEditorPage(
-          pageTitle: '添加一节',
-          confirmLabel: '添加',
-        ),
-      ),
+    final result = await showGuideSectionSheet(
+      context,
+      title: '添加一节',
+      confirmLabel: '添加',
     );
     final section = result?.section;
     if (!mounted || section == null) return;
@@ -179,18 +184,100 @@ class _GuidePastePageState extends State<GuidePastePage> {
     if (index < 0 || index >= _draft.length) return;
     FocusScope.of(context).unfocus();
     final current = _draft[index];
-    final result = await Navigator.of(context).push<GuideSectionEditResult>(
-      MaterialPageRoute(
-        builder: (_) => GuideSectionEditorPage(
-          section: current,
-          pageTitle: '编辑地点',
-          confirmLabel: '保存',
-        ),
-      ),
+    final result = await showGuideSectionSheet(
+      context,
+      section: current,
+      title: '编辑地点',
+      confirmLabel: '保存',
     );
     final section = result?.section;
     if (!mounted || section == null) return;
     setState(() => _draft[index] = section);
+  }
+
+  /// 从系统剪贴板读取文字，插入到光标处（没有光标则追加到末尾）。
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final clip = data?.text ?? '';
+    if (clip.trim().isEmpty) {
+      _toast('剪贴板里没有可粘贴的文字');
+      return;
+    }
+    final cur = _textCtrl.text;
+    final sel = _textCtrl.selection;
+    final start = sel.isValid ? sel.start.clamp(0, cur.length) : cur.length;
+    final end = sel.isValid ? sel.end.clamp(0, cur.length) : cur.length;
+    final next = cur.replaceRange(start, end, clip);
+    _textCtrl.value = TextEditingValue(
+      text: next,
+      selection: TextSelection.collapsed(offset: start + clip.length),
+    );
+    _toast('已粘贴 ${clip.trim().length} 个字，长按划线即可拆节');
+  }
+
+  /// 清空原文，附带撤销，避免误点丢失粘贴好的长攻略。
+  void _clearRawText() {
+    final oldText = _textCtrl.text;
+    if (oldText.isEmpty) return;
+    _textCtrl.value = const TextEditingValue(
+      text: '',
+      selection: TextSelection.collapsed(offset: 0),
+    );
+    _lastSelection = null;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('已清空原文'),
+          duration: const Duration(seconds: 3),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              if (!mounted) return;
+              _textCtrl.value = TextEditingValue(
+                text: oldText,
+                selection: const TextSelection.collapsed(offset: 0),
+              );
+            },
+          ),
+        ),
+      );
+  }
+
+  /// 离开前提醒：已拆出的节和没拆完的原文都不会保存。
+  Future<bool> _handleWillPop() async {
+    if (_saving) return false;
+    final hasDraft = _draft.isNotEmpty;
+    final hasRemaining = _textCtrl.text.trim().isNotEmpty;
+    if (!hasDraft && !hasRemaining) return true;
+    final String content;
+    if (hasDraft && hasRemaining) {
+      content = '已拆出的 ${_draft.length} 节和还没拆完的原文都不会保存，确定离开吗？';
+    } else if (hasDraft) {
+      content = '已拆出的 ${_draft.length} 节还没有保存，确定离开吗？';
+    } else {
+      content = '粘贴的原文还没拆成节，返回后不会保留，确定离开吗？';
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('离开这次拆节？'),
+        content: Text(content),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('继续编辑'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(primary: AppTheme.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('离开'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   void _removeDraft(int index) {
@@ -283,183 +370,205 @@ class _GuidePastePageState extends State<GuidePastePage> {
 
   @override
   Widget build(BuildContext context) {
-    final guideTitle =
-        _isAppend ? (_store.guideById(widget.guideId!)?.title ?? '攻略') : '';
+    final appendGuide = _isAppend ? _store.guideById(widget.guideId!) : null;
     final hasSelection = _selectedChars > 0;
-    return RzScaffold(
-      eyebrow: '旅游攻略DIY',
-      title: _isAppend ? '继续添加地点' : '粘贴攻略文本',
-      caption: _isAppend ? '拆出的节会追加到「$guideTitle」末尾' : '整段粘贴文字，划线选中想去的部分拆成一节节',
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-              children: [
-                if (!_isAppend) ...[
-                  const RzSectionTitle(
-                    title: '攻略名称',
-                    subtitle: '可留空，默认用「我的攻略 + 日期」',
-                  ),
-                  TextField(
-                    controller: _titleCtrl,
-                    maxLength: 40,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      hintText: '给这份攻略起个名字',
-                      counterText: '',
+    return WillPopScope(
+      onWillPop: _handleWillPop,
+      child: RzScaffold(
+        eyebrow: '旅游攻略DIY',
+        title: _isAppend ? '继续添加地点' : '粘贴攻略文本',
+        caption: _isAppend
+            ? '已有 ${appendGuide?.sections.length ?? 0} 节 · 拆出的节会追加到「${appendGuide?.title ?? '攻略'}」末尾'
+            : '整段粘贴文字，划线选中想去的部分拆成一节节',
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                children: [
+                  if (!_isAppend) ...[
+                    const RzSectionTitle(
+                      title: '攻略名称',
+                      subtitle: '可留空，默认用「我的攻略 + 日期」',
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                const RzInfoNote(
-                  tone: RzNoteTone.accent,
-                  text:
-                      '整段粘贴攻略文字后，长按划线选中想去的一段，点下方「拆成这一节」；确认后这段文字会从原文移走，剩下的可以继续划线拆节。',
-                ),
-                const SizedBox(height: 16),
-                const RzSectionTitle(
-                  title: '攻略原文',
-                  subtitle: 'AI 生成的、网上找的攻略都可以直接整段粘贴',
-                ),
-                TextField(
-                  controller: _textCtrl,
-                  focusNode: _textFocus,
-                  onTap: () {
-                    // 单击重新放置光标时取消旧选区，底部按钮回到未选状态。
-                    if (_lastSelection != null) {
-                      _lastSelection = null;
-                      if (mounted) setState(() => _selectedChars = 0);
-                    }
-                  },
-                  minLines: 10,
-                  maxLines: null,
-                  keyboardType: TextInputType.multiline,
-                  decoration: const InputDecoration(
-                    hintText: '把攻略文字粘贴到这里，然后长按划线选择想去的一段…',
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      child: RzSectionTitle(
-                        title: '已拆出的节（${_draft.length}）',
-                        subtitle: _draft.isEmpty
-                            ? '拆出的地点会先放在这里，可点进去修改'
-                            : '按拆出顺序排列，保存后可在详情页拖动排序',
+                    TextField(
+                      controller: _titleCtrl,
+                      maxLength: 40,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        hintText: '给这份攻略起个名字',
+                        counterText: '',
                       ),
                     ),
-                    TextButton.icon(
-                      onPressed: _saving ? null : _addManualSection,
-                      icon: const Icon(Icons.add_rounded, size: 17),
-                      label: const Text('手动新增'),
-                    ),
+                    const SizedBox(height: 16),
                   ],
-                ),
-                if (_draft.isEmpty)
-                  RzSheet(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 18),
-                    child: Row(
-                      children: [
-                        RzIconBadge(
-                          icon: Icons.content_cut_rounded,
-                          size: 34,
-                          color: AppTheme.faint,
+                  const RzInfoNote(
+                    tone: RzNoteTone.accent,
+                    text:
+                        '整段粘贴攻略文字后，长按划线选中想去的一段，点下方「拆成这一节」；确认后这段文字会从原文移走，剩下的可以继续划线拆节。',
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: RzSectionTitle(
+                          title: '攻略原文',
+                          subtitle: 'AI 生成的、网上找的攻略都可以直接整段粘贴',
                         ),
-                        const SizedBox(width: 11),
-                        Expanded(
-                          child: Text(
-                            '还没有拆出内容。在上面的原文里长按划线选中一段文字试试。',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.5,
-                              color: AppTheme.muted,
+                      ),
+                      TextButton.icon(
+                        onPressed: _saving
+                            ? null
+                            : (_hasText ? _clearRawText : _pasteFromClipboard),
+                        icon: Icon(
+                          _hasText
+                              ? Icons.clear_all_rounded
+                              : Icons.content_paste_rounded,
+                          size: 17,
+                        ),
+                        label: Text(_hasText ? '清空' : '粘贴剪贴板'),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    controller: _textCtrl,
+                    focusNode: _textFocus,
+                    onTap: () {
+                      // 单击重新放置光标时取消旧选区，底部按钮回到未选状态。
+                      if (_lastSelection != null) {
+                        _lastSelection = null;
+                        if (mounted) setState(() => _selectedChars = 0);
+                      }
+                    },
+                    minLines: 10,
+                    maxLines: null,
+                    keyboardType: TextInputType.multiline,
+                    decoration: const InputDecoration(
+                      hintText: '把攻略文字粘贴到这里，然后长按划线选择想去的一段…',
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: RzSectionTitle(
+                          title: '已拆出的节（${_draft.length}）',
+                          subtitle: _draft.isEmpty
+                              ? '拆出的地点会先放在这里，可点进去修改'
+                              : '按拆出顺序排列，保存后可在详情页拖动排序',
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: _saving ? null : _addManualSection,
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('手动新增'),
+                      ),
+                    ],
+                  ),
+                  if (_draft.isEmpty)
+                    RzSheet(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 18),
+                      child: Row(
+                        children: [
+                          RzIconBadge(
+                            icon: Icons.content_cut_rounded,
+                            size: 34,
+                            color: AppTheme.faint,
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Text(
+                              '还没有拆出内容。在上面的原文里长按划线选中一段文字试试。',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                height: 1.5,
+                                color: AppTheme.muted,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  for (var i = 0; i < _draft.length; i++) ...[
-                    _DraftSectionCard(
-                      index: i,
-                      section: _draft[i],
-                      onTap: _saving ? null : () => _editDraft(i),
-                      onRemove: _saving ? null : () => _removeDraft(i),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-              ],
-            ),
-          ),
-          // 操作区放在 body 内，键盘弹出时也会被顶在键盘上方，方便划选后直接拆节。
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-            decoration: BoxDecoration(
-              color: AppTheme.background,
-              border: Border(
-                top: BorderSide(color: AppTheme.hairline),
+                        ],
+                      ),
+                    )
+                  else
+                    for (var i = 0; i < _draft.length; i++) ...[
+                      _DraftSectionCard(
+                        index: i,
+                        section: _draft[i],
+                        onTap: _saving ? null : () => _editDraft(i),
+                        onRemove: _saving ? null : () => _removeDraft(i),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                ],
               ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(46),
-                    primary: hasSelection ? AppTheme.primary : AppTheme.muted,
-                    side: BorderSide(
-                      color: hasSelection
-                          ? AppTheme.primary.withOpacity(0.55)
-                          : AppTheme.hairlineStrong,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  onPressed: _saving ? null : _splitSelection,
-                  icon: Icon(
-                    Icons.content_cut_rounded,
-                    size: 17,
-                    color: hasSelection ? AppTheme.primary : AppTheme.faint,
-                  ),
-                  label: Text(
-                    hasSelection
-                        ? '拆成这一节（已选 $_selectedChars 字）'
-                        : '先在原文里划线选中一段文字',
-                  ),
+            // 操作区放在 body 内，键盘弹出时也会被顶在键盘上方，方便划选后直接拆节。
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+              decoration: BoxDecoration(
+                color: AppTheme.background,
+                border: Border(
+                  top: BorderSide(color: AppTheme.hairline),
                 ),
-                const SizedBox(height: 8),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(46),
+                      primary: hasSelection ? AppTheme.primary : AppTheme.muted,
+                      side: BorderSide(
+                        color: hasSelection
+                            ? AppTheme.primary.withOpacity(0.55)
+                            : AppTheme.hairlineStrong,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: _saving ? null : _splitSelection,
+                    icon: Icon(
+                      Icons.content_cut_rounded,
+                      size: 17,
+                      color: hasSelection ? AppTheme.primary : AppTheme.faint,
+                    ),
+                    label: Text(
+                      hasSelection
+                          ? '拆成这一节（已选 $_selectedChars 字）'
+                          : '先在原文里划线选中一段文字',
                     ),
                   ),
-                  onPressed: _saving ? null : _save,
-                  icon: _saving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(Colors.white),
-                          ),
-                        )
-                      : const Icon(Icons.save_outlined, size: 18),
-                  label: Text(
-                    _saving ? '保存中…' : '保存攻略（已拆 ${_draft.length} 节）',
+                  const SizedBox(height: 8),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    onPressed: _saving ? null : _save,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(Colors.white),
+                            ),
+                          )
+                        : const Icon(Icons.save_outlined, size: 18),
+                    label: Text(
+                      _saving ? '保存中…' : '保存攻略（已拆 ${_draft.length} 节）',
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
