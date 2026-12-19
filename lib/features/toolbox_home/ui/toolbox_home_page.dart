@@ -11,6 +11,7 @@ import '../../moments/ui/moments_home_page.dart';
 import '../../travel_guides/data/guide_store.dart';
 import '../../cast/data/cast_store.dart';
 import '../../cast/ui/cast_home_page.dart';
+import '../../file_share/ui/file_share_home_page.dart';
 import '../../travel_guides/ui/guide_home_page.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
@@ -20,7 +21,7 @@ import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部四个模块（时光记、行迹攻略、投屏排播、密码库），四个模块等权重呈现，
+/// 全部五个模块（时光记、行迹攻略、投屏排播、密码库、文件快传），等权重呈现，
 /// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
 /// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
@@ -244,6 +245,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _openFileShare() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const FileShareHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.of(context).padding.top;
@@ -291,6 +299,18 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(child: _buildVaultTile()),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          RzReveal(
+            delayMs: 220,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _buildFileShareTile()),
+                const SizedBox(width: 10),
+                const Expanded(child: SizedBox.shrink()),
               ],
             ),
           ),
@@ -524,7 +544,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '04',
+                '05',
                 style: TextStyle(
                   fontFamily: AppTheme.mono,
                   fontSize: 7,
@@ -607,6 +627,20 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       statValue: count != null ? '$count' : '—',
       statUnit: '条记录',
       onTap: _openVault,
+    );
+  }
+
+  /// 文件快传：2×2 网格卡（第 5 个模块，与前面卡片同宽）。
+  Widget _buildFileShareTile() {
+    return _buildTile(
+      accent: AppTheme.chartPalette[4],
+      icon: Icons.swap_horiz_rounded,
+      index: '05',
+      title: '文件快传',
+      subtitle: '选文件开服务，局域网下载',
+      statValue: 'Wi-Fi',
+      statUnit: '直传',
+      onTap: _openFileShare,
     );
   }
 

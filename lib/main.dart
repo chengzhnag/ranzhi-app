@@ -7,6 +7,7 @@ import 'app.dart';
 import 'core/storage/secure_store.dart';
 import 'core/utils/error_reporter.dart';
 import 'features/cast/data/cast_native.dart';
+import 'features/file_share/data/file_share_native.dart';
 import 'features/moments/data/moments_store.dart';
 import 'features/moments/data/moments_sync.dart';
 import 'features/moments/data/moments_auto_backup_watcher.dart';
@@ -73,6 +74,9 @@ void main() {
 
     // 投屏排播：注册原生回调（通知栏「停止投屏」按钮）。
     CastNative.installHandler();
+
+    // 文件快传：注册原生回调（通知栏「停止传递」按钮）。
+    FileShareNative.installHandler();
 
     runApp(const RanzhiApp());
     // 首帧完成后，未捕获异常不再整屏接管界面（只记录日志 + 轻提示）。

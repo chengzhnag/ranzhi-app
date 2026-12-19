@@ -14,6 +14,7 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.media.MediaMetadataRetriever
+import android.webkit.MimeTypeMap
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -29,6 +30,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
@@ -50,6 +52,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val MOMENTS_CHANNEL = "com.ranzhi.app/moments"
     private val UPDATE_CHANNEL = "com.ranzhi.app/update"
     private val CAST_CHANNEL = "com.ranzhi.app/cast"
+    private val FILESHARE_CHANNEL = "com.ranzhi.app/fileshare"
 
     private val REQ_EXPORT = 4201
     private val REQ_IMPORT = 4202
@@ -58,6 +61,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val REQ_MOMENTS_PICK = 4213
     private val REQ_NOTIF_PERM = 4220
     private val REQ_CAST_PICK = 4230
+    private val REQ_FILESHARE_PICK = 4240
 
     // 导出时暂存待写入的字节与等待中的回调
     private var pendingExportBytes: ByteArray? = null
@@ -82,6 +86,9 @@ class MainActivity : FlutterFragmentActivity() {
     private var updateChannel: MethodChannel? = null
     // 投屏排播：系统视频选择器结果与通道
     private var pendingCastPickResult: MethodChannel.Result? = null
+    // 文件快传：系统文件选择器结果与后台线程
+    private var pendingFileSharePickResult: MethodChannel.Result? = null
+    private val fileShareExecutor = Executors.newSingleThreadExecutor()
     @Volatile private var updateDownloading = false
     // 网络变化监听：连上 Wi-Fi 后通知 Flutter 补跑时光记自动备份。
     private var networkReceiverRegistered = false
@@ -190,6 +197,149 @@ class MainActivity : FlutterFragmentActivity() {
         val cast = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CAST_CHANNEL)
         CastBridge.channel = cast
         cast.setMethodCallHandler { call, result -> handleCastCall(call, result) }
+
+        val fileShare =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILESHARE_CHANNEL)
+        FileShareBridge.channel = fileShare
+        fileShare.setMethodCallHandler { call, result ->
+            handleFileShareCall(call, result)
+        }
+    }
+
+    /** 文件快传：选文件走系统选择器，文件服务与 Wi-Fi 能力交给 FileShare。 */
+    private fun handleFileShareCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "pickFiles" -> startFileSharePick(result)
+            "requestNotificationPermission" -> requestNotificationPermission(result)
+            "startServer" -> {
+                val raw = call.argument<List<*>>("files") ?: emptyList<Any>()
+                val files = ArrayList<SharedFile>()
+                for (item in raw) {
+                    val m = item as? Map<*, *> ?: continue
+                    val uri = m["uri"]?.toString() ?: ""
+                    if (uri.isBlank()) continue
+                    files.add(
+                        SharedFile(
+                            uri = uri,
+                            name = (m["name"] ?: "未命名文件").toString()
+                                .ifBlank { "未命名文件" },
+                            size = (m["size"] as? Number)?.toLong() ?: 0L,
+                            mime = (m["mime"] ?: "application/octet-stream").toString()
+                                .ifBlank { "application/octet-stream" },
+                        ),
+                    )
+                }
+                if (files.isEmpty()) {
+                    result.error("NO_FILES", "请先选择要传递的文件", null)
+                    return
+                }
+                fileShareExecutor.execute {
+                    try {
+                        val res = FileShare.start(applicationContext, files)
+                        mainHandler.post { result.success(res) }
+                    } catch (e: Throwable) {
+                        val msg = e.message?.takeIf { it.isNotBlank() } ?: "开启文件服务失败"
+                        mainHandler.post { result.error("START_FAILED", msg, null) }
+                    }
+                }
+            }
+            "stopServer" -> {
+                FileShare.stop(applicationContext)
+                result.success(true)
+            }
+            "getStatus" -> result.success(FileShare.status())
+            "getLanStatus" -> result.success(FileShare.lanStatus(applicationContext))
+            "isWifiEnabled" -> result.success(FileShare.isWifiEnabled(applicationContext))
+            "openWifiSettings" -> {
+                try {
+                    FileShare.openWifiSettings(applicationContext)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error(
+                        "NO_SETTINGS",
+                        "无法打开系统 Wi-Fi 设置，请手动到系统设置里打开 Wi-Fi",
+                        null,
+                    )
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    /** 打开系统文件选择器（任意类型、可多选），拿持久读取权限供后续共享下载。 */
+    private fun startFileSharePick(result: MethodChannel.Result) {
+        if (pendingFileSharePickResult != null) {
+            result.error("BUSY", "正在选择文件，请稍候", null)
+            return
+        }
+        pendingFileSharePickResult = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                )
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_FILESHARE_PICK)
+        } catch (e: Exception) {
+            pendingFileSharePickResult = null
+            result.error("NO_PICKER", "无法打开系统文件选择器：${e.message}", null)
+        }
+    }
+
+    /** 读取一个所选文件的名称、大小与 MIME 类型。 */
+    private fun queryShareFile(uri: Uri): Map<String, Any> {
+        var name = uri.lastPathSegment ?: "未命名文件"
+        var size = 0L
+        try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (ni >= 0) {
+                        val n = c.getString(ni)
+                        if (!n.isNullOrBlank()) name = n
+                    }
+                    val si = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        if (size <= 0L) {
+            try {
+                contentResolver.openFileDescriptor(uri, "r")?.use { size = it.statSize }
+            } catch (_: Exception) {
+            }
+        }
+        var mime = ""
+        try {
+            mime = contentResolver.getType(uri) ?: ""
+        } catch (_: Exception) {
+        }
+        if (mime.isBlank()) {
+            val dot = name.lastIndexOf('.')
+            if (dot >= 0 && dot < name.length - 1) {
+                val ext = name.substring(dot + 1).lowercase(Locale.US)
+                mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: ""
+            }
+        }
+        if (mime.isBlank()) mime = "application/octet-stream"
+        return mapOf(
+            "uri" to uri.toString(),
+            "name" to name,
+            "size" to size,
+            "mime" to mime,
+        )
     }
 
     /** 投屏排播：选视频走系统选择器，其余能力交给 CastManager。 */
@@ -997,6 +1147,42 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     try {
                         out.add(queryCastVideo(u))
+                    } catch (_: Exception) {
+                    }
+                }
+                mainHandler.post { res.success(out) }
+            }
+        } else if (requestCode == REQ_FILESHARE_PICK) {
+            val res = pendingFileSharePickResult
+            pendingFileSharePickResult = null
+            if (res == null) return
+            val uris = ArrayList<Uri>()
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                val clip = data.clipData
+                if (clip != null) {
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i)?.uri?.let { uris.add(it) }
+                    }
+                } else {
+                    data.data?.let { uris.add(it) }
+                }
+            }
+            if (uris.isEmpty()) {
+                res.success(ArrayList<Map<String, Any>>())
+                return
+            }
+            fileShareExecutor.execute {
+                val out = ArrayList<Map<String, Any>>()
+                for (u in uris) {
+                    try {
+                        contentResolver.takePersistableUriPermission(
+                            u,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        out.add(queryShareFile(u))
                     } catch (_: Exception) {
                     }
                 }

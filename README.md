@@ -5,7 +5,7 @@
 然之是一款 **Android 单机私人工具箱**，基于 Flutter 开发，所有数据默认保存在手机本地：
 密码库用主密码加密，时光记与行迹攻略的照片文字也只留在本机，需要时再通过你自己的 WebDAV 做云备份。
 
-- 4 个模块：**密码库 · 时光记 · 行迹攻略 · 投屏排播**
+- 5 个模块：**密码库 · 时光记 · 行迹攻略 · 投屏排播 · 文件快传**
 - 4 套主题：松青（默认）、暖白 · 赤陶、冷白 · 墨黑、雾白 · 无花果
 - 仅 Android（arm64-v8a），APK 通过 GitHub Releases 分发，支持 App 内检查更新
 
@@ -46,6 +46,15 @@
 - 播放规则：每隔 1–120 分钟插播一条广告（可开关、可随机），广告播完自动跳回原视频刚才的进度；视频播完可循环
 - 息屏播放：前台服务 + 唤醒锁保证按电源键或「立即息屏」后继续投屏，通知栏一键停止
 
+### 文件快传
+
+- 一次多选任意类型文件（照片、视频、文档等，走系统文件选择器，不需要存储权限）
+- 一键开启局域网文件服务：手机变成临时下载站，附近设备用浏览器打开地址即可看到文件列表并点击下载
+- 传递中页展示访问地址、一键复制与扫码二维码，附近设备扫码就能打开
+- 浏览器端支持原始文件名下载、流式传输与 Range 断点续传
+- 息屏 / 切后台继续：前台服务 + 唤醒锁 + 通知栏常驻，通知栏可直接停止传递
+- 安全收尾：退出传递页会先确认并关闭服务；手机未打开 Wi-Fi 时给出提示并可跳到系统 Wi-Fi 设置
+
 ### 设置与更新
 
 - WebDAV 服务器管理（密码库、时光记、行迹攻略、投屏广告素材共用账号）
@@ -78,6 +87,7 @@
 | 本地存储 | JSON / 二进制文件（`path_provider` 应用目录），不依赖任何加密类原生 .so |
 | 网络同步 | 自研轻量 WebDAV 客户端（Basic Auth、PROPFIND 列目录、带进度流式下载） |
 | 投屏 | Kotlin 原生实现：SSDP 发现、内置 HTTP Range 拉流服务、UPnP AVTransport SOAP 控制、前台服务与唤醒锁 |
+| 文件快传 | Kotlin 原生 HTTP 文件服务（目录页 + Range 下载 + 流式读取 `content://`）、前台服务与唤醒锁；纯 Dart 二维码生成，无额外依赖 |
 
 主要依赖：`pointycastle`（AES-GCM）、`crypto`、`local_auth`（生物识别）、`flutter_secure_storage`、`path_provider`、`path`。
 
@@ -146,10 +156,11 @@ lib/
 │   ├── moments/                  # 时光记（主题、记录、拼图、对比、回收站、同步）
 │   ├── travel_guides/            # 行迹攻略（拆节、编辑、导出图片、云备份）
 │   ├── cast/                     # 投屏排播（原生桥接、内部广告库、设备页、播放调度）
+│   ├── file_share/               # 文件快传（原生桥接、二维码、选文件页、传递中页）
 │   ├── sync/                     # WebDAV 账号、客户端、密码库同步
 │   └── settings/                 # 设置、App 更新
 └── shared/                       # 主题令牌、通用 UI 组件（Rz*）
-android/app/src/main/kotlin/…     # 原生能力：投屏、时光记媒体、备份、剪贴板、更新
+android/app/src/main/kotlin/…     # 原生能力：投屏、文件快传、时光记媒体、备份、剪贴板、更新
 test/                             # 单元测试与页面测试（flutter test）
 ```
 
@@ -157,10 +168,11 @@ test/                             # 单元测试与页面测试（flutter test�
 
 ## 数据与隐私
 
-- 密码库、时光记、行迹攻略、投屏排播的数据默认只保存于本机应用目录
+- 密码库、时光记、行迹攻略、投屏排播的数据默认只保存于本机应用目录；文件快传只在传递期间临时共享所选文件，不复制、不上传
 - 密码库文件始终是 AES-256-GCM 密文，主密码与派生密钥不落盘、不上传；主密码忘记后无法找回
 - 只有在你主动配置并触发 WebDAV 同步 / 备份、或使用「App 更新」检查新版本时才会访问网络
 - 投屏排播仅在局域网内搜索电视并由手机本地 HTTP 服务提供视频流，不经外网中转
+- 文件快传仅在传递期间通过局域网 HTTP 提供所选文件的下载，停止或退出后立即关闭服务，不经过外网
 - 无统计、无埋点、无广告 SDK
 
 ---
@@ -169,14 +181,14 @@ test/                             # 单元测试与页面测试（flutter test�
 
 | 权限 | 用途 |
 | --- | --- |
-| `INTERNET` / `ACCESS_NETWORK_STATE` | WebDAV 同步、检查更新、局域网投屏 |
+| `INTERNET` / `ACCESS_NETWORK_STATE` | WebDAV 同步、检查更新、局域网投屏与文件快传 |
 | `USE_BIOMETRIC` / `USE_FINGERPRINT` | 指纹解锁密码库 |
 | `CAMERA` | 时光记拍照记录 |
-| `POST_NOTIFICATIONS` | 拍摄提醒、投屏前台服务通知 |
+| `POST_NOTIFICATIONS` | 拍摄提醒、投屏与文件快传前台服务通知 |
 | `RECEIVE_BOOT_COMPLETED` | 设备重启后恢复拍摄提醒 |
 | `REQUEST_INSTALL_PACKAGES` | App 内更新下载后安装 |
-| `ACCESS_WIFI_STATE` / `CHANGE_WIFI_MULTICAST_STATE` | 局域网 SSDP 搜索电视 |
-| `WAKE_LOCK` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | 投屏息屏后台继续播放 |
+| `ACCESS_WIFI_STATE` / `CHANGE_WIFI_MULTICAST_STATE` | 局域网 SSDP 搜索电视、文件快传判断 Wi-Fi 与局域网地址 |
+| `WAKE_LOCK` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` / `FOREGROUND_SERVICE_DATA_SYNC` | 投屏息屏后台继续播放、文件快传息屏 / 切后台继续下载 |
 
 ---
 
