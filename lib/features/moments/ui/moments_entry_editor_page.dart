@@ -667,53 +667,60 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
             const SizedBox(height: 10),
             SizedBox(
               height: 86,
-              child: Row(
-                children: [
-                  if (_draft.isNotEmpty)
-                    Expanded(
-                      child: ReorderableListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        padding: EdgeInsets.zero,
-                        itemCount: _draft.length,
-                        onReorder: _onReorder,
-                        proxyDecorator: (child, index, animation) => Material(
-                          color: Colors.transparent,
-                          elevation: 4,
-                          borderRadius: BorderRadius.circular(10),
-                          child: child,
+              // 缩略图与「加照片」放在同一个横向列表里，随列表一起滚动；
+              // 长按缩略图可拖动调整顺序，「加照片」固定在最末且不可拖动。
+              child: ReorderableListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: EdgeInsets.zero,
+                itemCount: _draft.length + 1,
+                buildDefaultDragHandles: false,
+                onReorder: _onReorder,
+                proxyDecorator: (child, index, animation) => Material(
+                  color: Colors.transparent,
+                  elevation: 4,
+                  borderRadius: BorderRadius.circular(10),
+                  child: child,
+                ),
+                itemBuilder: (context, index) {
+                  if (index >= _draft.length) {
+                    // 横向列表会给子项撑满高度（86），用 Center 让方块保持 74×74。
+                    return Center(
+                      key: const ValueKey('draft-add'),
+                      child: _AddPhotoTile(
+                        enabled: !_busy,
+                        count: count,
+                        onTap: _showAddSheet,
+                      ),
+                    );
+                  }
+                  final item = _draft[index];
+                  final selected = index == previewIdx;
+                  return Center(
+                    key: ValueKey(
+                      'draft-${item.photoId ?? item.path ?? index}',
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ReorderableDelayedDragStartListener(
+                        index: index,
+                        child: _DraftThumb(
+                          item: item,
+                          store: _store,
+                          themeId: widget.themeId,
+                          index: index,
+                          rev: _imageRev,
+                          selected: selected,
+                          isCover: index == 0,
+                          onTap: _busy
+                              ? null
+                              : () => setState(() => _preview = index),
+                          onRemove:
+                              _busy ? null : () => _removeAt(index),
                         ),
-                        itemBuilder: (context, index) {
-                          final item = _draft[index];
-                          final selected = index == previewIdx;
-                          return Padding(
-                            key: ValueKey(
-                              'draft-${item.photoId ?? item.path ?? index}',
-                            ),
-                            padding: const EdgeInsets.only(right: 8),
-                            child: _DraftThumb(
-                              item: item,
-                              store: _store,
-                              themeId: widget.themeId,
-                              index: index,
-                              rev: _imageRev,
-                              selected: selected,
-                              isCover: index == 0,
-                              onTap: _busy
-                                  ? null
-                                  : () => setState(() => _preview = index),
-                              onRemove:
-                                  _busy ? null : () => _removeAt(index),
-                            ),
-                          );
-                        },
                       ),
                     ),
-                  _AddPhotoTile(
-                    enabled: !_busy,
-                    count: count,
-                    onTap: _showAddSheet,
-                  ),
-                ],
+                  );
+                },
               ),
             ),
             const SizedBox(height: 6),
@@ -906,8 +913,9 @@ class _DraftThumb extends StatelessWidget {
                 ),
               ),
             Positioned(
-              right: -6,
-              top: -6,
+              // 放在缩略图右上角内侧，避免被列表边界裁剪导致只显示一半。
+              right: 4,
+              top: 4,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: onRemove,
