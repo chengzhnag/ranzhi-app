@@ -333,7 +333,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                       child: const Text(
                         '然',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 13,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                           height: 1.1,
@@ -348,7 +348,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                           Text(
                             '私人工具箱',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 9,
                               fontWeight: FontWeight.w600,
                               color: Colors.white.withOpacity(0.94),
                               letterSpacing: 0.4,
@@ -362,7 +362,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontFamily: AppTheme.mono,
-                              fontSize: 8,
+                              fontSize: 6,
                               fontWeight: FontWeight.w600,
                               color: Colors.white.withOpacity(0.62),
                               letterSpacing: 0.9,
@@ -400,7 +400,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                             Text(
                               '本机存储',
                               style: TextStyle(
-                                fontSize: 9.5,
+                                fontSize: 7.5,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.white.withOpacity(0.88),
                                 height: 1.2,
@@ -415,7 +415,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 const Text(
                   '然之',
                   style: TextStyle(
-                    fontSize: 26,
+                    fontSize: 24,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                     letterSpacing: 1.6,
@@ -426,7 +426,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 Text(
                   '把常用工具，收进一个地方。',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 9.5,
                     fontWeight: FontWeight.w600,
                     color: Colors.white.withOpacity(0.95),
                     height: 1.35,
@@ -436,7 +436,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 Text(
                   '数据只存在本机，安全由你掌控',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 8,
                     color: Colors.white.withOpacity(0.7),
                     height: 1.4,
                   ),
@@ -466,7 +466,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 8,
                             fontWeight: FontWeight.w500,
                             color: _syncFailed
                                 ? const Color(0xFFFFB4B4)
@@ -519,7 +519,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             Text(
               '全部模块',
               style: TextStyle(
-                fontSize: 14.5,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w800,
                 color: AppTheme.ink,
                 letterSpacing: 0.2,
@@ -537,7 +537,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 '04',
                 style: TextStyle(
                   fontFamily: AppTheme.mono,
-                  fontSize: 9,
+                  fontSize: 7,
                   fontWeight: FontWeight.w700,
                   color: AppTheme.primary,
                   height: 1.2,
@@ -549,7 +549,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             Text(
               '点一下直接进入',
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 8,
                 color: AppTheme.muted,
                 height: 1.3,
               ),
@@ -704,7 +704,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                         index,
                         style: TextStyle(
                           fontFamily: AppTheme.mono,
-                          fontSize: 9,
+                          fontSize: 7,
                           fontWeight: FontWeight.w700,
                           color: accent,
                           height: 1.2,
@@ -720,7 +720,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
                     color: AppTheme.ink,
                     letterSpacing: 0.1,
@@ -733,7 +733,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 8.5,
                     color: AppTheme.muted,
                     height: 1.4,
                   ),
@@ -745,7 +745,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     Text(
                       statValue,
                       style: TextStyle(
-                        fontSize: 20,
+                        fontSize: 18,
                         fontWeight: FontWeight.w800,
                         color: accent,
                         height: 1.0,
@@ -759,7 +759,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                       child: Text(
                         statUnit,
                         style: TextStyle(
-                          fontSize: 9.5,
+                          fontSize: 7.5,
                           fontWeight: FontWeight.w600,
                           color: AppTheme.muted,
                           height: 1.2,
