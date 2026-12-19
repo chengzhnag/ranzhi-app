@@ -141,17 +141,33 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           VERSION="${{ steps.version.outputs.version }}"
-          # 取该 tag 提交说明的正文（第一行是标题，其余 "- xxx" 行即本次更新点）
+          # 取该 tag 提交说明。优先用正文里以 "-" 开头的行作为更新点；
+          # 若提交只有一行标题（无正文），则智能拆分标题：
+          #   去掉末尾（vX.Y.Z）→ 取「：」后要点 → 按「、」逐条列出；
+          #   无冒号则整条标题作为一条更新点。避免再落到「常规维护与优化」。
           COMMIT_MSG=$(git log -1 --pretty=%B "${GITHUB_SHA}")
-          BODY=$(printf '%s\n' "$COMMIT_MSG" | tail -n +2 | sed '/^[[:space:]]*$/d')
+          BODY=$(printf '%s\n' "$COMMIT_MSG" | tail -n +2 | grep -E '^[[:space:]]*-' || true)
+          BODY=$(printf '%s\n' "$BODY" | sed '/^[[:space:]]*$/d')
+          if [ -n "$BODY" ]; then
+            UPDATES="$BODY"
+          else
+            TITLE=$(printf '%s\n' "$COMMIT_MSG" | head -1)
+            CLEAN=$(printf '%s' "$TITLE" | sed -E 's/（v[0-9]+\.[0-9]+\.[0-9]+）//g')
+            case "$CLEAN" in
+              *：*)
+                DETAIL=$(printf '%s' "$CLEAN" | sed 's/.*：//')
+                UPDATES=$(printf '%s' "$DETAIL" | sed 's/、/\n/g' \
+                  | sed '/^[[:space:]]*$/d;s/^[[:space:]]*//;s/[[:space:]]*$//;s/^/- /')
+                ;;
+              *)
+                UPDATES="- $CLEAN"
+                ;;
+            esac
+          fi
           {
             echo "## 更新内容"
             echo
-            if [ -n "$BODY" ]; then
-              printf '%s\n' "$BODY"
-            else
-              echo "- 常规维护与优化"
-            fi
+            printf '%s\n' "$UPDATES"
             echo
             echo "## 安装说明"
             echo
