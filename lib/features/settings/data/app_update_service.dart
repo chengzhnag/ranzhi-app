@@ -122,6 +122,7 @@ class AppUpdateService {
       // 只选 ARM64 安装包（与 CI 产出一致）。
       String? apkUrl;
       int apkSize = 0;
+      bool pickedArm64 = false;
       final assets = (data['assets'] is List) ? data['assets'] as List : const [];
       for (final a in assets) {
         if (a is! Map) continue;
@@ -131,9 +132,10 @@ class AppUpdateService {
         if (url.isEmpty) continue;
         final size = (a['size'] is num) ? (a['size'] as num).toInt() : 0;
         final isArm64 = name.contains('arm64');
-        if (apkUrl == null || (isArm64 && apkSize == 0)) {
+        if (apkUrl == null || (isArm64 && !pickedArm64)) {
           apkUrl = url;
           apkSize = size;
+          pickedArm64 = isArm64;
           if (isArm64) break;
         }
       }
