@@ -91,7 +91,11 @@ class _CollageResultPageState extends State<CollageResultPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
+          _buildSuccessBanner(),
+          const SizedBox(height: 12),
           _buildPreview(),
+          const SizedBox(height: 12),
+          _buildMetaStrip(),
           const SizedBox(height: 14),
           RzInfoNote(
             tone: RzNoteTone.success,
@@ -153,27 +157,131 @@ class _CollageResultPageState extends State<CollageResultPage> {
     );
   }
 
+  /// 完成横幅：品牌渐变底 + 成功勾，强化「已完成」的仪式感与视觉中心。
+  Widget _buildSuccessBanner() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        gradient: LinearGradient(
+          colors: [AppTheme.brandStart, AppTheme.brandEnd],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: const BoxDecoration(
+              color: Color(0x33FFFFFF),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.check_rounded,
+                size: 20, color: Colors.white),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: const [
+                Text(
+                  '拼图已生成',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  '效果满意就保存到相册吧',
+                  style: TextStyle(fontSize: 11, color: Color(0xD9FFFFFF)),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.auto_awesome_rounded,
+              size: 18, color: Color(0xB3FFFFFF)),
+        ],
+      ),
+    );
+  }
+
+  /// 成品参数条：一眼看清版式 / 张数 / 清晰度 / 背景。
+  Widget _buildMetaStrip() {
+    final items = <String>[
+      widget.settings.layout.label,
+      '${widget.imageCount} 张',
+      '${widget.settings.quality.toStringAsFixed(0)}× 清晰度',
+      widget.settings.background.label,
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 11),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0)
+              Container(width: 1, height: 14, color: AppTheme.hairline),
+            Expanded(
+              child: Text(
+                items[i],
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.inkSoft,
+                  fontFeatures: AppTheme.tabular,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildPreview() {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        color: AppTheme.surfaceAlt,
-        child: InteractiveViewer(
-          minScale: 0.5,
-          maxScale: 4,
-          child: Image.file(
-            File(widget.imagePath),
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => Padding(
-              padding: const EdgeInsets.all(40),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.broken_image_outlined,
-                      size: 36, color: AppTheme.faint),
-                  const SizedBox(height: 8),
-                  Text('预览失败', style: TextStyle(color: AppTheme.muted)),
-                ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.ink.withOpacity(0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          color: AppTheme.surfaceAlt,
+          child: InteractiveViewer(
+            minScale: 0.5,
+            maxScale: 4,
+            child: Image.file(
+              File(widget.imagePath),
+              fit: BoxFit.contain,
+              errorBuilder: (_, __, ___) => Padding(
+                padding: const EdgeInsets.all(40),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.broken_image_outlined,
+                        size: 36, color: AppTheme.faint),
+                    const SizedBox(height: 8),
+                    Text('预览失败', style: TextStyle(color: AppTheme.muted)),
+                  ],
+                ),
               ),
             ),
           ),

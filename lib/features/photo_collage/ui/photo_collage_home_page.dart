@@ -170,46 +170,61 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
   }
 
   Widget _buildStepHint() {
+    // 三态进度：无图时第 1 步进行中；有图后第 1 步打勾、第 2 步进行中。
+    // 让「我现在该做什么」一眼可见，而不是两步同时高亮。
+    final hasImages = _images.isNotEmpty;
     return Row(
       children: [
-        _step(1, '选图片', active: _images.isEmpty),
-        _arrow(),
-        _step(2, '选版式', active: _images.isNotEmpty),
-        _arrow(),
-        _step(3, '生成保存', active: _images.isNotEmpty),
+        _step(1, '选图片', hasImages ? 2 : 1),
+        _arrow(hasImages),
+        _step(2, '选版式', hasImages ? 1 : 0),
+        _arrow(false),
+        _step(3, '生成保存', 0),
       ],
     );
   }
 
-  Widget _step(int n, String label, {required bool active}) {
+  /// state：0=待办，1=进行中，2=已完成。
+  Widget _step(int n, String label, int state) {
+    final done = state == 2;
+    final active = state == 1;
+    final lit = done || active;
     return Expanded(
       child: Row(
         children: [
-          Container(
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
             width: 22,
             height: 22,
             decoration: BoxDecoration(
-              color: active ? AppTheme.primary : AppTheme.primaryWash,
+              color: lit ? AppTheme.primary : AppTheme.primaryWash,
               borderRadius: BorderRadius.circular(7),
             ),
             alignment: Alignment.center,
-            child: Text(
-              '$n',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: active ? Colors.white : AppTheme.primary,
-              ),
-            ),
+            child: done
+                ? const Icon(Icons.check_rounded,
+                    size: 14, color: Colors.white)
+                : Text(
+                    '$n',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: active ? Colors.white : AppTheme.primary,
+                    ),
+                  ),
           ),
           const SizedBox(width: 5),
           Expanded(
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,
-                color: active ? AppTheme.ink : AppTheme.muted,
-                fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+                color: lit ? AppTheme.ink : AppTheme.muted,
+                fontWeight: active
+                    ? FontWeight.w700
+                    : (done ? FontWeight.w600 : FontWeight.normal),
               ),
             ),
           ),
@@ -218,9 +233,13 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
     );
   }
 
-  Widget _arrow() => Padding(
+  Widget _arrow(bool done) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        child: Icon(Icons.chevron_right_rounded, size: 14, color: AppTheme.faint),
+        child: Icon(
+          Icons.chevron_right_rounded,
+          size: 14,
+          color: done ? AppTheme.primary : AppTheme.faint,
+        ),
       );
 
   Widget _buildSection(String title, String trailing) {
@@ -251,7 +270,10 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
   /// 选图卡：空态可点整卡，有图时显示缩略图横列 + 追加按钮。
   Widget _buildPickerCard() {
     if (_images.isEmpty) {
-      return _EmptyPicker(onTap: _picking ? null : () => _pickImages(replace: true));
+      return _EmptyPicker(
+        onTap: _picking ? null : () => _pickImages(replace: true),
+        max: _settings.layout.slotCount(letter: _settings.letter),
+      );
     }
     return RzSheet(
       padding: const EdgeInsets.all(12),
@@ -321,39 +343,58 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
       itemBuilder: (context, index) {
         final layout = layouts[index];
         final selected = layout == _settings.layout;
-        return GestureDetector(
+        return Material(
           key: ValueKey('layout-${layout.name}'),
-          onTap: () => _updateSettings(_settings.copyWith(layout: layout)),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            decoration: BoxDecoration(
-              color: selected ? AppTheme.primaryWash : AppTheme.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: selected
-                    ? AppTheme.primary.withOpacity(0.45)
-                    : AppTheme.hairline,
-                width: selected ? 1.5 : 1,
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _updateSettings(_settings.copyWith(layout: layout)),
+            borderRadius: BorderRadius.circular(12),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              decoration: BoxDecoration(
+                color: selected ? AppTheme.primaryWash : AppTheme.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: selected
+                      ? AppTheme.primary.withOpacity(0.45)
+                      : AppTheme.hairline,
+                  width: selected ? 1.5 : 1,
+                ),
               ),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  layout.icon,
-                  size: 22,
-                  color: selected ? AppTheme.primary : AppTheme.inkSoft,
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  layout.label,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? AppTheme.primaryDeep : AppTheme.inkSoft,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        layout.icon,
+                        size: 22,
+                        color: selected ? AppTheme.primary : AppTheme.inkSoft,
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        layout.label,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                          color: selected ? AppTheme.primaryDeep : AppTheme.inkSoft,
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-              ],
+                  if (selected)
+                    Positioned(
+                      right: 5,
+                      top: 5,
+                      child: Icon(
+                        Icons.check_circle_rounded,
+                        size: 12,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         );
@@ -413,9 +454,10 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
         const SizedBox(height: 6),
         Row(
           children: [
-            const SizedBox(
+            SizedBox(
               width: 44,
-              child: Text('间距', style: TextStyle(fontSize: 12, color: Color(0xFF5B6B63))),
+              child: Text('间距',
+                  style: TextStyle(fontSize: 12, color: AppTheme.inkSoft)),
             ),
             Expanded(
               child: SliderTheme(
@@ -438,22 +480,27 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
             ),
           ],
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: gaps
-              .map(
-                (g) => Padding(
-                  padding: const EdgeInsets.only(left: 10),
-                  child: Text(
-                    g.toStringAsFixed(0),
-                    style: TextStyle(
-                      fontSize: 9,
-                      color: g == _settings.gap ? AppTheme.primary : AppTheme.faint,
-                    ),
+        // 刻度数字与 Slider 的 5 个 divisons 对齐：左右各补偿 thumb 半径。
+        Padding(
+          padding: const EdgeInsets.only(left: 56, right: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: gaps.map((g) {
+              final on = g == _settings.gap;
+              return SizedBox(
+                width: 16,
+                child: Text(
+                  g.toStringAsFixed(0),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: on ? FontWeight.w700 : FontWeight.normal,
+                    color: on ? AppTheme.primary : AppTheme.faint,
                   ),
                 ),
-              )
-              .toList(),
+              );
+            }).toList(),
+          ),
         ),
       ],
     );
@@ -528,7 +575,8 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
       children: [
         SizedBox(
           width: 44,
-          child: Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF5B6B63))),
+          child: Text(label,
+              style: TextStyle(fontSize: 12, color: AppTheme.inkSoft)),
         ),
         Expanded(
           child: SingleChildScrollView(
@@ -541,20 +589,25 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
   }
 
   Widget _choiceChip(String label, bool selected, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? AppTheme.primary : AppTheme.surfaceAlt,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-            color: selected ? Colors.white : AppTheme.inkSoft,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.primary : AppTheme.surfaceAlt,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+              color: selected ? Colors.white : AppTheme.inkSoft,
+            ),
           ),
         ),
       ),
@@ -583,25 +636,38 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
       builder: (context, constraints) {
         final geometry = computeCollageGeometry(_settings, _images.length);
         final maxW = constraints.maxWidth;
-        final scale = (maxW / geometry.width).clamp(0.0, 1.0);
+        // 同时受宽度与最大高度约束：纵向/横向长图不再把页面撑得过长。
+        const maxH = 360.0;
+        var scale = (maxW / geometry.width).clamp(0.0, 1.0);
+        if (geometry.height * scale > maxH) {
+          scale = maxH / geometry.height;
+        }
         final previewH = geometry.height * scale;
         return Center(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              width: geometry.width * scale,
-              height: previewH,
-              child: Transform.scale(
-                scale: scale,
-                alignment: Alignment.topLeft,
-                child: RepaintBoundary(
-                  key: _canvasKey,
-                  child: SizedBox(
-                    width: geometry.width,
-                    height: geometry.height,
-                    child: CollageCanvas(
-                      settings: _settings,
-                      images: _images,
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceAlt,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppTheme.hairline),
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: geometry.width * scale,
+                height: previewH,
+                child: Transform.scale(
+                  scale: scale,
+                  alignment: Alignment.topLeft,
+                  child: RepaintBoundary(
+                    key: _canvasKey,
+                    child: SizedBox(
+                      width: geometry.width,
+                      height: geometry.height,
+                      child: CollageCanvas(
+                        settings: _settings,
+                        images: _images,
+                      ),
                     ),
                   ),
                 ),
@@ -616,29 +682,69 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
   Widget _buildGenerateButton() {
     final canGenerate = _images.isNotEmpty && !_generating;
     return SizedBox(
-      height: 48,
-      child: ElevatedButton.icon(
+      height: 50,
+      child: Material(
         key: const ValueKey('collage-generate-button'),
-        style: ElevatedButton.styleFrom(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: canGenerate ? _generate : null,
+          borderRadius: BorderRadius.circular(14),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: canGenerate
+                  ? LinearGradient(
+                      colors: [AppTheme.brandStart, AppTheme.brandEnd],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    )
+                  : null,
+              color: canGenerate ? null : AppTheme.surfaceSunken,
+              boxShadow: canGenerate
+                  ? [
+                      BoxShadow(
+                        color: AppTheme.primary.withOpacity(0.24),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _generating
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          valueColor:
+                              AlwaysStoppedAnimation<Color>(Colors.white),
+                        ),
+                      )
+                    : Icon(Icons.auto_awesome_rounded,
+                        size: 18,
+                        color: canGenerate ? Colors.white : AppTheme.faint),
+                const SizedBox(width: 9),
+                Text(
+                  _generating
+                      ? '正在生成…'
+                      : _images.isEmpty
+                          ? '请先选择图片'
+                          : '生成拼图（${_images.length} 张）',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: canGenerate ? Colors.white : AppTheme.faint,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        onPressed: canGenerate ? _generate : null,
-        icon: _generating
-            ? const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.auto_awesome_rounded, size: 18),
-        label: Text(
-          _generating
-              ? '正在生成…'
-              : _images.isEmpty
-                  ? '请先选择图片'
-                  : '生成拼图（${_images.length} 张）',
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -694,20 +800,28 @@ class _Thumb extends StatelessWidget {
           ),
         ),
         if (onRemove != null)
+          // 32px 点击热区，视觉圆点仍是 20px：既好点又不遮挡图片。
           Positioned(
-            right: 2,
-            top: 2,
-            child: GestureDetector(
-              onTap: onRemove,
-              child: Container(
-                width: 20,
-                height: 20,
-                decoration: const BoxDecoration(
-                  color: Color(0xCC000000),
-                  shape: BoxShape.circle,
+            right: 0,
+            top: 0,
+            child: SizedBox(
+              width: 32,
+              height: 32,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onRemove,
+                child: Center(
+                  child: Container(
+                    width: 20,
+                    height: 20,
+                    decoration: const BoxDecoration(
+                      color: Color(0xCC000000),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.close_rounded,
+                        size: 13, color: Colors.white),
+                  ),
                 ),
-                child: const Icon(Icons.close_rounded,
-                    size: 13, color: Colors.white),
               ),
             ),
           ),
@@ -716,57 +830,63 @@ class _Thumb extends StatelessWidget {
   }
 }
 
-/// 空态选图卡：整卡可点，虚线描边 + 主题色插画。
+/// 空态选图卡：整卡可点，主题色描边 + 插画 + 当前版式上限提示。
 class _EmptyPicker extends StatelessWidget {
   final VoidCallback? onTap;
+  final int max;
 
-  const _EmptyPicker({Key? key, this.onTap}) : super(key: key);
+  const _EmptyPicker({Key? key, this.onTap, required this.max}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return Material(
       key: const ValueKey('collage-pick-button'),
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 22),
-        decoration: BoxDecoration(
-          color: AppTheme.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: AppTheme.primary.withOpacity(0.38),
-            width: 1.5,
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 22),
+          decoration: BoxDecoration(
+            color: AppTheme.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: AppTheme.primary.withOpacity(0.38),
+              width: 1.5,
+            ),
           ),
-        ),
-        child: Column(
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: AppTheme.primaryWash,
-                borderRadius: BorderRadius.circular(14),
+          child: Column(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryWash,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  Icons.add_photo_alternate_outlined,
+                  size: 28,
+                  color: AppTheme.primary,
+                ),
               ),
-              child: Icon(
-                Icons.add_photo_alternate_outlined,
-                size: 28,
-                color: AppTheme.primary,
+              const SizedBox(height: 10),
+              Text(
+                '选择图片',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.ink,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              '选择图片',
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.ink,
+              const SizedBox(height: 3),
+              Text(
+                '支持多选 · 当前版式最多 $max 张',
+                style: TextStyle(fontSize: 11, color: AppTheme.muted),
               ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              '支持多选，最多 9 张',
-              style: TextStyle(fontSize: 11, color: AppTheme.muted),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
