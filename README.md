@@ -1,16 +1,193 @@
-# ranzhi_app
+# 然之（ranzhi_app）
 
-A new Flutter project.
+> 把常用工具，收进一个地方。数据只存在本机，安全由你掌控。
 
-## Getting Started
+然之是一款 **Android 单机私人工具箱**，基于 Flutter 开发，所有数据默认保存在手机本地：
+密码库用主密码加密，时光记与行迹攻略的照片文字也只留在本机，需要时再通过你自己的 WebDAV 做云备份。
 
-This project is a starting point for a Flutter application.
+- 4 个模块：**密码库 · 时光记 · 行迹攻略 · 投屏排播**
+- 4 套主题：松青（默认）、暖白 · 赤陶、冷白 · 墨黑、雾白 · 无花果
+- 仅 Android（arm64-v8a），APK 通过 GitHub Releases 分发，支持 App 内检查更新
 
-A few resources to get you started if this is your first Flutter project:
+---
 
-- [Lab: Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://docs.flutter.dev/cookbook)
+## 功能模块
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+### 密码库
+
+- 主密码解锁，支持系统指纹 / 生物识别
+- 条目管理：分组、搜索、复制（安全剪贴板定时清空）
+- 强密码生成器、密码强度校验
+- 本地备份导出 / 导入
+- WebDAV 云同步：手动同步 + 自动同步，冲突时提示到同步页处理
+- 安全细节：切后台超时自动锁定、防截屏、锁定后需重新解锁
+
+### 时光记
+
+- 建主题记录变化：同一主题按时间记录照片与文字，前后对比一目了然
+- 成长拼图、记录对比、时间线查看
+- 拍摄提醒与通知
+- 回收站（删除可恢复）
+- 导出与 WebDAV 云备份
+
+### 行迹攻略
+
+- 粘贴攻略文字，按行与句末标点「大爆炸」拆成小块，点选或滑选后组成自己的行程
+- 章节增删改、拖动排序、原文与拆解块对照编辑
+- 一键导出图片并可调起系统分享
+- WebDAV 云备份与多设备合并
+
+### 投屏排播
+
+- 自动搜索局域网里的 DLNA / UPnP 电视（电视端无需安装 App）
+- 选择多个视频，按顺序连播；支持拖动排序、移除撤销
+- 从 WebDAV 目录浏览并下载广告视频到手机素材库后勾选使用，也可从手机本地添加广告
+- 播放规则：每隔 1–120 分钟插播一条广告（可开关、可随机），广告播完自动跳回原视频刚才的进度；视频播完可循环
+- 息屏播放：前台服务 + 唤醒锁保证按电源键或「立即息屏」后继续投屏，通知栏一键停止
+
+### 设置与更新
+
+- WebDAV 服务器管理（密码库、时光记、行迹攻略、投屏广告素材共用账号）
+- 主题切换
+- App 更新：检查 GitHub Releases 新版本并下载安装
+
+---
+
+## 下载安装
+
+前往 [Releases](https://github.com/chengzhnag/ranzhi-app/releases) 下载最新的 `ranzhi-<版本>-arm64-v8a.apk`：
+
+1. 下载 APK 到手机
+2. 允许「安装未知来源应用」
+3. 点击安装，覆盖安装会保留数据（签名证书固定不变）
+
+也可以在已安装的 App 内通过「设置 → App 更新」检查并下载。
+
+> 仅提供 arm64-v8a 架构安装包，适用于绝大多数现代 Android 手机。
+
+---
+
+## 技术栈
+
+| 项 | 说明 |
+| --- | --- |
+| 框架 | Flutter 3.0.0 · Dart 2.17（`sdk: ">=2.17.0 <3.0.0"`） |
+| 平台 | Android（Kotlin 原生通道，包名 `com.ranzhi.ranzhi_app`） |
+| 密码库加密 | 纯 Dart：PBKDF2-HMAC-SHA256（10 万次迭代）派生密钥，AES-256-GCM 加密整个数据文件，原子写盘 |
+| 本地存储 | JSON / 二进制文件（`path_provider` 应用目录），不依赖任何加密类原生 .so |
+| 网络同步 | 自研轻量 WebDAV 客户端（Basic Auth、PROPFIND 列目录、带进度流式下载） |
+| 投屏 | Kotlin 原生实现：SSDP 发现、内置 HTTP Range 拉流服务、UPnP AVTransport SOAP 控制、前台服务与唤醒锁 |
+
+主要依赖：`pointycastle`（AES-GCM）、`crypto`、`local_auth`（生物识别）、`flutter_secure_storage`、`path_provider`、`path`。
+
+---
+
+## 本地开发
+
+### 环境要求
+
+- Flutter 3.0.0（stable）
+- JDK 11（Flutter 3.0 + Gradle 7.4 不兼容 JDK 17）
+- Android SDK（含 Command-line Tools、Platform 33+）
+
+```bash
+flutter pub get
+flutter analyze        # 静态检查
+flutter test           # 全量单元与页面测试
+flutter run            # 连接真机调试
+```
+
+### 本地打包
+
+本地生成签名 APK、keystore 配置与常见报错排查见 [BUILD_GUIDE.md](BUILD_GUIDE.md)。
+
+---
+
+## 构建与发布（CI）
+
+仓库使用 GitHub Actions：见 [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml)。
+
+- **正式发布**：推送 `v*` 标签（如 `v1.8.6`）→ 自动构建 `ranzhi-<版本>-arm64-v8a.apk` 并发布到 Releases
+- **测试构建**：在 Actions 页面手动 Run workflow → 仅上传 artifact，不发布 Release
+- 发布说明取当前标签的提交正文（`git log`），因此每次提交请写清更新内容
+- 签名密钥通过仓库 Secrets 注入：`KEYSTORE_BASE64`、`KEYSTORE_PASSWORD`、`KEY_PASSWORD`、`KEY_ALIAS`
+- 每次改动递增 `pubspec.yaml` 的 `version`（如 `1.8.6+1`）
+
+### 发布步骤
+
+```bash
+# 1. 提交改动并推送 main
+git add -A && git commit -m "更新内容……" && git push origin main
+
+# 2. 打标签并推送，触发 CI 构建与发布
+git tag v1.8.6
+git push origin v1.8.6
+
+# 3. 等待 GitHub Actions 完成，核验 Release 资产与签名
+```
+
+---
+
+## 目录结构
+
+```
+lib/
+├── main.dart                     # 入口：初始化、原生通道、自动备份监听
+├── app.dart                      # MaterialApp、主题、路由
+├── core/
+│   ├── crypto/key_derivation.dart      # PBKDF2 主密码派生与校验值
+│   ├── storage/                        # 密码库加密文件、备份格式、安全存储、会话
+│   └── utils/                          # 自动锁定、防截屏、安全剪贴板、密码强度、错误上报
+├── features/
+│   ├── home_shell/               # 底部导航外壳
+│   ├── toolbox_home/             # 首页：品牌封面 + 便当格模块入口
+│   ├── password_vault/           # 密码库（数据层 + 页面）
+│   ├── moments/                  # 时光记（主题、记录、拼图、对比、回收站、同步）
+│   ├── travel_guides/            # 行迹攻略（拆节、编辑、导出图片、云备份）
+│   ├── cast/                     # 投屏排播（原生桥接、素材库、设备页、播放调度）
+│   ├── sync/                     # WebDAV 账号、客户端、密码库同步
+│   └── settings/                 # 设置、App 更新
+└── shared/                       # 主题令牌、通用 UI 组件（Rz*）
+android/app/src/main/kotlin/…     # 原生能力：投屏、时光记媒体、备份、剪贴板、更新
+test/                             # 单元测试与页面测试（flutter test）
+```
+
+---
+
+## 数据与隐私
+
+- 密码库、时光记、行迹攻略、投屏排播的数据默认只保存于本机应用目录
+- 密码库文件始终是 AES-256-GCM 密文，主密码与派生密钥不落盘、不上传；主密码忘记后无法找回
+- 只有在你主动配置并触发 WebDAV 同步 / 备份、或使用「App 更新」检查新版本时才会访问网络
+- 投屏排播仅在局域网内搜索电视并由手机本地 HTTP 服务提供视频流，不经外网中转
+- 无统计、无埋点、无广告 SDK
+
+---
+
+## 权限说明
+
+| 权限 | 用途 |
+| --- | --- |
+| `INTERNET` / `ACCESS_NETWORK_STATE` | WebDAV 同步、检查更新、局域网投屏 |
+| `USE_BIOMETRIC` / `USE_FINGERPRINT` | 指纹解锁密码库 |
+| `CAMERA` | 时光记拍照记录 |
+| `POST_NOTIFICATIONS` | 拍摄提醒、投屏前台服务通知 |
+| `RECEIVE_BOOT_COMPLETED` | 设备重启后恢复拍摄提醒 |
+| `REQUEST_INSTALL_PACKAGES` | App 内更新下载后安装 |
+| `ACCESS_WIFI_STATE` / `CHANGE_WIFI_MULTICAST_STATE` | 局域网 SSDP 搜索电视 |
+| `WAKE_LOCK` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | 投屏息屏后台继续播放 |
+
+---
+
+## 其他文档
+
+- [BUILD_GUIDE.md](BUILD_GUIDE.md)：本地打包完整步骤与常见报错排查
+- [GITHUB_SETUP.md](GITHUB_SETUP.md)：仓库与 CI Secrets 配置说明
+- [V2_SYNC_README.md](V2_SYNC_README.md)：云同步设计说明
+- [CRASH_DIAGNOSIS.md](CRASH_DIAGNOSIS.md)：历史崩溃问题排查记录
+
+---
+
+## 版本
+
+当前版本见 `pubspec.yaml` 的 `version` 字段；历史版本与更新说明见 [Releases](https://github.com/chengzhnag/ranzhi-app/releases)。
