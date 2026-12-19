@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../shared/theme.dart';
-import '../data/moment_models.dart';
 import '../data/moments_native.dart';
 import '../data/moments_store.dart';
 
@@ -15,10 +14,10 @@ class MomentsThumbs {
 
   static final Map<String, Future<String?>> _inflight = <String, Future<String?>>{};
 
-  static Future<String?> ensure(MomentEntry entry, String photoPath) async {
+  static Future<String?> ensure(String photoId, String photoPath) async {
     String dst;
     try {
-      dst = await MomentsStore.instance.thumbPathOf(entry);
+      dst = await MomentsStore.instance.thumbPathOfId(photoId);
     } catch (_) {
       return null;
     }
@@ -56,7 +55,8 @@ class MomentsThumbs {
 /// 照片显示组件：列表/封面默认优先用缩略图（省内存、滚动顺滑），
 /// 缩略图还没生成好时先显示原图（带解码尺寸限制），生成后自动切换。
 class MomentsPhoto extends StatefulWidget {
-  final MomentEntry entry;
+  /// 照片 id（缩略图缓存按它命名）。
+  final String photoId;
   final String photoPath;
   final BoxFit fit;
 
@@ -66,7 +66,7 @@ class MomentsPhoto extends StatefulWidget {
 
   const MomentsPhoto({
     Key? key,
-    required this.entry,
+    required this.photoId,
     required this.photoPath,
     this.fit = BoxFit.cover,
     this.fallbackCacheWidth,
@@ -89,7 +89,7 @@ class _MomentsPhotoState extends State<MomentsPhoto> {
   @override
   void didUpdateWidget(covariant MomentsPhoto oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.entry.id != widget.entry.id ||
+    if (oldWidget.photoId != widget.photoId ||
         oldWidget.photoPath != widget.photoPath ||
         oldWidget.useThumb != widget.useThumb) {
       _thumb = null;
@@ -98,7 +98,7 @@ class _MomentsPhotoState extends State<MomentsPhoto> {
   }
 
   Future<void> _resolve() async {
-    final path = await MomentsThumbs.ensure(widget.entry, widget.photoPath);
+    final path = await MomentsThumbs.ensure(widget.photoId, widget.photoPath);
     if (!mounted) return;
     if (path != null && path != _thumb) {
       setState(() => _thumb = path);

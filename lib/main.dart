@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'app.dart';
 import 'core/storage/secure_store.dart';
 import 'core/utils/error_reporter.dart';
+import 'features/moments/data/moments_store.dart';
+import 'features/moments/data/moments_sync.dart';
 import 'shared/theme.dart';
 
 /// App 入口。
@@ -44,6 +46,9 @@ void main() {
     } catch (_) {
       // 读取失败用默认「松烟 · 墨绿」，不影响启动。
     }
+
+    // 时光记：本地数据变化后触发「Wi-Fi 下自动备份」检查（未开启时直接跳过）。
+    MomentsStore.instance.onLocalMutation = MomentsSyncService.autoBackupIfEnabled;
 
     runApp(const RanzhiApp());
     // 首帧完成后，未捕获异常不再整屏接管界面（只记录日志 + 轻提示）。

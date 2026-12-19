@@ -8,6 +8,7 @@ import 'moments_export_page.dart';
 import 'moments_sync_page.dart';
 import 'moments_theme_editor_page.dart';
 import 'moments_theme_page.dart';
+import 'moments_trash_page.dart';
 import 'moments_widgets.dart';
 
 /// 时光记首页：记录主题卡片网格 + 新建入口 + 同步入口。
@@ -58,6 +59,12 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
   Future<void> _openExport() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const MomentsExportPage()),
+    );
+  }
+
+  Future<void> _openTrash() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const MomentsTrashPage()),
     );
   }
 
@@ -146,13 +153,31 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
               ),
             ),
           ),
+          AnimatedBuilder(
+            animation: _store,
+            builder: (context, _) {
+              if (!_store.hasTrash) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Center(
+                  child: TextButton.icon(
+                    onPressed: _openTrash,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                    label: Text('回收站（${_store.trashCount}）'),
+                  ),
+                ),
+              );
+            },
+          ),
         ],
       );
     }
 
-    var totalEntries = 0;
+    var totalPhotos = 0;
     for (final t in themes) {
-      totalEntries += _store.entriesOf(t.id).length;
+      for (final e in _store.entriesOf(t.id)) {
+        totalPhotos += _store.photoCountOf(e);
+      }
     }
 
     return Column(
@@ -161,7 +186,7 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
         RzReveal(
           delayMs: 0,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
+            padding: const EdgeInsets.fromLTRB(18, 8, 10, 8),
             child: Row(
               children: [
                 Text(
@@ -184,9 +209,32 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
                   ),
                 ),
                 Text(
-                  '共 $totalEntries 张照片',
+                  '共 $totalPhotos 张照片',
                   style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
                 ),
+                const Spacer(),
+                if (_store.hasTrash)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: _openTrash,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_outline_rounded, size: 14, color: AppTheme.muted),
+                          const SizedBox(width: 3),
+                          Text(
+                            '回收站 ${_store.trashCount}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.muted,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -216,7 +264,12 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
 
   Widget _buildThemeCard(MomentTheme theme) {
     final entries = _store.entriesOf(theme.id);
-    final count = entries.length;
+    var photoCount = 0;
+    for (final e in entries) {
+      photoCount += _store.photoCountOf(e);
+    }
+    final count = photoCount;
+    final recordCount = entries.length;
     final cover = _store.coverOf(theme.id);
     final latest = entries.isNotEmpty ? entries.first.date : null;
 
@@ -254,7 +307,7 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
                   children: [
                     if (cover != null)
                       MomentsPhoto(
-                        entry: cover,
+                        photoId: cover.coverPhotoId,
                         photoPath: _store.photoPathOf(cover),
                         fit: BoxFit.cover,
                         fallbackCacheWidth: 700,
@@ -339,7 +392,7 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
                     Text(
                       count == 0 || latest == null
                           ? '等待第一张照片'
-                          : '最近 ${shortDotDate(latest)}',
+                          : '$recordCount 条记录 · 最近 ${shortDotDate(latest)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

@@ -92,6 +92,8 @@ dependencies {
     implementation "org.jetbrains.kotlin:kotlin-stdlib-jdk7:$kotlin_version"
     // FlutterFragmentActivity + Theme.MaterialComponents 必需，否则启动闪退
     implementation 'com.google.android.material:material:1.6.1'
+    // FileProvider（分享拼图）与通知兼容
+    implementation 'androidx.core:core:1.9.0'
     // 时光记内置相机：CameraX（兼容 compileSdk 33 的稳定版本）
     def camerax_version = "1.2.3"
     implementation "androidx.camera:camera-core:$camerax_version"

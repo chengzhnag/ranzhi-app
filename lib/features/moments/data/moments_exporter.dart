@@ -44,7 +44,7 @@ class MomentsExporter {
       if (!allThemes && t.id != onlyThemeId) continue;
       final entries = store
           .entriesOf(t.id)
-          .where((e) => store.photoExists(e))
+          .where((e) => store.existingPhotoIds(e).isNotEmpty)
           .toList()
         ..sort((a, b) {
           final byDate = a.date.compareTo(b.date);
@@ -93,10 +93,12 @@ class MomentsExporter {
 
       for (final t in selectedThemes) {
         for (final e in themeEntries[t.id]!) {
-          final file = File(store.photoPathOf(e));
-          if (!await file.exists()) continue;
-          // 包内路径只用 ASCII，避免老解压软件中文名乱码；展示名在网页里。
-          await zip.addFile('photos/${t.id}/${e.id}.jpg', file);
+          for (final pid in e.photos) {
+            final file = File(store.photoPathOfId(t.id, pid));
+            if (!await file.exists()) continue;
+            // 包内路径只用 ASCII，避免老解压软件中文名乱码；展示名在网页里。
+            await zip.addFile('photos/${t.id}/$pid.jpg', file);
+          }
         }
       }
       await zip.finish();
@@ -153,10 +155,23 @@ class MomentsExporter {
       sections.write('<span class="count">${entries.length} 张 · ${esc.convert(span)}</span></div>');
       sections.write('<div class="timeline">');
       for (final e in entries) {
-        final src = 'photos/${t.id}/${e.id}.jpg';
+        final pids = store.existingPhotoIds(e);
         final note = e.note.trim();
+        final multi = pids.length > 1;
         sections.write('<figure class="entry">');
-        sections.write('<img loading="lazy" src="$src" alt="${esc.convert(dotDate(e.date))}">');
+        if (multi) {
+          sections.write('<div class="imgs multi">');
+          for (final pid in pids) {
+            sections.write(
+              '<img loading="lazy" src="photos/${t.id}/$pid.jpg" alt="${esc.convert(dotDate(e.date))}">',
+            );
+          }
+          sections.write('</div>');
+        } else if (pids.isNotEmpty) {
+          sections.write(
+            '<img loading="lazy" src="photos/${t.id}/${pids.first}.jpg" alt="${esc.convert(dotDate(e.date))}">',
+          );
+        }
         sections.write('<figcaption class="info">');
         sections.write('<div class="date"><span class="dot"></span>${esc.convert(dotDate(e.date))}</div>');
         if (note.isNotEmpty) {
@@ -190,6 +205,8 @@ h2{font-size:20px;margin:0;letter-spacing:-.01em;font-weight:700}
 .timeline{display:flex;flex-direction:column;gap:20px}
 .entry{margin:0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(16,24,40,.04)}
 .entry img{display:block;width:100%;height:auto;background:#e8eeeb}
+.imgs.multi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;background:#e8eeeb}
+.imgs.multi img{aspect-ratio:1/1;object-fit:cover}
 .entry .info{padding:13px 15px 15px}
 .date{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--brand);letter-spacing:.04em;font-variant-numeric:tabular-nums}
 .date .dot{width:6px;height:6px;border-radius:50%;background:var(--brand);flex:none}
@@ -223,7 +240,10 @@ $sections
     var entryCount = 0;
     for (final t in store.themes) {
       if (!allThemes && t.id != onlyThemeId) continue;
-      final n = store.entriesOf(t.id).where((e) => store.photoExists(e)).length;
+      final n = store
+          .entriesOf(t.id)
+          .where((e) => store.existingPhotoIds(e).isNotEmpty)
+          .length;
       if (n == 0) continue;
       themeCount++;
       entryCount += n;

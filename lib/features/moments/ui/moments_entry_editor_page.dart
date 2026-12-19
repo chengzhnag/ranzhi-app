@@ -5,22 +5,36 @@ import 'package:flutter/material.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/moment_models.dart';
+import '../data/moments_native.dart';
 import '../data/moments_store.dart';
 import 'moments_widgets.dart';
 
-/// 新增 / 编辑一条记录：大图预览 + 日期 + 一句备注。
-/// 新增时照片来自内置相机的临时文件，点保存才移入私有目录；
-/// 直接返回会由上一层清理临时文件，不会留下垃圾，也不进图库。
+/// 编辑中的一张照片：已有照片只有 photoId，新加的照片只有临时文件 path。
+class _DraftPhoto {
+  final String? photoId;
+  final String? path;
+
+  /// 是否为本次编辑新加入的临时文件（放弃编辑时需要清理）。
+  final bool owned;
+
+  const _DraftPhoto({this.photoId, this.path, this.owned = false});
+}
+
+/// 新增 / 编辑一条记录：照片预览与多图管理 + 日期 + 一句备注。
+/// 新增时照片来自内置相机或系统选图的临时文件，点保存才移入私有目录；
+/// 直接返回会清理本次新加的临时文件，不会留下垃圾，也不进图库。
 class MomentsEntryEditorPage extends StatefulWidget {
   final String themeId;
   final String? entryId;
-  final String? photoSourcePath;
+
+  /// 新增记录时的初始照片（内置相机 1 张，或系统选图多张）。
+  final List<String>? initialPhotoPaths;
 
   const MomentsEntryEditorPage({
     Key? key,
     required this.themeId,
     this.entryId,
-    this.photoSourcePath,
+    this.initialPhotoPaths,
   }) : super(key: key);
 
   @override
@@ -33,7 +47,11 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
   late String _date;
   late String _initialDate;
   late String _initialNote;
+  late final List<_DraftPhoto> _initialDraft;
+  late final List<_DraftPhoto> _draft;
+  int _preview = 0;
   bool _busy = false;
+  bool _saved = false;
 
   bool get _isEdit => widget.entryId != null;
 
@@ -46,23 +64,56 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     _initialDate = _date;
     _initialNote = existing?.note ?? '';
     _noteController = TextEditingController(text: _initialNote);
+
+    if (existing != null) {
+      _initialDraft = existing.photos
+          .map((pid) => _DraftPhoto(photoId: pid))
+          .toList();
+    } else {
+      _initialDraft = (widget.initialPhotoPaths ?? const <String>[])
+          .where((s) => s.trim().isNotEmpty)
+          .map((path) => _DraftPhoto(path: path))
+          .toList();
+    }
+    _draft = List<_DraftPhoto>.from(_initialDraft);
   }
 
   @override
   void dispose() {
     _noteController.dispose();
+    if (!_saved) _cleanupOwned();
     super.dispose();
   }
 
-  bool get _isDirty =>
-      _date != _initialDate || _noteController.text.trim() != _initialNote;
+  bool get _isDirty {
+    if (_date != _initialDate) return true;
+    if (_noteController.text.trim() != _initialNote) return true;
+    if (_draft.length != _initialDraft.length) return true;
+    for (var i = 0; i < _draft.length; i++) {
+      final a = _draft[i];
+      final b = _initialDraft[i];
+      if (a.photoId != b.photoId || a.path != b.path) return true;
+    }
+    return false;
+  }
+
+  List<String> get _ownedPaths => _draft
+      .where((p) => p.owned && p.path != null)
+      .map((p) => p.path!)
+      .toList();
+
+  Future<void> _cleanupOwned() async {
+    for (final p in _ownedPaths) {
+      await MomentsNative.deleteQuietly(p);
+    }
+  }
 
   Future<bool> _confirmDiscard() async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(_isEdit ? '放弃修改？' : '放弃这条记录？'),
-        content: Text(_isEdit ? '刚才的修改还没有保存。' : '刚拍的照片和填写的内容都不会保存。'),
+        content: Text(_isEdit ? '刚才的修改还没有保存。' : '刚才拍的照片和填写的内容都不会保存。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -107,35 +158,214 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     }
   }
 
+  void _addPaths(List<String> paths, {required bool owned}) {
+    if (paths.isEmpty) return;
+    final room = MomentsStore.maxPhotosPerEntry - _draft.length;
+    if (room <= 0) {
+      _showError('一条记录最多 ${MomentsStore.maxPhotosPerEntry} 张照片');
+      return;
+    }
+    final take = paths.take(room).toList();
+    for (final extra in paths.skip(room)) {
+      MomentsNative.deleteQuietly(extra);
+    }
+    if (paths.length > room) {
+      _showError('最多再添加 $room 张，多余的已忽略');
+    }
+    setState(() {
+      for (final p in take) {
+        _draft.add(_DraftPhoto(path: p, owned: owned));
+      }
+    });
+  }
+
+  Future<void> _captureMore() async {
+    if (_busy) return;
+    if (_draft.length >= MomentsStore.maxPhotosPerEntry) {
+      _showError('一条记录最多 ${MomentsStore.maxPhotosPerEntry} 张照片');
+      return;
+    }
+    setState(() => _busy = true);
+    String? temp;
+    try {
+      temp = await _store.newTempPhotoPath();
+      final path = await MomentsNative.openCamera(temp);
+      if (!mounted) {
+        await MomentsNative.deleteQuietly(path ?? temp);
+        return;
+      }
+      setState(() => _busy = false);
+      if (path == null) {
+        await MomentsNative.deleteQuietly(temp);
+        return;
+      }
+      _addPaths([path], owned: true);
+      if (mounted) setState(() => _preview = _draft.length - 1);
+    } on MomentsNativeException catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (temp != null) await MomentsNative.deleteQuietly(temp);
+      _showError(e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (temp != null) await MomentsNative.deleteQuietly(temp);
+      final s = e.toString();
+      _showError('无法打开相机：${s.startsWith('Exception: ') ? s.substring(11) : s}');
+    }
+  }
+
+  Future<void> _pickMore() async {
+    if (_busy) return;
+    final room = MomentsStore.maxPhotosPerEntry - _draft.length;
+    if (room <= 0) {
+      _showError('一条记录最多 ${MomentsStore.maxPhotosPerEntry} 张照片');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final paths = await MomentsNative.pickPhotos(maxCount: room);
+      if (!mounted) {
+        for (final p in paths) {
+          await MomentsNative.deleteQuietly(p);
+        }
+        return;
+      }
+      setState(() => _busy = false);
+      if (paths.isEmpty) return;
+      _addPaths(paths, owned: true);
+      if (mounted) setState(() => _preview = _draft.length - 1);
+    } on MomentsNativeException catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _showError(e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      _showError('选择照片失败：$e');
+    }
+  }
+
+  Future<void> _showAddSheet() async {
+    if (_busy) return;
+    if (_draft.length >= MomentsStore.maxPhotosPerEntry) {
+      _showError('一条记录最多 ${MomentsStore.maxPhotosPerEntry} 张照片');
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 34,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: AppTheme.hairlineStrong,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              _AddOption(
+                icon: Icons.photo_camera_outlined,
+                title: '拍一张',
+                subtitle: '用内置相机再拍一张，仍然只存私有目录',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _captureMore();
+                },
+              ),
+              const SizedBox(height: 8),
+              _AddOption(
+                icon: Icons.photo_library_outlined,
+                title: '从系统选择照片',
+                subtitle: '补录旧照片，不需要相册权限',
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickMore();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _removeAt(int index) {
+    if (_busy) return;
+    final item = _draft[index];
+    if (_draft.length <= 1) {
+      _showError('至少保留一张照片，想清空请直接删除这条记录');
+      return;
+    }
+    setState(() {
+      _draft.removeAt(index);
+      if (_preview >= _draft.length) _preview = _draft.length - 1;
+      if (_preview < 0) _preview = 0;
+    });
+    if (item.owned && item.path != null) {
+      // 自己新加的临时照片立刻删掉，避免残留。
+      MomentsNative.deleteQuietly(item.path!);
+    }
+  }
+
   Future<void> _save() async {
     if (_busy) return;
+    if (_draft.isEmpty) {
+      _showError('至少要有一张照片');
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() => _busy = true);
     try {
       if (_isEdit) {
+        final existing = _store.entryById(widget.entryId!);
+        final initialIds = existing?.photos ?? const <String>[];
+        final keptIds = _draft.where((p) => p.photoId != null).map((p) => p.photoId!).toSet();
+        final removeIds = initialIds.where((pid) => !keptIds.contains(pid)).toList();
+        final addPaths = _draft
+            .where((p) => p.photoId == null && p.path != null)
+            .map((p) => p.path!)
+            .toList();
         await _store.updateEntry(
           widget.entryId!,
           date: _date,
           note: _noteController.text,
+          addPhotoSourcePaths: addPaths,
+          removePhotoIds: removeIds,
         );
       } else {
-        final source = widget.photoSourcePath;
-        if (source == null || source.isEmpty) {
-          throw StateError('缺少照片，请重新拍摄');
+        final paths = _draft
+            .where((p) => p.path != null)
+            .map((p) => p.path!)
+            .toList();
+        if (paths.isEmpty) {
+          throw StateError('缺少照片，请重新拍摄或选择');
         }
         await _store.addEntry(
           themeId: widget.themeId,
-          photoSourcePath: source,
+          photoSourcePaths: paths,
           date: _date,
           note: _noteController.text,
         );
       }
+      _saved = true;
       if (!mounted) return;
       Navigator.of(context).pop('saved');
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      _showError('保存失败：$e');
+      final s = e.toString();
+      _showError('保存失败：${s.startsWith('StateError: ') ? s.substring(12) : s}');
     }
   }
 
@@ -145,7 +375,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('删除这条记录？'),
-        content: const Text('照片和备注会一并删除，无法恢复；之后的云端备份里也不会再包含它。'),
+        content: const Text('记录会移入回收站，30 天内可以在时光记首页的「回收站」恢复。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -163,6 +393,8 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     setState(() => _busy = true);
     try {
       await _store.deleteEntry(widget.entryId!);
+      _saved = true; // 新加的临时照片不再需要保留
+      await _cleanupOwned();
       if (!mounted) return;
       Navigator.of(context).pop('deleted');
     } catch (e) {
@@ -172,23 +404,54 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     }
   }
 
+  Widget _previewPhoto(_DraftPhoto item) {
+    final placeholder = Container(
+      color: AppTheme.surfaceAlt,
+      alignment: Alignment.center,
+      child: Icon(Icons.broken_image_outlined, size: 26, color: AppTheme.faint),
+    );
+    if (item.photoId != null) {
+      return MomentsPhoto(
+        photoId: item.photoId!,
+        photoPath: _store.photoPathOfId(widget.themeId, item.photoId!),
+        fit: BoxFit.cover,
+        useThumb: false,
+        fallbackCacheWidth: 1200,
+      );
+    }
+    final path = item.path ?? '';
+    if (path.isEmpty) return placeholder;
+    return Image.file(
+      File(path),
+      fit: BoxFit.cover,
+      cacheWidth: 1200,
+      errorBuilder: (_, __, ___) => placeholder,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final existing = _isEdit ? _store.entryById(widget.entryId!) : null;
-    final photoPath = _isEdit
-        ? (existing == null ? '' : _store.photoPathOf(existing))
-        : (widget.photoSourcePath ?? '');
+    final count = _draft.length;
+    final previewIdx = count == 0 ? 0 : _preview.clamp(0, count - 1).toInt();
+    final previewItem = count == 0 ? null : _draft[previewIdx];
 
     return WillPopScope(
       onWillPop: () async {
         if (_busy) return false;
-        if (!_isDirty) return true;
-        return _confirmDiscard();
+        if (!_isDirty) {
+          await _cleanupOwned();
+          return true;
+        }
+        final ok = await _confirmDiscard();
+        if (ok) await _cleanupOwned();
+        return ok;
       },
       child: RzScaffold(
         eyebrow: _isEdit ? '时光记 · 记录' : '时光记 · 新记录',
         title: _isEdit ? '编辑记录' : '记录这一刻',
-        caption: _isEdit ? '修改日期或备注，照片保持不变' : '写一句当时的变化，之后回看会很有意义',
+        caption: _isEdit
+            ? '可修改日期、备注或增减照片（最多 ${MomentsStore.maxPhotosPerEntry} 张）'
+            : '写一句当时的变化，之后回看会很有意义',
         actions: [
           if (_isEdit)
             Padding(
@@ -211,32 +474,48 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: SizedBox(
-                    height: 330,
+                    height: 300,
                     width: double.infinity,
-                    child: existing != null && _isEdit
-                        ? MomentsPhoto(
-                            entry: existing,
-                            photoPath: photoPath,
-                            fit: BoxFit.cover,
-                            useThumb: false,
-                            fallbackCacheWidth: 1200,
+                    child: previewItem == null
+                        ? Container(
+                            color: AppTheme.surfaceAlt,
+                            alignment: Alignment.center,
+                            child: Icon(Icons.broken_image_outlined,
+                                size: 26, color: AppTheme.faint),
                           )
-                        : Image.file(
-                            File(photoPath),
-                            fit: BoxFit.cover,
-                            cacheWidth: 1200,
-                            errorBuilder: (_, __, ___) => Container(
-                              color: AppTheme.surfaceAlt,
-                              alignment: Alignment.center,
-                              child: Icon(
-                                Icons.broken_image_outlined,
-                                size: 26,
-                                color: AppTheme.faint,
-                              ),
-                            ),
-                          ),
+                        : _previewPhoto(previewItem),
                   ),
                 ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 86,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _draft.length + 1,
+                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  if (index == _draft.length) {
+                    return _AddPhotoTile(
+                      enabled: !_busy,
+                      count: count,
+                      onTap: _showAddSheet,
+                    );
+                  }
+                  final item = _draft[index];
+                  final selected = index == previewIdx;
+                  return _DraftThumb(
+                    item: item,
+                    store: _store,
+                    themeId: widget.themeId,
+                    index: index,
+                    selected: selected,
+                    isCover: index == 0,
+                    onTap: _busy ? null : () => setState(() => _preview = index),
+                    onRemove: _busy ? null : () => _removeAt(index),
+                  );
+                },
               ),
             ),
             const SizedBox(height: 18),
@@ -325,6 +604,214 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DraftThumb extends StatelessWidget {
+  final _DraftPhoto item;
+  final MomentsStore store;
+  final String themeId;
+  final int index;
+  final bool selected;
+  final bool isCover;
+  final VoidCallback? onTap;
+  final VoidCallback? onRemove;
+
+  const _DraftThumb({
+    Key? key,
+    required this.item,
+    required this.store,
+    required this.themeId,
+    required this.index,
+    required this.selected,
+    required this.isCover,
+    required this.onTap,
+    required this.onRemove,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    Widget image;
+    if (item.photoId != null) {
+      image = MomentsPhoto(
+        photoId: item.photoId!,
+        photoPath: store.photoPathOfId(themeId, item.photoId!),
+        fit: BoxFit.cover,
+      );
+    } else {
+      final path = item.path ?? '';
+      image = path.isEmpty
+          ? Container(color: AppTheme.surfaceAlt)
+          : Image.file(
+              File(path),
+              fit: BoxFit.cover,
+              cacheWidth: 200,
+              errorBuilder: (_, __, ___) => Container(color: AppTheme.surfaceAlt),
+            );
+    }
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 74,
+        height: 74,
+        child: Stack(
+          clipBehavior: Clip.none,
+          fit: StackFit.expand,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                foregroundDecoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: selected ? AppTheme.primary : Colors.transparent,
+                    width: 2,
+                  ),
+                ),
+                child: image,
+              ),
+            ),
+            if (isCover)
+              Positioned(
+                left: 4,
+                bottom: 4,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.55),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: const Text(
+                    '封面',
+                    style: TextStyle(fontSize: 9, color: Colors.white, height: 1.3),
+                  ),
+                ),
+              ),
+            Positioned(
+              right: -6,
+              top: -6,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onRemove,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.62),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 1.4),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.close_rounded, size: 13, color: Colors.white),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddPhotoTile extends StatelessWidget {
+  final bool enabled;
+  final int count;
+  final VoidCallback onTap;
+
+  const _AddPhotoTile({
+    Key? key,
+    required this.enabled,
+    required this.count,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final full = count >= MomentsStore.maxPhotosPerEntry;
+    final color = (enabled && !full) ? AppTheme.primary : AppTheme.faint;
+    return Material(
+      color: AppTheme.surfaceAlt.withOpacity(0.7),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: AppTheme.hairlineStrong),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: (enabled && !full) ? onTap : null,
+        child: SizedBox(
+          width: 74,
+          height: 74,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(full ? Icons.check_rounded : Icons.add_rounded, size: 22, color: color),
+              const SizedBox(height: 3),
+              Text(
+                full ? '已满 $count' : '加照片',
+                style: TextStyle(fontSize: 9.5, color: color, height: 1.2),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AddOption extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _AddOption({
+    Key? key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppTheme.surfaceAlt.withOpacity(0.6),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              RzIconBadge(icon: icon, size: 36, color: AppTheme.primary),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.4),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 20, color: AppTheme.faint),
+            ],
+          ),
         ),
       ),
     );

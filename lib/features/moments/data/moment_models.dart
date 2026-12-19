@@ -1,5 +1,84 @@
 import 'dart:math';
 
+/// 拍照提醒设置（挂在主题上）。
+/// mode 0 = 每 N 天一次，mode 1 = 每周固定星期几一次。
+class MomentReminder {
+  bool enabled;
+  int mode; // 0 每 N 天 / 1 每周
+  int everyDays; // 1..30
+  int weekday; // 1=周一 … 7=周日
+  int hour; // 0..23
+  int minute; // 0..59
+
+  MomentReminder({
+    this.enabled = true,
+    this.mode = 0,
+    this.everyDays = 3,
+    this.weekday = 1,
+    this.hour = 9,
+    this.minute = 0,
+  });
+
+  MomentReminder copyWith({
+    bool? enabled,
+    int? mode,
+    int? everyDays,
+    int? weekday,
+    int? hour,
+    int? minute,
+  }) {
+    return MomentReminder(
+      enabled: enabled ?? this.enabled,
+      mode: mode ?? this.mode,
+      everyDays: everyDays ?? this.everyDays,
+      weekday: weekday ?? this.weekday,
+      hour: hour ?? this.hour,
+      minute: minute ?? this.minute,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'mode': mode,
+        'everyDays': everyDays,
+        'weekday': weekday,
+        'hour': hour,
+        'minute': minute,
+      };
+
+  factory MomentReminder.fromJson(Map<String, dynamic> json) {
+    final mode = _toInt(json['mode'], 0);
+    final days = _toInt(json['everyDays'], 3).clamp(1, 30);
+    final weekday = _toInt(json['weekday'], 1).clamp(1, 7);
+    final hour = _toInt(json['hour'], 9).clamp(0, 23);
+    final minute = _toInt(json['minute'], 0).clamp(0, 59);
+    return MomentReminder(
+      enabled: json['enabled'] != false,
+      mode: mode == 1 ? 1 : 0,
+      everyDays: days,
+      weekday: weekday,
+      hour: hour,
+      minute: minute,
+    );
+  }
+
+  String get timeText =>
+      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
+
+  String describe() {
+    if (!enabled) return '已关闭';
+    if (mode == 1) return '每${weekdayName(weekday)} $timeText 提醒';
+    return '每 $everyDays 天 $timeText 提醒';
+  }
+}
+
+/// 1=周一 … 7=周日。
+String weekdayName(int weekday) {
+  const names = ['', '周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  final i = weekday.clamp(1, 7);
+  return names[i];
+}
+
 /// 一个记录主题（例如「阳台月季」「豆豆」）。
 /// 主题本身不保存图片路径，封面动态取时间轴上日期最新的一条记录。
 class MomentTheme {
@@ -8,41 +87,64 @@ class MomentTheme {
   final int createdAt;
   int updatedAt;
 
+  /// 非空表示已在回收站里（毫秒时间戳），30 天后自动清理。
+  int? deletedAt;
+
+  /// 拍照提醒；null 表示没开过提醒。
+  MomentReminder? reminder;
+
   MomentTheme({
     required this.id,
     required this.name,
     required this.createdAt,
     required this.updatedAt,
+    this.deletedAt,
+    this.reminder,
   });
+
+  bool get isTrashed => deletedAt != null;
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
+        if (deletedAt != null) 'deletedAt': deletedAt,
+        if (reminder != null) 'reminder': reminder!.toJson(),
       };
 
   factory MomentTheme.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final rawReminder = json['reminder'];
     return MomentTheme(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
       createdAt: _toInt(json['createdAt'], now),
       updatedAt: _toInt(json['updatedAt'], now),
+      deletedAt: json['deletedAt'] == null ? null : _toInt(json['deletedAt'], 0),
+      reminder: rawReminder is Map
+          ? MomentReminder.fromJson(Map<String, dynamic>.from(rawReminder))
+          : null,
     );
   }
 }
 
-/// 一条拍照记录：一张照片 + 日期 + 一句备注。
-/// 照片文件名固定为 `<主题目录>/<记录 id>.jpg`，元数据里不存绝对路径，
-/// 换机恢复后路径由当前设备重新拼出来。
+/// 一条记录：1–9 张照片 + 日期 + 一句备注。
+/// 照片文件以「照片 id」命名，存在 `<主题目录>/<照片 id>.jpg`；
+/// 第一条记录的首张照片 id 与记录 id 相同，兼容 v1 的旧数据。
 class MomentEntry {
   final String id;
   final String themeId;
   String date; // yyyy-MM-dd
   String note;
+
+  /// 照片 id 列表，第一张是封面。
+  List<String> photos;
   final int createdAt;
   int updatedAt;
+
+  /// 非空表示已在回收站里。
+  int? deletedAt;
 
   MomentEntry({
     required this.id,
@@ -51,7 +153,15 @@ class MomentEntry {
     required this.note,
     required this.createdAt,
     required this.updatedAt,
-  });
+    List<String>? photos,
+    this.deletedAt,
+  }) : photos = photos ?? <String>[id];
+
+  bool get isTrashed => deletedAt != null;
+
+  String get coverPhotoId => photos.isNotEmpty ? photos.first : id;
+
+  int get photoCount => photos.length;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -60,17 +170,32 @@ class MomentEntry {
         'note': note,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
+        'photos': photos,
+        if (deletedAt != null) 'deletedAt': deletedAt,
       };
 
   factory MomentEntry.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final id = (json['id'] ?? '').toString();
+    final photos = <String>[];
+    final rawPhotos = json['photos'];
+    if (rawPhotos is List) {
+      for (final p in rawPhotos) {
+        final pid = (p ?? '').toString();
+        if (pid.isNotEmpty && !photos.contains(pid)) photos.add(pid);
+      }
+    }
+    // v1 索引没有 photos 字段：唯一的一张照片 id 就是记录 id。
+    if (photos.isEmpty && id.isNotEmpty) photos.add(id);
     return MomentEntry(
-      id: (json['id'] ?? '').toString(),
+      id: id,
       themeId: (json['themeId'] ?? '').toString(),
       date: _normalizeDate((json['date'] ?? '').toString()),
       note: (json['note'] ?? '').toString(),
       createdAt: _toInt(json['createdAt'], now),
       updatedAt: _toInt(json['updatedAt'], now),
+      photos: photos,
+      deletedAt: json['deletedAt'] == null ? null : _toInt(json['deletedAt'], 0),
     );
   }
 }

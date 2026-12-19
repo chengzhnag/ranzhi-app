@@ -86,6 +86,26 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
     }
   }
 
+  Future<void> _setAutoBackup(bool enabled) async {
+    await _store.setAutoBackup(enabled);
+    if (!mounted) return;
+    if (enabled) {
+      _showResult('已开启自动备份：连着 Wi-Fi 时，拍照或删除后会自动增量备份', true);
+      // 开关刚打开时顺便尝试一次，不需要用户再手动点备份。
+      MomentsSyncService.autoBackupIfEnabled();
+    } else {
+      _showResult('已关闭自动备份，仍可随时手动备份', true);
+    }
+  }
+
+  void _showResult(String text, bool ok) {
+    if (!mounted) return;
+    setState(() {
+      _result = text;
+      _resultOk = ok;
+    });
+  }
+
   Future<void> _restore() async {
     if (_busy != null) return;
     setState(() {
@@ -120,7 +140,7 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
     final account = info?.account;
     var localPhotos = 0;
     for (final e in _store.allEntries) {
-      if (_store.photoExists(e)) localPhotos++;
+      localPhotos += _store.photoCountOf(e);
     }
 
     return RzScaffold(
@@ -285,6 +305,52 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
                 ),
                 const SizedBox(height: 18),
                 const RzSectionTitle(
+                  title: '自动备份',
+                  subtitle: '只在本机连着 Wi-Fi 时执行，不消耗移动数据',
+                ),
+                RzSheet(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                  child: Row(
+                    children: [
+                      RzIconBadge(
+                        icon: Icons.wifi_rounded,
+                        size: 36,
+                        color: AppTheme.primary,
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Wi-Fi 下自动备份',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '每次拍照保存、修改或删除后，自动增量备份一次；失败不影响本机使用',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.45,
+                                color: AppTheme.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: _store.autoBackup,
+                        onChanged: (v) => _setAutoBackup(v),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const RzSectionTitle(
                   title: '备份与恢复',
                   subtitle: '照片较多时上传会慢一些，请保持网络畅通',
                 ),
@@ -348,7 +414,7 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
                 const SizedBox(height: 16),
                 const RzInfoNote(
                   tone: RzNoteTone.neutral,
-                  text: '备份：把本机内容上传到云端，照片只传新增的，云端索引以本机为准；换机或第二台设备请先点「从云端恢复」再备份。\n恢复：只补齐云端有、本机没有的主题和记录，不会删除本机已有内容。',
+                  text: '备份：把本机内容上传到云端，照片只传新增的，云端索引以本机为准；换机或第二台设备请先点「从云端恢复」再备份。\n恢复：只补齐云端有、本机没有的主题和记录，不会删除本机已有内容。\n回收站里的内容不会上传到云端。',
                 ),
                 const SizedBox(height: 10),
                 const RzInfoNote(

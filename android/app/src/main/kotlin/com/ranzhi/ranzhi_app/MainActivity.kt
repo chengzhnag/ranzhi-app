@@ -1,16 +1,21 @@
 package com.ranzhi.ranzhi_app
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -44,6 +49,8 @@ class MainActivity : FlutterFragmentActivity() {
     private val REQ_IMPORT = 4202
     private val REQ_MOMENTS_CAMERA = 4211
     private val REQ_MOMENTS_SAVE = 4212
+    private val REQ_MOMENTS_PICK = 4213
+    private val REQ_NOTIF_PERM = 4220
 
     // 导出时暂存待写入的字节与等待中的回调
     private var pendingExportBytes: ByteArray? = null
@@ -53,10 +60,13 @@ class MainActivity : FlutterFragmentActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var clearClipboardTask: Runnable? = null
 
-    // 时光记：相机页结果、ZIP 保存结果与后台缩略图线程池
+    // 时光记：相机页结果、ZIP/文件保存结果、系统选图结果、通知权限请求与后台线程池
     private var pendingCameraResult: MethodChannel.Result? = null
     private var pendingSaveResult: MethodChannel.Result? = null
     private var pendingSavePath: String? = null
+    private var pendingPickResult: MethodChannel.Result? = null
+    private var pendingPickMax: Int = 0
+    private var pendingNotifResult: MethodChannel.Result? = null
     private val momentsExecutor = Executors.newFixedThreadPool(2)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -139,31 +149,184 @@ class MainActivity : FlutterFragmentActivity() {
             "saveZip" -> {
                 val tempPath = call.argument<String>("tempPath")
                 val fileName = call.argument<String>("fileName") ?: "ranzhi-moments.zip"
-                if (tempPath.isNullOrBlank()) {
-                    result.error("BAD_ARGS", "缺少压缩包路径", null)
+                startSaveDocument(tempPath, fileName, "application/zip", result)
+            }
+            "saveFile" -> {
+                val tempPath = call.argument<String>("tempPath")
+                val fileName = call.argument<String>("fileName") ?: "ranzhi-file"
+                val mime = call.argument<String>("mimeType") ?: "application/octet-stream"
+                startSaveDocument(tempPath, fileName, mime, result)
+            }
+            "pickPhotos" -> {
+                if (pendingPickResult != null) {
+                    result.error("BUSY", "上一次选择还没有结束，请稍候", null)
                     return
                 }
-                if (pendingSaveResult != null) {
-                    result.error("BUSY", "上一次导出还没有结束，请稍候", null)
-                    return
-                }
-                pendingSaveResult = result
-                pendingSavePath = tempPath
+                val maxCount = (call.argument<Int>("maxCount") ?: 9).coerceIn(1, 30)
+                pendingPickResult = result
+                pendingPickMax = maxCount
                 try {
-                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    // ACTION_OPEN_DOCUMENT：不需要任何存储/相册权限，系统只授予选中图片的只读访问。
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "application/zip"
-                        putExtra(Intent.EXTRA_TITLE, fileName)
+                        type = "image/*"
+                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                     }
                     @Suppress("DEPRECATION")
-                    startActivityForResult(intent, REQ_MOMENTS_SAVE)
+                    startActivityForResult(intent, REQ_MOMENTS_PICK)
                 } catch (e: Exception) {
-                    pendingSaveResult = null
-                    pendingSavePath = null
-                    result.error("NO_PICKER", "无法打开系统文件保存界面：${e.message}", null)
+                    pendingPickResult = null
+                    pendingPickMax = 0
+                    result.error("NO_PICKER", "无法打开系统照片选择器：${e.message}", null)
                 }
             }
+            "shareFile" -> {
+                val path = call.argument<String>("path")
+                val mime = call.argument<String>("mimeType") ?: "application/octet-stream"
+                val title = call.argument<String>("title") ?: "分享"
+                if (path.isNullOrBlank()) {
+                    result.error("BAD_ARGS", "缺少文件路径", null)
+                    return
+                }
+                try {
+                    shareFile(path, mime, title)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("SHARE_FAILED", "无法调起系统分享：${e.message}", null)
+                }
+            }
+            "isOnWifi" -> result.success(isOnWifi())
+            "requestNotificationPermission" -> requestNotificationPermission(result)
+            "scheduleReminder" -> {
+                try {
+                    val id = call.argument<String>("id")
+                    if (id.isNullOrBlank()) {
+                        result.error("BAD_ARGS", "缺少提醒 id", null)
+                        return
+                    }
+                    val title = call.argument<String>("title") ?: "时光记"
+                    val body = call.argument<String>("body") ?: "该拍照啦"
+                    val hour = call.argument<Int>("hour") ?: 9
+                    val minute = call.argument<Int>("minute") ?: 0
+                    val mode = call.argument<Int>("mode") ?: 0
+                    val everyDays = call.argument<Int>("everyDays") ?: 3
+                    val weekday = call.argument<Int>("weekday") ?: 1
+                    MomentReminderScheduler.schedule(
+                        context = this,
+                        id = id,
+                        title = title,
+                        body = body,
+                        hour = hour,
+                        minute = minute,
+                        mode = mode,
+                        everyDays = everyDays,
+                        weekday = weekday,
+                    )
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("REMINDER_FAILED", "设置提醒失败：${e.message}", null)
+                }
+            }
+            "cancelReminder" -> {
+                val id = call.argument<String>("id")
+                if (!id.isNullOrBlank()) {
+                    MomentReminderScheduler.cancel(this, id)
+                }
+                result.success(true)
+            }
             else -> result.notImplemented()
+        }
+    }
+
+    /** 交给系统文件保存界面（SAF），用户自选保存位置。 */
+    private fun startSaveDocument(
+        tempPath: String?,
+        fileName: String,
+        mimeType: String,
+        result: MethodChannel.Result,
+    ) {
+        if (tempPath.isNullOrBlank()) {
+            result.error("BAD_ARGS", "缺少待保存的文件路径", null)
+            return
+        }
+        if (pendingSaveResult != null) {
+            result.error("BUSY", "上一次保存还没有结束，请稍候", null)
+            return
+        }
+        pendingSaveResult = result
+        pendingSavePath = tempPath
+        try {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = mimeType
+                putExtra(Intent.EXTRA_TITLE, fileName)
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_MOMENTS_SAVE)
+        } catch (e: Exception) {
+            pendingSaveResult = null
+            pendingSavePath = null
+            result.error("NO_PICKER", "无法打开系统文件保存界面：${e.message}", null)
+        }
+    }
+
+    private fun shareFile(path: String, mime: String, title: String) {
+        val f = File(path)
+        if (!f.exists()) throw IllegalStateException("要分享的图片已不存在")
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, title).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(chooser)
+    }
+
+    private fun isOnWifi(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val network = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(network) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun requestNotificationPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 33) {
+            result.success(true)
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            result.success(true)
+            return
+        }
+        if (pendingNotifResult != null) {
+            result.error("BUSY", "正在请求通知权限，请稍候", null)
+            return
+        }
+        pendingNotifResult = result
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIF_PERM) {
+            val res = pendingNotifResult
+            pendingNotifResult = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            res?.success(granted)
         }
     }
 
@@ -335,13 +498,13 @@ class MainActivity : FlutterFragmentActivity() {
                 return
             }
             if (tempPath.isNullOrBlank()) {
-                res.error("BAD_ARGS", "缺少压缩包路径", null)
+                res.error("BAD_ARGS", "缺少待保存的文件路径", null)
                 return
             }
             momentsExecutor.execute {
                 try {
                     val src = File(tempPath)
-                    if (!src.exists()) throw IllegalStateException("压缩包已不存在")
+                    if (!src.exists()) throw IllegalStateException("待保存的文件已不存在")
                     contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         src.inputStream().use { input -> input.copyTo(out) }
                         out.flush()
@@ -349,9 +512,56 @@ class MainActivity : FlutterFragmentActivity() {
                     mainHandler.post { res.success(uri.toString()) }
                 } catch (e: Exception) {
                     mainHandler.post {
-                        res.error("WRITE_FAILED", "保存 ZIP 失败：${e.message}", null)
+                        res.error("WRITE_FAILED", "保存文件失败：${e.message}", null)
                     }
                 }
+            }
+        } else if (requestCode == REQ_MOMENTS_PICK) {
+            val res = pendingPickResult
+            val maxCount = pendingPickMax
+            pendingPickResult = null
+            pendingPickMax = 0
+            if (res == null) return
+            val uris = ArrayList<Uri>()
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                val clip = data.clipData
+                if (clip != null) {
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i)?.uri?.let { uris.add(it) }
+                    }
+                } else {
+                    data.data?.let { uris.add(it) }
+                }
+            }
+            if (uris.isEmpty()) {
+                res.success(ArrayList<String>())
+                return
+            }
+            momentsExecutor.execute {
+                val out = ArrayList<String>()
+                val dir = File(cacheDir, "moments_tmp")
+                try {
+                    dir.mkdirs()
+                } catch (_: Exception) {
+                }
+                val ts = System.currentTimeMillis()
+                for ((idx, uri) in uris.withIndex()) {
+                    if (out.size >= maxCount) break
+                    val dest = File(dir, "import_${ts}_${idx}.jpg")
+                    try {
+                        contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(dest).use { output -> input.copyTo(output) }
+                        }
+                        if (dest.length() > 0) {
+                            out.add(dest.absolutePath)
+                        } else {
+                            dest.delete()
+                        }
+                    } catch (_: Exception) {
+                        dest.delete()
+                    }
+                }
+                mainHandler.post { res.success(out) }
             }
         } else if (requestCode == REQ_IMPORT) {
             val res = pendingImportResult

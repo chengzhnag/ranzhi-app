@@ -8,6 +8,7 @@ import '../../../core/storage/secure_store.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/data/webdav_client.dart';
 import 'moment_models.dart';
+import 'moments_native.dart';
 import 'moments_store.dart';
 
 class MomentsSyncException implements Exception {
@@ -66,13 +67,17 @@ class MomentsSyncResult {
 /// 「时光记」WebDAV 备份/恢复：
 ///  - 服务器账号复用外层「设置 → WebDAV 服务器」，不单独保存密码；
 ///  - 远端独立目录 `<basePath>/ranzhi/moments/`，与密码库文件互不影响；
+///  - 每张照片按 photoId 存放在 `photos/<主题 id>/<照片 id>.jpg`；
 ///  - 备份：增量上传本地照片 + 覆盖上传索引（云端以本机为准）；
-///  - 恢复：下载云端索引合并进本地，只补齐本机缺少的主题/记录，不删除本机已有内容；
+///  - 恢复：下载云端索引合并进本地，只补齐本机缺少的主题/记录/照片，不删除本机已有内容；
+///  - 自动备份：开关打开且连着 Wi-Fi 时，拍照/删除后静默增量备份一次；
 ///  - 照片按原始 JPG 上传（不加密），需要 HTTPS 与可信服务器。
 class MomentsSyncService {
   MomentsSyncService._();
 
   static const String _stateFileName = 'moments_sync_state.json';
+
+  static bool _autoRunning = false;
 
   /// 选用的账号：优先密码库正在绑定的那个，否则用列表里的第一个。
   static Future<WebDavAccount?> pickAccount() async {
@@ -215,13 +220,15 @@ class MomentsSyncService {
       var total = 0;
       for (final t in themes) {
         for (final e in store.entriesOf(t.id)) {
-          if (!store.photoExists(e)) continue;
-          total++;
-          if (uploadedIds.contains(e.id)) continue;
-          final bytes = await File(store.photoPathOf(e)).readAsBytes();
-          await client.upload('$remoteDir/photos/${e.themeId}/${e.id}.jpg', bytes);
-          uploadedIds.add(e.id);
-          uploaded++;
+          for (final pid in e.photos) {
+            if (!store.photoExistsId(t.id, pid)) continue;
+            total++;
+            if (uploadedIds.contains(pid)) continue;
+            final bytes = await File(store.photoPathOfId(t.id, pid)).readAsBytes();
+            await client.upload('$remoteDir/photos/${t.id}/$pid.jpg', bytes);
+            uploadedIds.add(pid);
+            uploaded++;
+          }
         }
       }
 
@@ -246,7 +253,32 @@ class MomentsSyncService {
     }
   }
 
-  /// 从云端恢复（云端 → 本地）：补齐本机缺少的主题/记录与原图，
+  /// 自动备份：开关打开、连着 Wi-Fi、有账号时静默执行一次增量备份。
+  /// 任何条件不满足或出错都直接跳过，不打扰用户，也不影响本机保存。
+  static Future<void> autoBackupIfEnabled() async {
+    if (_autoRunning) return;
+    final store = MomentsStore.instance;
+    await store.ensureLoaded();
+    if (!store.autoBackup) return;
+    try {
+      final wifi = await MomentsNative.isOnWifi();
+      if (!wifi) return;
+    } catch (_) {
+      return;
+    }
+    final account = await pickAccount();
+    if (account == null) return;
+    _autoRunning = true;
+    try {
+      await backup();
+    } catch (_) {
+      // 自动备份失败保持静默，下次拍照或手动备份时再试。
+    } finally {
+      _autoRunning = false;
+    }
+  }
+
+  /// 从云端恢复（云端 → 本地）：补齐本机缺少的主题/记录/照片，
   /// 不删除本机已有内容；同一记录以更新时间较新的为准。
   static Future<MomentsSyncResult> restore() async {
     final store = MomentsStore.instance;
@@ -279,16 +311,17 @@ class MomentsSyncService {
       final report = await store.restoreFromRemote(
         remoteThemes: index.themes,
         remoteEntries: index.entries,
-        fetchPhoto: (themeId, entryId) =>
-            client.download('$remoteDir/photos/$themeId/$entryId.jpg'),
+        fetchPhoto: (themeId, photoId) =>
+            client.download('$remoteDir/photos/$themeId/$photoId.jpg'),
       );
 
       final now = DateTime.now().millisecondsSinceEpoch;
       final prev = await _readState(store.rootPath, key);
       final ids = Set<String>.from(prev.photoIds);
-      for (final e in index.entries) {
-        final local = store.entryById(e.id);
-        if (local != null && store.photoExists(local)) ids.add(e.id);
+      for (final e in store.allEntries) {
+        for (final pid in e.photos) {
+          if (store.photoExistsId(e.themeId, pid)) ids.add(pid);
+        }
       }
       await _writeState(
         store.rootPath,
@@ -297,7 +330,9 @@ class MomentsSyncService {
 
       var totalPhotos = 0;
       for (final t in store.themes) {
-        totalPhotos += store.entriesOf(t.id).where(store.photoExists).length;
+        for (final e in store.entriesOf(t.id)) {
+          totalPhotos += store.photoCountOf(e);
+        }
       }
       return MomentsSyncResult(
         uploaded: 0,

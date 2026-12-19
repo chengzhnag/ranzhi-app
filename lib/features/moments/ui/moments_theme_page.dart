@@ -5,15 +5,19 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../data/moment_models.dart';
 import '../data/moments_native.dart';
 import '../data/moments_store.dart';
+import 'moments_collage_page.dart';
 import 'moments_compare_page.dart';
 import 'moments_entry_editor_page.dart';
 import 'moments_export_page.dart';
+import 'moments_reminder_page.dart';
 import 'moments_theme_editor_page.dart';
 import 'moments_viewer_page.dart';
 import 'moments_widgets.dart';
 
 /// 主题时间轴：按日期倒序展示这个主题的所有记录。
-/// 底部固定「拍照记录」；右上角可进入双图对比、重命名、导出、删除。
+/// 支持 1 / 2 / 3 列动态切换（默认 2 列，页头按钮循环切换并记住选择）；
+/// 底部固定「拍照记录」；右上角可进入对比选择、更多菜单（重命名、拍照提醒、
+/// 导入旧照片、成长拼图、导出、删除）。
 class MomentsThemePage extends StatefulWidget {
   final String themeId;
 
@@ -90,7 +94,7 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
         MaterialPageRoute(
           builder: (_) => MomentsEntryEditorPage(
             themeId: widget.themeId,
-            photoSourcePath: path,
+            initialPhotoPaths: <String>[path],
           ),
         ),
       );
@@ -109,6 +113,57 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
       final s = e.toString();
       _showError('无法打开相机：${s.startsWith('Exception: ') ? s.substring(11) : s}');
     }
+  }
+
+  Future<void> _importPhotos() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    List<String> paths = <String>[];
+    try {
+      paths = await MomentsNative.pickPhotos(maxCount: MomentsStore.maxPhotosPerEntry);
+      if (!mounted) {
+        for (final p in paths) {
+          await MomentsNative.deleteQuietly(p);
+        }
+        return;
+      }
+      setState(() => _busy = false);
+      if (paths.isEmpty) return;
+      final result = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => MomentsEntryEditorPage(
+            themeId: widget.themeId,
+            initialPhotoPaths: paths,
+          ),
+        ),
+      );
+      if (result != 'saved') {
+        for (final p in paths) {
+          await MomentsNative.deleteQuietly(p);
+        }
+      }
+    } on MomentsNativeException catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      for (final p in paths) {
+        await MomentsNative.deleteQuietly(p);
+      }
+      _showError(e.message);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      for (final p in paths) {
+        await MomentsNative.deleteQuietly(p);
+      }
+      _showError('选择照片失败：$e');
+    }
+  }
+
+  Future<void> _cycleColumns() async {
+    final next = _store.gridColumns >= 3 ? 1 : _store.gridColumns + 1;
+    await _store.setGridColumns(next);
+    if (!mounted) return;
+    _showError('已切换为每行 $next 列');
   }
 
   void _enterSelect() {
@@ -177,7 +232,7 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
       builder: (ctx) => AlertDialog(
         title: const Text('删除主题？'),
         content: Text(
-          '确定删除「${theme.name}」吗？\n其中的 $count 条记录和照片会一并从本机删除，无法恢复；已经备份到云端的文件不会自动删除。',
+          '「${theme.name}」和其中的 $count 条记录会移入回收站，30 天内可以在回收站恢复；已经备份到云端的文件不会自动删除。',
         ),
         actions: [
           TextButton(
@@ -187,7 +242,7 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
           TextButton(
             style: TextButton.styleFrom(primary: AppTheme.error),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除'),
+            child: const Text('移入回收站'),
           ),
         ],
       ),
@@ -195,6 +250,7 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
     if (ok != true) return;
     try {
       await _store.deleteTheme(theme.id);
+      await MomentsNative.cancelReminder(theme.id);
       if (!mounted) return;
       Navigator.of(context).pop('deleted');
     } catch (e) {
@@ -213,6 +269,30 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
           ),
         );
         break;
+      case 'reminder':
+        final result = await Navigator.of(context).push<String>(
+          MaterialPageRoute(
+            builder: (_) => MomentReminderPage(themeId: theme.id),
+          ),
+        );
+        if (result == 'no_permission' && mounted) {
+          _showError('提醒已保存，但没有通知权限，到点不会弹出；可在系统设置里允许然之发送通知');
+        }
+        break;
+      case 'import':
+        await _importPhotos();
+        break;
+      case 'collage':
+        if (_store.entriesOf(theme.id).length < 2) {
+          _showError('至少两条记录才能生成成长拼图');
+          return;
+        }
+        await Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => MomentsCollagePage(themeId: theme.id),
+          ),
+        );
+        break;
       case 'export':
         if (_store.entriesOf(theme.id).isEmpty) {
           _showError('这个主题还没有可导出的照片');
@@ -228,6 +308,12 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
         await _confirmDeleteTheme(theme, _store.entriesOf(theme.id).length);
         break;
     }
+  }
+
+  IconData _gridIcon(int cols) {
+    if (cols <= 1) return Icons.view_agenda_outlined;
+    if (cols == 2) return Icons.grid_view_rounded;
+    return Icons.apps_rounded;
   }
 
   @override
@@ -270,6 +356,7 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
         final validIds = entries.map((e) => e.id).toSet();
         final selected = _selected.where(validIds.contains).toSet();
         final earliestDate = entries.isNotEmpty ? entries.last.date : null;
+        final columns = _store.gridColumns;
 
         return RzScaffold(
           eyebrow: selecting ? '已选 ${selected.length}/2' : '时光记 · ${entries.length} 条记录',
@@ -278,7 +365,7 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
               ? '按日期先后选两条记录，左右并排看变化'
               : (entries.isEmpty
                   ? '拍下第一张照片，时间轴从今天开始'
-                  : '按日期倒序排列 · 点照片看大图'),
+                  : '按日期倒序排列 · 每行 $columns 列 · 点照片看大图'),
           actions: selecting
               ? [
                   Padding(
@@ -291,6 +378,14 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
                   ),
                 ]
               : [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: RzHeaderButton(
+                      icon: _gridIcon(columns),
+                      tooltip: '每行 $columns 列，点按切换',
+                      onTap: _cycleColumns,
+                    ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: RzHeaderButton(
@@ -314,23 +409,48 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
                     hint: '点下方「拍照记录」，拍下这个主题的第一张。\n照片只保存在然之内部，不会进入手机图库。',
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-                  itemCount: entries.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final entry = entries[index];
-                    final day = earliestDate == null
-                        ? 1
-                        : daysBetweenYmd(earliestDate, entry.date) + 1;
-                    return _buildEntryCard(
-                      entry: entry,
-                      day: day,
-                      selecting: selecting,
-                      selected: selected.contains(entry.id),
-                    );
-                  },
-                ),
+              : columns <= 1
+                  ? ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                      itemCount: entries.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        final day = earliestDate == null
+                            ? 1
+                            : daysBetweenYmd(earliestDate, entry.date) + 1;
+                        return _buildEntryCard(
+                          entry: entry,
+                          day: day,
+                          selecting: selecting,
+                          selected: selected.contains(entry.id),
+                          compact: false,
+                        );
+                      },
+                    )
+                  : GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: columns == 2 ? 0.62 : 0.58,
+                      ),
+                      itemCount: entries.length,
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        final day = earliestDate == null
+                            ? 1
+                            : daysBetweenYmd(earliestDate, entry.date) + 1;
+                        return _buildEntryCard(
+                          entry: entry,
+                          day: day,
+                          selecting: selecting,
+                          selected: selected.contains(entry.id),
+                          compact: true,
+                        );
+                      },
+                    ),
         );
       },
     );
@@ -341,8 +461,167 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
     required int day,
     required bool selecting,
     required bool selected,
+    required bool compact,
   }) {
     final note = entry.note.trim();
+    final multi = entry.photoCount > 1;
+    final photo = MomentsPhoto(
+      photoId: entry.coverPhotoId,
+      photoPath: _store.photoPathOf(entry),
+      fit: BoxFit.cover,
+      fallbackCacheWidth: compact ? 560 : 900,
+    );
+
+    if (compact) {
+      return RzSheet(
+        padding: EdgeInsets.zero,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => selecting ? _toggleSelect(entry) : _openViewer(entry),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(9),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          photo,
+                          if (selecting)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 140),
+                                  color: selected
+                                      ? AppTheme.primary.withOpacity(0.14)
+                                      : Colors.black.withOpacity(0.06),
+                                ),
+                              ),
+                            ),
+                          if (selecting)
+                            Positioned(
+                              top: 5,
+                              right: 5,
+                              child: IgnorePointer(
+                                child: _SelectBadge(selected: selected, size: 22),
+                              ),
+                            ),
+                          if (multi)
+                            Positioned(
+                              right: 5,
+                              bottom: 5,
+                              child: IgnorePointer(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.5),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.collections_outlined,
+                                        size: 9,
+                                        color: Colors.white,
+                                      ),
+                                      const SizedBox(width: 2),
+                                      Text(
+                                        '${entry.photoCount}',
+                                        style: const TextStyle(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                          height: 1.2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (!selecting)
+                            Positioned(
+                              left: 5,
+                              bottom: 5,
+                              child: IgnorePointer(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withOpacity(0.5),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '第$day天',
+                                    style: const TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(3, 6, 3, 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          dotDate(entry.date),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: compact && entry.photoCount > 0 ? 11.5 : 11.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.1,
+                            height: 1.25,
+                            color: AppTheme.ink,
+                            fontFeatures: AppTheme.tabular,
+                          ),
+                        ),
+                        if (note.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              note,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                height: 1.35,
+                                color: AppTheme.inkSoft,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return RzSheet(
       padding: EdgeInsets.zero,
       child: Material(
@@ -362,12 +641,7 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        MomentsPhoto(
-                          entry: entry,
-                          photoPath: _store.photoPathOf(entry),
-                          fit: BoxFit.cover,
-                          fallbackCacheWidth: 900,
-                        ),
+                        photo,
                         if (selecting)
                           Positioned.fill(
                             child: IgnorePointer(
@@ -384,6 +658,43 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
                             top: 8,
                             right: 8,
                             child: IgnorePointer(child: _SelectBadge(selected: selected)),
+                          ),
+                        if (multi)
+                          Positioned(
+                            left: 8,
+                            bottom: 8,
+                            child: IgnorePointer(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withOpacity(0.5),
+                                  borderRadius: BorderRadius.circular(7),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.collections_outlined,
+                                      size: 11,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      '${entry.photoCount} 张',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                        height: 1.2,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                       ],
                     ),
@@ -515,14 +826,15 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
 /// 选择模式下的右上角勾选圆点。
 class _SelectBadge extends StatelessWidget {
   final bool selected;
+  final double size;
 
-  const _SelectBadge({Key? key, required this.selected}) : super(key: key);
+  const _SelectBadge({Key? key, required this.selected, this.size = 26}) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 26,
-      height: 26,
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         color: selected ? AppTheme.primary : Colors.black.withOpacity(0.28),
         shape: BoxShape.circle,
@@ -530,7 +842,7 @@ class _SelectBadge extends StatelessWidget {
       ),
       alignment: Alignment.center,
       child: selected
-          ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+          ? Icon(Icons.check_rounded, size: size * 0.6, color: Colors.white)
           : null,
     );
   }
@@ -582,6 +894,9 @@ class _MoreButton extends StatelessWidget {
       onSelected: onSelected,
       itemBuilder: (ctx) => [
         _item('rename', Icons.edit_outlined, '重命名主题', AppTheme.ink),
+        _item('reminder', Icons.notifications_none_rounded, '拍照提醒', AppTheme.ink),
+        _item('import', Icons.photo_library_outlined, '导入旧照片', AppTheme.ink),
+        _item('collage', Icons.auto_awesome_rounded, '成长拼图', AppTheme.ink),
         _item('export', Icons.file_upload_outlined, '导出该主题', AppTheme.ink),
         const PopupMenuDivider(height: 6),
         _item('delete', Icons.delete_outline_rounded, '删除主题', AppTheme.error),

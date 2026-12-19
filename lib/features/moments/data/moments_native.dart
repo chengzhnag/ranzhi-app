@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-/// 原生能力封装（相机、缩略图、ZIP 保存到系统选择的位置）。
+import 'moment_models.dart';
+
+/// 原生能力封装（相机、缩略图、ZIP/文件保存、系统选图、分享、提醒、Wi-Fi 检测）。
 /// 统一走 `com.ranzhi.app/moments` 通道，出错时抛出可直接展示给用户的
 /// [MomentsNativeException]。
 class MomentsNativeException implements Exception {
@@ -18,7 +20,7 @@ class MomentsNative {
 
   static const MethodChannel _channel = MethodChannel('com.ranzhi.app/moments');
 
-  static String _describe(PlatformException e) {
+  static String _describe(PlatformException e, String fallback) {
     // 原生侧给了具体中文原因时优先展示（权限被拒、初始化失败等各有不同文案）。
     final msg = e.message;
     if (msg != null && msg.trim().isNotEmpty) return msg.trim();
@@ -32,7 +34,7 @@ class MomentsNative {
     if (code == 'NO_CAMERA') {
       return '没有找到可用的摄像头';
     }
-    return '系统相机暂时不可用（${e.code}）';
+    return fallback;
   }
 
   /// 打开 App 内置全屏相机（原生 CameraX，支持前后置切换）。
@@ -45,7 +47,7 @@ class MomentsNative {
       });
       return path;
     } on PlatformException catch (e) {
-      throw MomentsNativeException(_describe(e));
+      throw MomentsNativeException(_describe(e, '系统相机暂时不可用（${e.code}）'));
     } on MissingPluginException {
       throw const MomentsNativeException('当前设备不支持内置相机（原生模块未加载）');
     }
@@ -70,6 +72,42 @@ class MomentsNative {
     }
   }
 
+  /// 从系统照片选择器挑选照片（不需要相册/存储权限），复制到 App 缓存目录。
+  /// 返回临时照片路径列表；用户取消返回空列表。
+  static Future<List<String>> pickPhotos({int maxCount = 9}) async {
+    try {
+      final list = await _channel.invokeMethod<List<dynamic>>('pickPhotos', {
+        'maxCount': maxCount,
+      });
+      if (list == null) return <String>[];
+      return list.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
+    } on PlatformException catch (e) {
+      throw MomentsNativeException(_describe(e, '无法打开系统照片选择器：${e.message ?? e.code}'));
+    } on MissingPluginException {
+      throw const MomentsNativeException('当前设备不支持从系统选择照片');
+    }
+  }
+
+  /// 把临时文件交给系统文件保存界面（SAF），用户自选保存位置。
+  /// 返回保存后的 URI；用户取消返回 null。
+  static Future<String?> saveFile({
+    required String tempPath,
+    required String fileName,
+    String mimeType = 'application/octet-stream',
+  }) async {
+    try {
+      return await _channel.invokeMethod<String>('saveFile', {
+        'tempPath': tempPath,
+        'fileName': fileName,
+        'mimeType': mimeType,
+      });
+    } on PlatformException catch (e) {
+      throw MomentsNativeException(_describe(e, '无法保存文件，请重试'));
+    } on MissingPluginException {
+      throw const MomentsNativeException('当前设备不支持系统文件保存');
+    }
+  }
+
   /// 把临时 ZIP 交给系统文件保存界面（SAF），用户自选保存位置。
   /// 返回保存后的 URI；用户取消返回 null。
   static Future<String?> saveZip({
@@ -82,14 +120,110 @@ class MomentsNative {
         'fileName': fileName,
       });
     } on PlatformException catch (e) {
-      final msg = e.message;
-      if (msg != null && msg.trim().isNotEmpty) {
-        throw MomentsNativeException(msg.trim());
-      }
-      throw const MomentsNativeException('无法保存 ZIP 文件，请重试');
+      throw MomentsNativeException(_describe(e, '无法保存 ZIP 文件，请重试'));
     } on MissingPluginException {
       throw const MomentsNativeException('当前设备不支持系统文件保存');
     }
+  }
+
+  /// 通过系统分享面板分享文件（FileProvider 授权只读）。
+  static Future<bool> shareFile({
+    required String path,
+    required String mimeType,
+    String? title,
+  }) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('shareFile', {
+        'path': path,
+        'mimeType': mimeType,
+        'title': title ?? '分享',
+      });
+      return ok ?? false;
+    } on PlatformException catch (e) {
+      throw MomentsNativeException(_describe(e, '无法调起系统分享'));
+    } on MissingPluginException {
+      throw const MomentsNativeException('当前设备不支持系统分享');
+    }
+  }
+
+  /// 当前是否连接着 Wi-Fi（自动备份只在 Wi-Fi 下执行）。
+  static Future<bool> isOnWifi() async {
+    try {
+      final v = await _channel.invokeMethod<bool>('isOnWifi');
+      return v ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 请求通知权限（Android 13+ 需要；更低版本直接返回 true）。
+  static Future<bool> requestNotificationPermission() async {
+    try {
+      final v = await _channel.invokeMethod<bool>('requestNotificationPermission');
+      return v ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// 设置/更新主题的拍照提醒。
+  /// [mode] 0=每 [everyDays] 天，1=每周 [weekday]（1=周一…7=周日）。
+  static Future<void> scheduleReminder({
+    required String id,
+    required String title,
+    required String body,
+    required int hour,
+    required int minute,
+    required int mode,
+    required int everyDays,
+    required int weekday,
+  }) async {
+    try {
+      await _channel.invokeMethod<bool>('scheduleReminder', {
+        'id': id,
+        'title': title,
+        'body': body,
+        'hour': hour,
+        'minute': minute,
+        'mode': mode,
+        'everyDays': everyDays,
+        'weekday': weekday,
+      });
+    } on PlatformException catch (e) {
+      throw MomentsNativeException(_describe(e, '设置提醒失败'));
+    } on MissingPluginException {
+      throw const MomentsNativeException('当前设备不支持本地提醒');
+    }
+  }
+
+  /// 取消主题的拍照提醒。
+  static Future<void> cancelReminder(String id) async {
+    try {
+      await _channel.invokeMethod<bool>('cancelReminder', {'id': id});
+    } catch (_) {
+      // 取消失败不阻塞界面；下次保存会重新覆盖。
+    }
+  }
+
+  /// 按主题保存的提醒配置重新排程或取消（恢复/删除主题时用）。
+  static Future<void> applyThemeReminder(MomentTheme theme) async {
+    final r = theme.reminder;
+    if (r == null || !r.enabled) {
+      await cancelReminder(theme.id);
+      return;
+    }
+    await scheduleReminder(
+      id: theme.id,
+      title: '时光记 · ${theme.name}',
+      body: '该给「${theme.name}」拍一张啦，记录今天的变化',
+      hour: r.hour,
+      minute: r.minute,
+      mode: r.mode,
+      everyDays: r.everyDays,
+      weekday: r.weekday,
+    );
   }
 
   /// 兜底：清理临时文件，失败忽略。

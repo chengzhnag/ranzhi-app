@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
     <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
+    <!-- 时光记 V2：拍照提醒（本地通知）、自动备份（判断是否连着 Wi-Fi）、重启后恢复提醒 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <!-- 自定义 Application 只保留原生未捕获异常的兜底日志（私有目录，不需要权限） -->
     <application
@@ -44,6 +48,28 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Ranzhi.Camera"
             android:configChanges="orientation|keyboardHidden|screenSize" />
+        <!-- 时光记拍照提醒：触发通知 + 重启/更新后重新排程 -->
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- 分享成长拼图：FileProvider 只读授权临时图片 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
