@@ -29,9 +29,44 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
   bool _slider = false;
   double _fraction = 0.5;
 
+  /// 左右两边各自正在对比的照片下标（多图记录可翻看）。
+  int _earlierIndex = 0;
+  int _laterIndex = 0;
+
+  List<String> _photoIdsOf(MomentEntry e) {
+    final ids = MomentsStore.instance.existingPhotoIds(e);
+    return ids.isEmpty ? <String>[e.coverPhotoId] : ids;
+  }
+
+  void _changePhoto({
+    required bool earlier,
+    required int delta,
+    required int count,
+  }) {
+    if (count <= 1) return;
+    setState(() {
+      if (earlier) {
+        final cur = _earlierIndex.clamp(0, count - 1).toInt();
+        _earlierIndex = (cur + delta + count) % count;
+      } else {
+        final cur = _laterIndex.clamp(0, count - 1).toInt();
+        _laterIndex = (cur + delta + count) % count;
+      }
+    });
+  }
+
+  String _multiHint(int eCount, int lCount) {
+    if (eCount <= 1 && lCount <= 1) return '';
+    return '；多图记录可点照片上的箭头换一张对比';
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = MomentsStore.instance;
+    final earlierIds = _photoIdsOf(widget.earlier);
+    final laterIds = _photoIdsOf(widget.later);
+    final ei = _earlierIndex.clamp(0, earlierIds.length - 1).toInt();
+    final li = _laterIndex.clamp(0, laterIds.length - 1).toInt();
     final gap = daysBetweenYmd(widget.earlier.date, widget.later.date);
     final caption = gap == 0
         ? '${widget.themeName} · 同一天的两条记录'
@@ -54,19 +89,35 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
             ),
             const SizedBox(height: 12),
             if (_slider)
-              _buildSlider(store)
+              _buildSlider(
+                store,
+                earlierPhotoId: earlierIds[ei],
+                laterPhotoId: laterIds[li],
+                earlierIndex: ei,
+                earlierCount: earlierIds.length,
+                laterIndex: li,
+                laterCount: laterIds.length,
+              )
             else
-              _buildSideBySide(store),
+              _buildSideBySide(
+                store,
+                earlierPhotoId: earlierIds[ei],
+                laterPhotoId: laterIds[li],
+                earlierIndex: ei,
+                earlierCount: earlierIds.length,
+                laterIndex: li,
+                laterCount: laterIds.length,
+              ),
             const SizedBox(height: 14),
             RzReveal(
               delayMs: 60,
               child: RzInfoNote(
                 tone: RzNoteTone.neutral,
                 text: gap == 0
-                    ? '两条记录是同一天拍的，可以对比不同时刻的样子。'
+                    ? '两条记录是同一天拍的，可以对比不同时刻的样子${_multiHint(earlierIds.length, laterIds.length)}。'
                     : (_slider
-                        ? '左右拖动分隔线：左边是较早的「${dotDate(widget.earlier.date)}」，右边是较晚的「${dotDate(widget.later.date)}」。'
-                        : '从「${dotDate(widget.earlier.date)}」到「${dotDate(widget.later.date)}」，这段时间里的变化都在这两张照片里。'),
+                        ? '左右拖动分隔线：左边是较早的「${dotDate(widget.earlier.date)}」，右边是较晚的「${dotDate(widget.later.date)}」${_multiHint(earlierIds.length, laterIds.length)}。'
+                        : '从「${dotDate(widget.earlier.date)}」到「${dotDate(widget.later.date)}」，这段时间里的变化都在这两张照片里${_multiHint(earlierIds.length, laterIds.length)}。'),
               ),
             ),
           ],
@@ -75,7 +126,15 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
     );
   }
 
-  Widget _buildSideBySide(MomentsStore store) {
+  Widget _buildSideBySide(
+    MomentsStore store, {
+    required String earlierPhotoId,
+    required String laterPhotoId,
+    required int earlierIndex,
+    required int earlierCount,
+    required int laterIndex,
+    required int laterCount,
+  }) {
     return RzReveal(
       delayMs: 30,
       child: Row(
@@ -86,7 +145,24 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
               entry: widget.earlier,
               label: '较早',
               labelColor: AppTheme.primary,
-              photoPath: store.photoPathOf(widget.earlier),
+              photoId: earlierPhotoId,
+              photoPath: store.photoPathOfId(widget.earlier.themeId, earlierPhotoId),
+              photoIndex: earlierIndex,
+              photoCount: earlierCount,
+              onPrev: earlierCount > 1
+                  ? () => _changePhoto(
+                        earlier: true,
+                        delta: -1,
+                        count: earlierCount,
+                      )
+                  : null,
+              onNext: earlierCount > 1
+                  ? () => _changePhoto(
+                        earlier: true,
+                        delta: 1,
+                        count: earlierCount,
+                      )
+                  : null,
             ),
           ),
           const SizedBox(width: 10),
@@ -95,7 +171,24 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
               entry: widget.later,
               label: '较晚',
               labelColor: AppTheme.success,
-              photoPath: store.photoPathOf(widget.later),
+              photoId: laterPhotoId,
+              photoPath: store.photoPathOfId(widget.later.themeId, laterPhotoId),
+              photoIndex: laterIndex,
+              photoCount: laterCount,
+              onPrev: laterCount > 1
+                  ? () => _changePhoto(
+                        earlier: false,
+                        delta: -1,
+                        count: laterCount,
+                      )
+                  : null,
+              onNext: laterCount > 1
+                  ? () => _changePhoto(
+                        earlier: false,
+                        delta: 1,
+                        count: laterCount,
+                      )
+                  : null,
             ),
           ),
         ],
@@ -103,9 +196,17 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
     );
   }
 
-  Widget _buildSlider(MomentsStore store) {
-    final earlierPath = store.photoPathOf(widget.earlier);
-    final laterPath = store.photoPathOf(widget.later);
+  Widget _buildSlider(
+    MomentsStore store, {
+    required String earlierPhotoId,
+    required String laterPhotoId,
+    required int earlierIndex,
+    required int earlierCount,
+    required int laterIndex,
+    required int laterCount,
+  }) {
+    final earlierPath = store.photoPathOfId(widget.earlier.themeId, earlierPhotoId);
+    final laterPath = store.photoPathOfId(widget.later.themeId, laterPhotoId);
     return RzReveal(
       delayMs: 30,
       child: RzSheet(
@@ -132,7 +233,7 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
                       fit: StackFit.expand,
                       children: [
                         MomentsPhoto(
-                          photoId: widget.later.coverPhotoId,
+                          photoId: laterPhotoId,
                           photoPath: laterPath,
                           fit: BoxFit.cover,
                           fallbackCacheWidth: 900,
@@ -140,7 +241,7 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
                         ClipRect(
                           clipper: _LeftClipper(frac),
                           child: MomentsPhoto(
-                            photoId: widget.earlier.coverPhotoId,
+                            photoId: earlierPhotoId,
                             photoPath: earlierPath,
                             fit: BoxFit.cover,
                             fallbackCacheWidth: 900,
@@ -209,6 +310,44 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
                             onHorizontalDragStart: (d) => update(d.localPosition),
                           ),
                         ),
+                        if (earlierCount > 1)
+                          Positioned(
+                            left: 8,
+                            bottom: 8,
+                            child: _PhotoPager(
+                              index: earlierIndex,
+                              count: earlierCount,
+                              onPrev: () => _changePhoto(
+                                earlier: true,
+                                delta: -1,
+                                count: earlierCount,
+                              ),
+                              onNext: () => _changePhoto(
+                                earlier: true,
+                                delta: 1,
+                                count: earlierCount,
+                              ),
+                            ),
+                          ),
+                        if (laterCount > 1)
+                          Positioned(
+                            right: 8,
+                            bottom: 8,
+                            child: _PhotoPager(
+                              index: laterIndex,
+                              count: laterCount,
+                              onPrev: () => _changePhoto(
+                                earlier: false,
+                                delta: -1,
+                                count: laterCount,
+                              ),
+                              onNext: () => _changePhoto(
+                                earlier: false,
+                                delta: 1,
+                                count: laterCount,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -232,6 +371,73 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 照片切换小控件：上一张 / 当前第几张 / 下一张（多图记录对比时使用）。
+class _PhotoPager extends StatelessWidget {
+  final int index;
+  final int count;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
+
+  const _PhotoPager({
+    Key? key,
+    required this.index,
+    required this.count,
+    required this.onPrev,
+    required this.onNext,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+      decoration: BoxDecoration(
+        color: Colors.black.withOpacity(0.55),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _PagerArrow(icon: Icons.chevron_left_rounded, onTap: onPrev),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '${index + 1}/$count',
+              style: const TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+                height: 1.2,
+                fontFeatures: AppTheme.tabular,
+              ),
+            ),
+          ),
+          _PagerArrow(icon: Icons.chevron_right_rounded, onTap: onNext),
+        ],
+      ),
+    );
+  }
+}
+
+class _PagerArrow extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  const _PagerArrow({Key? key, required this.icon, required this.onTap}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox(
+        width: 24,
+        height: 24,
+        child: Icon(icon, size: 20, color: Colors.white),
       ),
     );
   }
@@ -365,14 +571,24 @@ class _ComparePane extends StatelessWidget {
   final MomentEntry entry;
   final String label;
   final Color labelColor;
+  final String photoId;
   final String photoPath;
+  final int photoIndex;
+  final int photoCount;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
 
   const _ComparePane({
     Key? key,
     required this.entry,
     required this.label,
     required this.labelColor,
+    required this.photoId,
     required this.photoPath,
+    required this.photoIndex,
+    required this.photoCount,
+    required this.onPrev,
+    required this.onNext,
   }) : super(key: key);
 
   @override
@@ -387,11 +603,30 @@ class _ComparePane extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             child: AspectRatio(
               aspectRatio: 3 / 4,
-              child: MomentsPhoto(
-                photoId: entry.coverPhotoId,
-                photoPath: photoPath,
-                fit: BoxFit.cover,
-                fallbackCacheWidth: 760,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  MomentsPhoto(
+                    photoId: photoId,
+                    photoPath: photoPath,
+                    fit: BoxFit.cover,
+                    fallbackCacheWidth: 760,
+                  ),
+                  if (photoCount > 1)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 6,
+                      child: Center(
+                        child: _PhotoPager(
+                          index: photoIndex,
+                          count: photoCount,
+                          onPrev: onPrev,
+                          onNext: onNext,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),

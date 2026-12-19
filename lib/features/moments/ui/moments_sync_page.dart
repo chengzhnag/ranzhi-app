@@ -24,10 +24,27 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
   String? _result;
   bool _resultOk = true;
 
+  /// 手动备份进度。
+  int _progressDone = 0;
+  int _progressTotal = 0;
+
   @override
   void initState() {
     super.initState();
+    MomentsSyncService.infoRevision.addListener(_onSyncInfoChanged);
     _loadInfo();
+  }
+
+  @override
+  void dispose() {
+    MomentsSyncService.infoRevision.removeListener(_onSyncInfoChanged);
+    super.dispose();
+  }
+
+  /// 自动备份在后台完成后，刷新「上次备份 / 云端已备份」。
+  void _onSyncInfoChanged() {
+    if (!mounted) return;
+    _loadInfo(keepResult: true);
   }
 
   Future<void> _loadInfo({bool keepResult = false}) async {
@@ -64,12 +81,24 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
     setState(() {
       _busy = 'backup';
       _result = null;
+      _progressDone = 0;
+      _progressTotal = 0;
     });
     try {
-      final r = await MomentsSyncService.backup();
+      final r = await MomentsSyncService.backup(
+        onProgress: (done, total) {
+          if (!mounted || _busy != 'backup') return;
+          setState(() {
+            _progressDone = done;
+            _progressTotal = total;
+          });
+        },
+      );
       if (!mounted) return;
       setState(() {
         _busy = null;
+        _progressDone = 0;
+        _progressTotal = 0;
         _resultOk = true;
         _result = r.uploaded == 0
             ? '备份完成：云端已是最新（共 ${r.totalPhotos} 张照片）'
@@ -80,6 +109,8 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
       if (!mounted) return;
       setState(() {
         _busy = null;
+        _progressDone = 0;
+        _progressTotal = 0;
         _resultOk = false;
         _result = '备份失败：${MomentsSyncService.describeError(e)}';
       });
@@ -296,6 +327,12 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
                       ),
                       const Divider(height: 1, indent: 52),
                       _StatRow(
+                        icon: Icons.cloud_done_outlined,
+                        label: '云端已备份',
+                        value: '${info?.uploadedPhotos ?? 0} 张',
+                      ),
+                      const Divider(height: 1, indent: 52),
+                      _StatRow(
                         icon: Icons.history_rounded,
                         label: '上次备份',
                         value: _fmtTime(info?.lastTime ?? 0),
@@ -375,10 +412,31 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
                       : const Icon(Icons.cloud_upload_outlined, size: 19),
                   label: Text(
                     _busy == 'backup'
-                        ? '正在备份到云端…'
+                        ? (_progressTotal > 0
+                            ? '正在备份 $_progressDone / $_progressTotal'
+                            : '正在连接云端…')
                         : (_busy == 'restore' ? '请稍候…' : '立即备份到云端'),
                   ),
                 ),
+                if (_busy == 'backup' && _progressTotal > 0) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      minHeight: 6,
+                      value: (_progressDone / _progressTotal).clamp(0.0, 1.0),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Center(
+                    child: Text(
+                      _progressDone >= _progressTotal
+                          ? '正在写入云端索引…'
+                          : '已处理 $_progressDone / 共 $_progressTotal 项（照片与索引）',
+                      style: TextStyle(fontSize: 11, color: AppTheme.muted),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(

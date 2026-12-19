@@ -30,9 +30,11 @@ class ExportOutcome {
 class MomentsExporter {
   MomentsExporter._();
 
+  /// [onProgress] 报告打包进度：done/total（index.html + 每张照片 + 收尾）。
   static Future<ExportOutcome> export({
     required bool allThemes,
     String? onlyThemeId,
+    void Function(int done, int total)? onProgress,
   }) async {
     final store = MomentsStore.instance;
     await store.ensureLoaded();
@@ -80,6 +82,18 @@ class MomentsExporter {
       tmp.path,
       'moments_export_${now.microsecondsSinceEpoch}.zip',
     );
+    final jobs = <MapEntry<String, String>>[];
+    for (final t in selectedThemes) {
+      for (final e in themeEntries[t.id]!) {
+        for (final pid in store.existingPhotoIds(e)) {
+          jobs.add(MapEntry<String, String>(t.id, pid));
+        }
+      }
+    }
+    final totalSteps = jobs.length + 2; // index.html + 每张照片 + 收尾
+    var step = 0;
+    onProgress?.call(step, totalSteps);
+
     final zip = await ZipWriter.create(zipPath);
     try {
       final html = _buildHtml(
@@ -90,18 +104,21 @@ class MomentsExporter {
         totalEntries: totalEntries,
       );
       await zip.addBytes('index.html', utf8.encode(html));
+      step++;
+      onProgress?.call(step, totalSteps);
 
-      for (final t in selectedThemes) {
-        for (final e in themeEntries[t.id]!) {
-          for (final pid in e.photos) {
-            final file = File(store.photoPathOfId(t.id, pid));
-            if (!await file.exists()) continue;
-            // 包内路径只用 ASCII，避免老解压软件中文名乱码；展示名在网页里。
-            await zip.addFile('photos/${t.id}/$pid.jpg', file);
-          }
+      for (final job in jobs) {
+        final file = File(store.photoPathOfId(job.key, job.value));
+        if (await file.exists()) {
+          // 包内路径只用 ASCII，避免老解压软件中文名乱码；展示名在网页里。
+          await zip.addFile('photos/${job.key}/${job.value}.jpg', file);
         }
+        step++;
+        onProgress?.call(step, totalSteps);
       }
       await zip.finish();
+      step++;
+      onProgress?.call(step, totalSteps);
 
       final uri = await MomentsNative.saveZip(tempPath: zipPath, fileName: fileName);
       return ExportOutcome(

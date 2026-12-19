@@ -2,10 +2,12 @@ package com.ranzhi.ranzhi_app
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -75,8 +77,31 @@ class MainActivity : FlutterFragmentActivity() {
     // App 内检查更新：下载安装包并调起系统安装器
     private var updateChannel: MethodChannel? = null
     @Volatile private var updateDownloading = false
+    // 网络变化监听：连上 Wi-Fi 后通知 Flutter 补跑时光记自动备份。
+    private var networkReceiverRegistered = false
+    private val networkReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            mainHandler.post {
+                try {
+                    momentsChannel?.invokeMethod("onNetworkChanged", null)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 动态注册网络变化广播（仅影响前台生命周期内的补跑，不常驻后台）。
+        if (!networkReceiverRegistered) {
+            try {
+                registerReceiver(
+                    networkReceiver,
+                    IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION),
+                )
+                networkReceiverRegistered = true
+            } catch (_: Exception) {
+            }
+        }
         // 冷启动：先取出通知带来的主题 id，再交给 Flutter（避免旋转/重建时重复处理）。
         val target = intent?.getStringExtra(MomentReminderScheduler.EXTRA_OPEN_THEME)
         if (!target.isNullOrBlank()) {
@@ -101,6 +126,17 @@ class MainActivity : FlutterFragmentActivity() {
                 pendingThemeId = target
             }
         }
+    }
+
+    override fun onDestroy() {
+        if (networkReceiverRegistered) {
+            try {
+                unregisterReceiver(networkReceiver)
+            } catch (_: Exception) {
+            }
+            networkReceiverRegistered = false
+        }
+        super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

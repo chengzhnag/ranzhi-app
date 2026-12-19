@@ -388,6 +388,19 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
                         letterSpacing: -0.1,
                       ),
                     ),
+                    if (theme.description.trim().isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        theme.description.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: AppTheme.inkSoft,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 3),
                     Text(
                       count == 0 || latest == null

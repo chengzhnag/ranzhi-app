@@ -22,34 +22,55 @@ class _MomentsExportPageState extends State<MomentsExportPage> {
   final MomentsStore _store = MomentsStore.instance;
   bool _ready = false;
   bool _busy = false;
-  late bool _scopeAll;
+
+  /// 当前选择的主题；null 表示导出全部主题。
+  String? _selectedThemeId;
+
+  /// 打包进度。
+  int _progressDone = 0;
+  int _progressTotal = 0;
 
   @override
   void initState() {
     super.initState();
-    _scopeAll = widget.initialThemeId == null;
+    _selectedThemeId = widget.initialThemeId;
     _init();
   }
 
   Future<void> _init() async {
     await _store.ensureLoaded();
     if (!mounted) return;
-    if (widget.initialThemeId != null && _store.themeById(widget.initialThemeId!) == null) {
-      _scopeAll = true;
+    if (_selectedThemeId != null && _store.themeById(_selectedThemeId!) == null) {
+      _selectedThemeId = null;
     }
     setState(() => _ready = true);
   }
 
   Future<void> _export() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _progressDone = 0;
+      _progressTotal = 0;
+    });
     try {
       final outcome = await MomentsExporter.export(
-        allThemes: _scopeAll,
-        onlyThemeId: _scopeAll ? null : widget.initialThemeId,
+        allThemes: _selectedThemeId == null,
+        onlyThemeId: _selectedThemeId,
+        onProgress: (done, total) {
+          if (!mounted || !_busy) return;
+          setState(() {
+            _progressDone = done;
+            _progressTotal = total;
+          });
+        },
       );
       if (!mounted) return;
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _progressDone = 0;
+        _progressTotal = 0;
+      });
       if (!outcome.saved) return; // 用户在系统界面取消
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -63,7 +84,11 @@ class _MomentsExportPageState extends State<MomentsExportPage> {
         );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _progressDone = 0;
+        _progressTotal = 0;
+      });
       final s = e.toString();
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -92,12 +117,12 @@ class _MomentsExportPageState extends State<MomentsExportPage> {
       );
     }
 
-    final onlyTheme = widget.initialThemeId == null
+    final onlyTheme = _selectedThemeId == null
         ? null
-        : _store.themeById(widget.initialThemeId!);
+        : _store.themeById(_selectedThemeId!);
     final allThemes = _store.themes;
     final selectedThemes =
-        (_scopeAll || onlyTheme == null) ? allThemes : <MomentTheme>[onlyTheme];
+        onlyTheme == null ? allThemes : <MomentTheme>[onlyTheme];
 
     // 与导出器保持同一统计口径：只要记录里还有任意一张照片文件就算可导出。
     final entryCounts = <String, int>{};
@@ -114,7 +139,7 @@ class _MomentsExportPageState extends State<MomentsExportPage> {
     final onlyCount = onlyTheme == null ? 0 : (entryCounts[onlyTheme.id] ?? 0);
     final totalThemes =
         selectedThemes.where((t) => (entryCounts[t.id] ?? 0) > 0).length;
-    final totalEntries = (_scopeAll || onlyTheme == null) ? allCount : onlyCount;
+    final totalEntries = onlyTheme == null ? allCount : onlyCount;
 
     final canExport = totalEntries > 0 && !_busy;
 
@@ -127,25 +152,36 @@ class _MomentsExportPageState extends State<MomentsExportPage> {
         children: [
           const RzSectionTitle(
             title: '导出范围',
-            subtitle: '只导出带照片的记录，按时间先后排列',
+            subtitle: '只导出带照片的记录，可选全部或某一个主题',
           ),
-          if (onlyTheme != null) ...[
-            _ScopeTile(
-              selected: !_scopeAll,
-              title: '只导出「${onlyTheme.name}」',
-              subtitle: '$onlyCount 条记录 · 生成这个主题的专属时间轴',
-              onTap: _busy ? null : () => setState(() => _scopeAll = false),
-            ),
-            const SizedBox(height: 10),
-          ],
           _ScopeTile(
-            selected: _scopeAll || onlyTheme == null,
+            selected: onlyTheme == null,
             title: '导出全部主题',
             subtitle: '${allThemes.length} 个主题 · 共 $allCount 条带照片的记录',
             onTap: (_busy || onlyTheme == null)
                 ? null
-                : () => setState(() => _scopeAll = true),
+                : () => setState(() => _selectedThemeId = null),
           ),
+          const SizedBox(height: 10),
+          ...allThemes.map((t) {
+            final n = entryCounts[t.id] ?? 0;
+            final desc = t.description.trim();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _ScopeTile(
+                selected: onlyTheme?.id == t.id,
+                title: t.name,
+                subtitle: n == 0
+                    ? '还没有带照片的记录'
+                    : (desc.isEmpty
+                        ? '$n 条带照片的记录 · 只生成这个主题的时间轴'
+                        : '$n 条带照片的记录 · $desc'),
+                onTap: (_busy || n == 0)
+                    ? null
+                    : () => setState(() => _selectedThemeId = t.id),
+              ),
+            );
+          }),
           const SizedBox(height: 20),
           const RzSectionTitle(
             title: 'ZIP 里有什么',
@@ -200,12 +236,33 @@ class _MomentsExportPageState extends State<MomentsExportPage> {
                 : const Icon(Icons.file_download_outlined, size: 19),
             label: Text(
               _busy
-                  ? '正在打包…'
+                  ? (_progressTotal > 0
+                      ? (_progressDone >= _progressTotal
+                          ? '请选择保存位置并保存…'
+                          : '正在打包 $_progressDone / $_progressTotal…')
+                      : '正在准备…')
                   : (totalEntries == 0
                       ? '没有可导出的照片'
                       : '选择保存位置并导出（$totalThemes 个主题 / $totalEntries 条）'),
             ),
           ),
+          if (_busy && _progressTotal > 0) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                minHeight: 6,
+                value: (_progressDone / _progressTotal).clamp(0.0, 1.0),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Center(
+              child: Text(
+                '已处理 $_progressDone / 共 $_progressTotal 项',
+                style: TextStyle(fontSize: 11, color: AppTheme.muted),
+              ),
+            ),
+          ],
         ],
       ),
     );

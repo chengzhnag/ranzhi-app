@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../core/storage/secure_store.dart';
@@ -76,6 +77,14 @@ class MomentsSyncService {
   MomentsSyncService._();
 
   static const String _stateFileName = 'moments_sync_state.json';
+  static const String _pendingFileName = 'moments_auto_pending.json';
+
+  /// 备份/恢复状态变化通知（同步页据此刷新「上次备份 / 云端已备份」）。
+  static final ValueNotifier<int> infoRevision = ValueNotifier<int>(0);
+
+  static void _bumpInfo() {
+    infoRevision.value = infoRevision.value + 1;
+  }
 
   static bool _autoRunning = false;
   static bool _autoPending = false;
@@ -170,6 +179,35 @@ class MomentsSyncService {
     }
   }
 
+  /// 自动备份暂挂标记：非 Wi-Fi / 备份失败时记下来，之后连上 Wi-Fi 或回到前台补跑。
+  static Future<bool> _readAutoPending(String rootPath) async {
+    if (rootPath.isEmpty) return false;
+    try {
+      final f = File(p.join(rootPath, _pendingFileName));
+      if (!await f.exists()) return false;
+      final decoded = jsonDecode(await f.readAsString());
+      return decoded is Map && decoded['pending'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _writeAutoPending(String rootPath, bool pending) async {
+    if (rootPath.isEmpty) return;
+    try {
+      final f = File(p.join(rootPath, _pendingFileName));
+      if (!pending) {
+        if (await f.exists()) await f.delete();
+        return;
+      }
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(jsonEncode({'pending': true}), flush: true);
+      await tmp.rename(f.path);
+    } catch (_) {
+      // 标记写失败最多导致下次修改时才备份，不影响本机数据。
+    }
+  }
+
   /// 给同步页展示用的当前信息。
   static Future<MomentsSyncInfo> loadInfo() async {
     final store = MomentsStore.instance;
@@ -202,9 +240,15 @@ class MomentsSyncService {
       );
 
   /// 立即备份到云端（本地 → 云端，增量上传照片；远端索引以本地为准）。
-  static Future<MomentsSyncResult> backup() => _serialize(_backupInternal);
+  /// [onProgress] 报告进度：done/total（照片上传 + 最后写入云端索引）。
+  static Future<MomentsSyncResult> backup({
+    void Function(int done, int total)? onProgress,
+  }) =>
+      _serialize(() => _backupInternal(onProgress: onProgress));
 
-  static Future<MomentsSyncResult> _backupInternal() async {
+  static Future<MomentsSyncResult> _backupInternal({
+    void Function(int done, int total)? onProgress,
+  }) async {
     final store = MomentsStore.instance;
     await store.ensureLoaded();
     final account = await pickAccount();
@@ -239,7 +283,8 @@ class MomentsSyncService {
         await client.ensureDirectory('$remoteDir/photos/${t.id}');
       }
 
-      var uploaded = 0;
+      // 先统计出需要上传的照片，界面才能显示完成进度。
+      final pending = <List<String>>[];
       var total = 0;
       for (final t in themes) {
         for (final e in store.entriesOf(t.id)) {
@@ -247,23 +292,39 @@ class MomentsSyncService {
             if (!store.photoExistsId(t.id, pid)) continue;
             total++;
             if (uploadedIds.contains(pid)) continue;
-            final bytes = await File(store.photoPathOfId(t.id, pid)).readAsBytes();
-            await client.upload('$remoteDir/photos/${t.id}/$pid.jpg', bytes);
-            uploadedIds.add(pid);
-            _forceUploadIds.remove(pid);
-            uploaded++;
+            pending.add(<String>[t.id, pid]);
           }
         }
+      }
+      final totalSteps = pending.length + 1; // + 最后上传云端索引
+      var step = 0;
+      onProgress?.call(step, totalSteps);
+
+      var uploaded = 0;
+      for (final job in pending) {
+        final tid = job[0];
+        final pid = job[1];
+        final bytes = await File(store.photoPathOfId(tid, pid)).readAsBytes();
+        await client.upload('$remoteDir/photos/$tid/$pid.jpg', bytes);
+        uploadedIds.add(pid);
+        _forceUploadIds.remove(pid);
+        uploaded++;
+        step++;
+        onProgress?.call(step, totalSteps);
       }
 
       final indexBytes = utf8.encode(jsonEncode(store.toIndexJson()));
       await client.upload('$remoteDir/index.json', indexBytes);
+      step++;
+      onProgress?.call(step, totalSteps);
 
       final now = DateTime.now().millisecondsSinceEpoch;
       await _writeState(
         store.rootPath,
         MomentsSyncState(remoteKey: key, lastTime: now, photoIds: uploadedIds),
       );
+      await _writeAutoPending(store.rootPath, false);
+      _bumpInfo();
       return MomentsSyncResult(
         uploaded: uploaded,
         downloaded: 0,
@@ -280,10 +341,14 @@ class MomentsSyncService {
   /// 自动备份：开关打开、连着 Wi-Fi、有账号时静默执行一次增量备份。
   /// 任何条件不满足或出错都直接跳过，不打扰用户，也不影响本机保存。
   /// 备份进行中又有新的本地改动时，会在本轮结束后再补跑一次，避免漏备。
+  /// 非 Wi-Fi 或失败时记下暂挂标记，之后连上 Wi-Fi / 回到前台会补跑。
   static Future<void> autoBackupIfEnabled() async {
     final store = MomentsStore.instance;
     await store.ensureLoaded();
-    if (!store.autoBackup) return;
+    if (!store.autoBackup) {
+      await _writeAutoPending(store.rootPath, false);
+      return;
+    }
     if (_autoRunning) {
       _autoPending = true;
       return;
@@ -292,20 +357,31 @@ class MomentsSyncService {
     try {
       while (true) {
         _autoPending = false;
-        if (!store.autoBackup) break;
+        if (!store.autoBackup) {
+          await _writeAutoPending(store.rootPath, false);
+          break;
+        }
         var wifi = false;
         try {
           wifi = await MomentsNative.isOnWifi();
         } catch (_) {
           wifi = false;
         }
-        if (!wifi) break;
+        if (!wifi) {
+          await _writeAutoPending(store.rootPath, true);
+          break;
+        }
         final account = await pickAccount();
-        if (account == null) break;
+        if (account == null) {
+          await _writeAutoPending(store.rootPath, true);
+          break;
+        }
         try {
           await backup();
+          await _writeAutoPending(store.rootPath, false);
         } catch (_) {
-          // 自动备份失败保持静默，下次拍照或手动备份时再试。
+          // 自动备份失败保持静默，记下标记等下次连 Wi-Fi/回前台再试。
+          await _writeAutoPending(store.rootPath, true);
         }
         if (!_autoPending) break;
       }
@@ -316,6 +392,19 @@ class MomentsSyncService {
     if (_autoPending && store.autoBackup) {
       _autoPending = false;
       await autoBackupIfEnabled();
+    }
+  }
+
+  /// 有暂挂的自动备份时再尝试一次（App 回到前台、网络变化、启动时调用）。
+  static Future<void> autoBackupOnOpportunity() async {
+    try {
+      final store = MomentsStore.instance;
+      await store.ensureLoaded();
+      if (!store.autoBackup) return;
+      if (!await _readAutoPending(store.rootPath)) return;
+      await autoBackupIfEnabled();
+    } catch (_) {
+      // 机会性补跑失败保持静默。
     }
   }
 
@@ -340,6 +429,7 @@ class MomentsSyncService {
           photoIds: next,
         ),
       );
+      _bumpInfo();
     } catch (_) {
       // 记录失败最多导致下次备份多传一张，不影响使用。
     }
@@ -396,6 +486,7 @@ class MomentsSyncService {
         store.rootPath,
         MomentsSyncState(remoteKey: key, lastTime: now, photoIds: ids),
       );
+      _bumpInfo();
 
       var totalPhotos = 0;
       for (final t in store.themes) {

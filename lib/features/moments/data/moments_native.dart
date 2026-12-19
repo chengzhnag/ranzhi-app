@@ -25,6 +25,11 @@ class MomentsNative {
   static final StreamController<String> _openThemeController =
       StreamController<String>.broadcast();
   static Stream<String> get openThemeRequests => _openThemeController.stream;
+
+  /// 原生侧推送的网络变化事件（用于自动备份在连上 Wi-Fi 后补跑）。
+  static final StreamController<void> _networkController =
+      StreamController<void>.broadcast();
+  static Stream<void> get networkChanges => _networkController.stream;
   static bool _handlerInstalled = false;
 
   /// 注册原生回调（App 启动时调用一次即可）。
@@ -35,6 +40,8 @@ class MomentsNative {
       if (call.method == 'openTheme') {
         final id = call.arguments?.toString() ?? '';
         if (id.isNotEmpty) _openThemeController.add(id);
+      } else if (call.method == 'onNetworkChanged') {
+        _networkController.add(null);
       }
       return null;
     });

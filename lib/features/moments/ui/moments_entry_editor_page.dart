@@ -18,7 +18,19 @@ class _DraftPhoto {
   /// 是否为本次编辑新加入的临时文件（放弃编辑时需要清理）。
   final bool owned;
 
-  const _DraftPhoto({this.photoId, this.path, this.owned = false});
+  /// 待保存的顺时针旋转次数（0–3，每次 90°）。
+  /// 旋转先只改预览，点保存才真正写回文件，放弃编辑时原图不受影响。
+  int turns = 0;
+
+  _DraftPhoto({this.photoId, this.path, this.owned = false});
+}
+
+/// 从草稿里移除、可在提示条里撤销的一张照片。
+class _RemovedPhoto {
+  final _DraftPhoto item;
+  final int index;
+
+  const _RemovedPhoto(this.item, this.index);
 }
 
 /// 新增 / 编辑一条记录：照片预览与多图管理 + 日期 + 一句备注。
@@ -52,8 +64,10 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
   late final List<_DraftPhoto> _draft;
   int _preview = 0;
   bool _busy = false;
-  bool _rotating = false;
   bool _saved = false;
+
+  /// 本次编辑里从草稿移除的照片（临时文件延后到保存/退出时清理，用于支持撤销）。
+  final List<_RemovedPhoto> _removed = <_RemovedPhoto>[];
 
   /// 旋转后递增，强制照片重新加载（同名文件内容变了，图片缓存需要绕开）。
   int _imageRev = 0;
@@ -87,7 +101,11 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
   @override
   void dispose() {
     _noteController.dispose();
-    if (!_saved) _cleanupOwned();
+    if (!_saved) {
+      _cleanupOwned();
+    } else {
+      _cleanupRemovedOwned();
+    }
     super.dispose();
   }
 
@@ -98,20 +116,37 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     for (var i = 0; i < _draft.length; i++) {
       final a = _draft[i];
       final b = _initialDraft[i];
-      if (a.photoId != b.photoId || a.path != b.path) return true;
+      if (a.photoId != b.photoId || a.path != b.path || a.turns != b.turns) {
+        return true;
+      }
     }
     return false;
   }
 
-  List<String> get _ownedPaths => _draft
+  List<String> get _draftOwnedPaths => _draft
       .where((p) => p.owned && p.path != null)
       .map((p) => p.path!)
       .toList();
 
+  List<String> get _removedOwnedPaths => _removed
+      .where((r) => r.item.owned && r.item.path != null)
+      .map((r) => r.item.path!)
+      .toList();
+
+  /// 放弃编辑 / 删除记录时清理所有临时文件（草稿里的 + 已移除的）。
   Future<void> _cleanupOwned() async {
-    for (final p in _ownedPaths) {
+    for (final p in <String>{..._draftOwnedPaths, ..._removedOwnedPaths}) {
       await MomentsNative.deleteQuietly(p);
     }
+    _removed.clear();
+  }
+
+  /// 已移除照片的临时文件不再需要（保存/退出时调用）。
+  Future<void> _cleanupRemovedOwned() async {
+    for (final p in _removedOwnedPaths) {
+      await MomentsNative.deleteQuietly(p);
+    }
+    _removed.clear();
   }
 
   Future<bool> _confirmDiscard() async {
@@ -119,7 +154,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(_isEdit ? '放弃修改？' : '放弃这条记录？'),
-        content: Text(_isEdit ? '刚才的修改还没有保存。' : '刚才拍的照片和填写的内容都不会保存。'),
+        content: Text(_isEdit ? '刚才的修改（包括旋转、调整顺序等）还没有保存。' : '刚才拍的照片和填写的内容都不会保存。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -307,7 +342,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
   }
 
   void _removeAt(int index) {
-    if (_busy || _rotating) return;
+    if (_busy) return;
     final item = _draft[index];
     if (_draft.length <= 1) {
       _showError('至少保留一张照片，想清空请直接删除这条记录');
@@ -315,17 +350,64 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     }
     setState(() {
       _draft.removeAt(index);
+      // 临时文件先保留，等保存/退出时统一清理，期间可撤销放回。
+      _removed.add(_RemovedPhoto(item, index));
       if (_preview >= _draft.length) _preview = _draft.length - 1;
       if (_preview < 0) _preview = 0;
     });
-    if (item.owned && item.path != null) {
-      // 自己新加的临时照片立刻删掉，避免残留。
-      MomentsNative.deleteQuietly(item.path!);
-    }
+    _showUndoRemove(item);
+  }
+
+  void _showUndoRemove(_DraftPhoto item) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: const Text('已移除这张照片'),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              if (!mounted || _busy) return;
+              final idx = _removed.indexWhere((r) => identical(r.item, item));
+              if (idx < 0) return;
+              final r = _removed.removeAt(idx);
+              if (_draft.length >= MomentsStore.maxPhotosPerEntry) {
+                _removed.insert(idx, r);
+                _showError('一条记录最多 ${MomentsStore.maxPhotosPerEntry} 张照片');
+                return;
+              }
+              setState(() {
+                final at = r.index.clamp(0, _draft.length).toInt();
+                _draft.insert(at, r.item);
+                _preview = at;
+              });
+            },
+          ),
+        ),
+      );
+  }
+
+  /// 拖动缩略图调整顺序：第一张就是这条记录的封面。
+  void _onReorder(int oldIndex, int newIndex) {
+    if (_busy) return;
+    if (oldIndex < 0 || oldIndex >= _draft.length) return;
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    target = target.clamp(0, _draft.length - 1).toInt();
+    if (target == oldIndex) return;
+    setState(() {
+      final previewItem = _draft[_preview.clamp(0, _draft.length - 1).toInt()];
+      final moved = _draft.removeAt(oldIndex);
+      _draft.insert(target, moved);
+      _preview = _draft.indexOf(previewItem);
+      if (_preview < 0) _preview = 0;
+    });
   }
 
   Future<void> _save() async {
-    if (_busy || _rotating) return;
+    if (_busy) return;
     if (_draft.isEmpty) {
       _showError('至少要有一张照片');
       return;
@@ -333,6 +415,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     FocusScope.of(context).unfocus();
     setState(() => _busy = true);
     try {
+      await _applyPendingRotations();
       if (_isEdit) {
         final existing = _store.entryById(widget.entryId!);
         final initialIds = existing?.photos ?? const <String>[];
@@ -370,11 +453,15 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
         );
       }
       _saved = true;
+      await _cleanupRemovedOwned();
       if (!mounted) return;
       Navigator.of(context).pop('saved');
     } catch (e) {
       if (!mounted) return;
-      setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _imageRev++;
+      });
       final s = e.toString();
       _showError('保存失败：${s.startsWith('StateError: ') ? s.substring(12) : s}');
     }
@@ -415,45 +502,45 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     }
   }
 
-  /// 把当前预览的照片顺时针旋转 90°，直接写回文件（新建记录写的是临时文件）。
-  Future<void> _rotatePreview() async {
-    if (_busy || _rotating || _draft.isEmpty) return;
+  /// 只改预览方向，不立刻写文件：点保存时才真正旋转，放弃编辑则原图不变。
+  void _rotatePreview() {
+    if (_busy || _draft.isEmpty) return;
     final idx = _preview.clamp(0, _draft.length - 1).toInt();
-    final item = _draft[idx];
-    final photoPath = item.photoId != null
-        ? _store.photoPathOfId(widget.themeId, item.photoId!)
-        : (item.path ?? '');
-    if (photoPath.isEmpty) return;
-    setState(() => _rotating = true);
-    try {
-      await MomentsNative.rotatePhoto(photoPath);
-      final f = File(photoPath);
-      await FileImage(f).evict();
-      await ResizeImage(FileImage(f), width: 1200).evict();
-      await ResizeImage(FileImage(f), width: 200).evict();
-      if (item.photoId != null) {
+    setState(() {
+      final item = _draft[idx];
+      item.turns = (item.turns + 1) % 4;
+      _imageRev++;
+    });
+  }
+
+  /// 保存前把草稿里待旋转的照片真正写回文件（新建记录写的是临时文件）。
+  Future<void> _applyPendingRotations() async {
+    for (final item in _draft) {
+      final turns = item.turns % 4;
+      if (turns == 0) continue;
+      final isExisting = item.photoId != null;
+      final photoPath = isExisting
+          ? _store.photoPathOfId(widget.themeId, item.photoId!)
+          : (item.path ?? '');
+      if (photoPath.isEmpty) continue;
+      await MomentsNative.rotatePhoto(photoPath, degrees: turns * 90);
+      // 已写回，清零避免重试保存时重复旋转。
+      item.turns = 0;
+      if (isExisting) {
+        final f = File(photoPath);
+        await FileImage(f).evict();
+        await ResizeImage(FileImage(f), width: 1200).evict();
+        await ResizeImage(FileImage(f), width: 200).evict();
         await MomentsThumbs.invalidate(item.photoId!);
-        // 已有记录的照片内容变了：让云端下次备份重新上传这张，并标记记录更新。
+        // 已有记录的照片内容变了：让云端下次备份重新上传这张。
         await MomentsSyncService.forgetUploadedPhoto(item.photoId!);
-        if (widget.entryId != null) {
-          await _store.markEntryPhotoChanged(widget.entryId!);
-        }
       }
-      if (!mounted) return;
-      setState(() {
-        _rotating = false;
-        _imageRev++;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _rotating = false);
-      _showError(e is MomentsNativeException ? e.message : '旋转失败：$e');
     }
   }
 
   /// 把当前预览的照片移到第一张（第一张就是记录封面）。
   void _setCover(int index) {
-    if (_busy || _rotating) return;
+    if (_busy) return;
     if (index <= 0 || index >= _draft.length) return;
     setState(() {
       final item = _draft.removeAt(index);
@@ -497,7 +584,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
 
     return WillPopScope(
       onWillPop: () async {
-        if (_busy || _rotating) return false;
+        if (_busy) return false;
         if (!_isDirty) {
           await _cleanupOwned();
           return true;
@@ -546,7 +633,10 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
                         : Stack(
                             fit: StackFit.expand,
                             children: [
-                              _previewPhoto(previewItem),
+                              RotatedBox(
+                                quarterTurns: previewItem.turns % 4,
+                                child: _previewPhoto(previewItem),
+                              ),
                               if (count > 1 && previewIdx != 0)
                                 Positioned(
                                   left: 8,
@@ -554,7 +644,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
                                   child: _PhotoOverlayButton(
                                     icon: Icons.push_pin_outlined,
                                     label: '设为封面',
-                                    onTap: (_busy || _rotating)
+                                    onTap: _busy
                                         ? null
                                         : () => _setCover(previewIdx),
                                   ),
@@ -564,10 +654,8 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
                                 bottom: 8,
                                 child: _PhotoOverlayButton(
                                   icon: Icons.rotate_right_rounded,
-                                  label: _rotating ? '旋转中…' : '旋转',
-                                  onTap: (_busy || _rotating)
-                                      ? null
-                                      : _rotatePreview,
+                                  label: '旋转',
+                                  onTap: _busy ? null : _rotatePreview,
                                 ),
                               ),
                             ],
@@ -579,38 +667,66 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
             const SizedBox(height: 10),
             SizedBox(
               height: 86,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _draft.length + 1,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  if (index == _draft.length) {
-                    return _AddPhotoTile(
-                      enabled: !_busy,
-                      count: count,
-                      onTap: _showAddSheet,
-                    );
-                  }
-                  final item = _draft[index];
-                  final selected = index == previewIdx;
-                  return _DraftThumb(
-                    item: item,
-                    store: _store,
-                    themeId: widget.themeId,
-                    index: index,
-                    rev: _imageRev,
-                    selected: selected,
-                    isCover: index == 0,
-                    onTap: (_busy || _rotating)
-                        ? null
-                        : () => setState(() => _preview = index),
-                    onRemove:
-                        (_busy || _rotating) ? null : () => _removeAt(index),
-                  );
-                },
+              child: Row(
+                children: [
+                  if (_draft.isNotEmpty)
+                    Expanded(
+                      child: ReorderableListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        padding: EdgeInsets.zero,
+                        itemCount: _draft.length,
+                        onReorder: _onReorder,
+                        proxyDecorator: (child, index, animation) => Material(
+                          color: Colors.transparent,
+                          elevation: 4,
+                          borderRadius: BorderRadius.circular(10),
+                          child: child,
+                        ),
+                        itemBuilder: (context, index) {
+                          final item = _draft[index];
+                          final selected = index == previewIdx;
+                          return Padding(
+                            key: ValueKey(
+                              'draft-${item.photoId ?? item.path ?? index}',
+                            ),
+                            padding: const EdgeInsets.only(right: 8),
+                            child: _DraftThumb(
+                              item: item,
+                              store: _store,
+                              themeId: widget.themeId,
+                              index: index,
+                              rev: _imageRev,
+                              selected: selected,
+                              isCover: index == 0,
+                              onTap: _busy
+                                  ? null
+                                  : () => setState(() => _preview = index),
+                              onRemove:
+                                  _busy ? null : () => _removeAt(index),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  _AddPhotoTile(
+                    enabled: !_busy,
+                    count: count,
+                    onTap: _showAddSheet,
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                count > 1
+                    ? '长按缩略图拖动可调整顺序，第一张作为封面'
+                    : '最多可放 ${MomentsStore.maxPhotosPerEntry} 张照片，第一张作为封面',
+                style: TextStyle(fontSize: 10.5, color: AppTheme.muted, height: 1.4),
+              ),
+            ),
+            const SizedBox(height: 16),
             const RzReveal(
               delayMs: 40,
               child: RzSectionTitle(
@@ -767,7 +883,10 @@ class _DraftThumb extends StatelessWidget {
                     width: 2,
                   ),
                 ),
-                child: image,
+                child: RotatedBox(
+                  quarterTurns: item.turns % 4,
+                  child: image,
+                ),
               ),
             ),
             if (isCover)
