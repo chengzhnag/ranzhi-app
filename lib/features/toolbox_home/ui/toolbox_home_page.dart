@@ -250,7 +250,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
           RzReveal(
             delayMs: 175,
             child: SizedBox(
-              height: 212,
+              height: 148,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -636,7 +636,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     required VoidCallback onTap,
   }) {
     return _PressTile(
-      height: 136,
+      height: 98,
       onTap: onTap,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
