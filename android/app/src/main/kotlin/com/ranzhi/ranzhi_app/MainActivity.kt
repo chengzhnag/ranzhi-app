@@ -7,8 +7,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -23,9 +21,6 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * 主 Activity。
@@ -195,6 +190,26 @@ class MainActivity : FlutterFragmentActivity() {
                     result.error("SHARE_FAILED", "无法调起系统分享：${e.message}", null)
                 }
             }
+            "rotatePhoto" -> {
+                val path = call.argument<String>("path")
+                val degrees = call.argument<Int>("degrees") ?: 90
+                if (path.isNullOrBlank()) {
+                    result.error("BAD_ARGS", "缺少照片路径", null)
+                    return
+                }
+                momentsExecutor.execute {
+                    try {
+                        PhotoUtil.rotateFile(path, degrees)
+                        mainHandler.post { result.success(true) }
+                    } catch (e: Throwable) {
+                        // 超大照片可能内存不足，转成中文错误提示，避免原生崩溃。
+                        val reason = if (e is OutOfMemoryError) "照片太大，内存不足" else e.message
+                        mainHandler.post {
+                            result.error("ROTATE_FAILED", "旋转照片失败：$reason", null)
+                        }
+                    }
+                }
+            }
             "isOnWifi" -> result.success(isOnWifi())
             "requestNotificationPermission" -> requestNotificationPermission(result)
             "scheduleReminder" -> {
@@ -330,42 +345,15 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    /** 后台生成缩略图：按 inSampleSize 采样解码，缩到 maxSize 内保存 JPEG。 */
+    /** 后台生成缩略图：按 EXIF 转正后采样解码，缩到 maxSize 内保存 JPEG。 */
     private fun makeThumb(srcPath: String, dstPath: String, maxSize: Int): String? {
         return try {
-            val src = File(srcPath)
-            if (!src.exists()) return null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(srcPath, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val maxDim = max(bounds.outWidth, bounds.outHeight)
-            var sample = 1
-            while (maxDim / (sample * 2) >= maxSize) sample *= 2
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val bmp = BitmapFactory.decodeFile(srcPath, opts) ?: return null
-            val scale = min(1f, maxSize.toFloat() / max(bmp.width, bmp.height))
-            val outBmp: Bitmap = if (scale < 1f) {
-                Bitmap.createScaledBitmap(
-                    bmp,
-                    (bmp.width * scale).roundToInt().coerceAtLeast(1),
-                    (bmp.height * scale).roundToInt().coerceAtLeast(1),
-                    true,
-                )
-            } else {
-                bmp
-            }
-            val dst = File(dstPath)
-            dst.parentFile?.mkdirs()
-            val tmp = File("$dstPath.tmp")
-            FileOutputStream(tmp).use { fos ->
-                outBmp.compress(Bitmap.CompressFormat.JPEG, 84, fos)
-            }
-            if (outBmp !== bmp) outBmp.recycle()
-            bmp.recycle()
-            if (dst.exists()) dst.delete()
-            if (!tmp.renameTo(dst)) {
-                tmp.copyTo(dst, overwrite = true)
-                tmp.delete()
+            if (!File(srcPath).exists()) return null
+            val bmp = PhotoUtil.loadOriented(srcPath, maxSize) ?: return null
+            try {
+                PhotoUtil.saveJpeg(bmp, dstPath, 84)
+            } finally {
+                bmp.recycle()
             }
             dstPath
         } catch (e: Exception) {
@@ -548,17 +536,34 @@ class MainActivity : FlutterFragmentActivity() {
                 for ((idx, uri) in uris.withIndex()) {
                     if (out.size >= maxCount) break
                     val dest = File(dir, "import_${ts}_${idx}.jpg")
+                    val raw = File(dir, "raw_${ts}_${idx}.tmp")
                     try {
+                        var copied = false
                         contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(dest).use { output -> input.copyTo(output) }
+                            FileOutputStream(raw).use { output -> input.copyTo(output) }
+                            copied = true
                         }
-                        if (dest.length() > 0) {
-                            out.add(dest.absolutePath)
-                        } else {
-                            dest.delete()
+                        if (copied && raw.length() > 0) {
+                            // 转正 + 限制长边 + 统一成 JPEG；解不了的特殊格式再原样保留。
+                            val ok = PhotoUtil.normalizeToFile(
+                                raw.absolutePath,
+                                dest.absolutePath,
+                                2560,
+                                90,
+                            )
+                            if (!ok) {
+                                raw.copyTo(dest, overwrite = true)
+                            }
+                            if (dest.length() > 0) {
+                                out.add(dest.absolutePath)
+                            } else {
+                                dest.delete()
+                            }
                         }
                     } catch (_: Exception) {
                         dest.delete()
+                    } finally {
+                        raw.delete()
                     }
                 }
                 mainHandler.post { res.success(out) }

@@ -99,22 +99,22 @@ class _MomentsExportPageState extends State<MomentsExportPage> {
     final selectedThemes =
         (_scopeAll || onlyTheme == null) ? allThemes : <MomentTheme>[onlyTheme];
 
-    var totalEntries = 0;
-    var totalThemes = 0;
-    for (final t in selectedThemes) {
-      final n = _store.entriesOf(t.id).where((e) => _store.photoExists(e)).length;
-      if (n > 0) {
-        totalEntries += n;
-        totalThemes++;
-      }
+    // 与导出器保持同一统计口径：只要记录里还有任意一张照片文件就算可导出。
+    final entryCounts = <String, int>{};
+    for (final t in allThemes) {
+      entryCounts[t.id] = _store
+          .entriesOf(t.id)
+          .where((e) => _store.existingPhotoIds(e).isNotEmpty)
+          .length;
     }
-    final onlyCount = onlyTheme == null
-        ? 0
-        : _store.entriesOf(onlyTheme.id).where((e) => _store.photoExists(e)).length;
     var allCount = 0;
     for (final t in allThemes) {
-      allCount += _store.entriesOf(t.id).where((e) => _store.photoExists(e)).length;
+      allCount += entryCounts[t.id] ?? 0;
     }
+    final onlyCount = onlyTheme == null ? 0 : (entryCounts[onlyTheme.id] ?? 0);
+    final totalThemes =
+        selectedThemes.where((t) => (entryCounts[t.id] ?? 0) > 0).length;
+    final totalEntries = (_scopeAll || onlyTheme == null) ? allCount : onlyCount;
 
     final canExport = totalEntries > 0 && !_busy;
 

@@ -125,6 +125,104 @@ class _MomentsViewerPageState extends State<MomentsViewerPage> {
     final item = _current;
     if (item == null) return;
     final entry = item.entry;
+    if (entry.photoCount <= 1) {
+      await _deleteWholeEntry(entry);
+      return;
+    }
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppTheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 34,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: AppTheme.hairlineStrong,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              _DeleteOption(
+                icon: Icons.hide_image_outlined,
+                title: '删除这一张照片',
+                subtitle: '这条记录其余 ${entry.photoCount - 1} 张和备注会保留',
+                onTap: () => Navigator.pop(ctx, 'photo'),
+              ),
+              const SizedBox(height: 8),
+              _DeleteOption(
+                icon: Icons.delete_outline_rounded,
+                title: '删除整条记录',
+                subtitle: '这一条的 ${entry.photoCount} 张照片和备注一起移入回收站',
+                onTap: () => Navigator.pop(ctx, 'entry'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'photo') {
+      await _deleteSinglePhoto(item);
+    } else if (action == 'entry') {
+      await _deleteWholeEntry(entry);
+    }
+  }
+
+  Future<void> _deleteSinglePhoto(_ViewerItem item) async {
+    final entry = item.entry;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除这张照片？'),
+        content: Text(
+          '只删除当前这张，这条记录其余 ${entry.photoCount - 1} 张照片和备注会保留。删除后无法恢复。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(primary: AppTheme.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await _store.removePhotoFromEntry(entry.id, item.photoId);
+      if (!mounted) return;
+      _refresh();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('已删除这张照片')));
+    } catch (e) {
+      if (!mounted) return;
+      final s = e.toString();
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              '删除失败：${s.startsWith('StateError: ') ? s.substring(12) : s}',
+            ),
+          ),
+        );
+    }
+  }
+
+  Future<void> _deleteWholeEntry(MomentEntry entry) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -467,6 +565,77 @@ class _PhotoZoomPage extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _DeleteOption extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _DeleteOption({
+    Key? key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppTheme.surfaceAlt.withOpacity(0.6),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppTheme.error.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 18, color: AppTheme.error),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppTheme.muted,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, size: 20, color: AppTheme.faint),
+            ],
+          ),
         ),
       ),
     );

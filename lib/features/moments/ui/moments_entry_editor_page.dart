@@ -7,6 +7,7 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../data/moment_models.dart';
 import '../data/moments_native.dart';
 import '../data/moments_store.dart';
+import '../data/moments_sync.dart';
 import 'moments_widgets.dart';
 
 /// 编辑中的一张照片：已有照片只有 photoId，新加的照片只有临时文件 path。
@@ -51,7 +52,11 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
   late final List<_DraftPhoto> _draft;
   int _preview = 0;
   bool _busy = false;
+  bool _rotating = false;
   bool _saved = false;
+
+  /// 旋转后递增，强制照片重新加载（同名文件内容变了，图片缓存需要绕开）。
+  int _imageRev = 0;
 
   bool get _isEdit => widget.entryId != null;
 
@@ -70,9 +75,10 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
           .map((pid) => _DraftPhoto(photoId: pid))
           .toList();
     } else {
+      // 初始照片来自相机/选图的临时文件：放弃编辑时由本页负责清理。
       _initialDraft = (widget.initialPhotoPaths ?? const <String>[])
           .where((s) => s.trim().isNotEmpty)
-          .map((path) => _DraftPhoto(path: path))
+          .map((path) => _DraftPhoto(path: path, owned: true))
           .toList();
     }
     _draft = List<_DraftPhoto>.from(_initialDraft);
@@ -301,7 +307,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
   }
 
   void _removeAt(int index) {
-    if (_busy) return;
+    if (_busy || _rotating) return;
     final item = _draft[index];
     if (_draft.length <= 1) {
       _showError('至少保留一张照片，想清空请直接删除这条记录');
@@ -319,7 +325,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
   }
 
   Future<void> _save() async {
-    if (_busy) return;
+    if (_busy || _rotating) return;
     if (_draft.isEmpty) {
       _showError('至少要有一张照片');
       return;
@@ -336,12 +342,17 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
             .where((p) => p.photoId == null && p.path != null)
             .map((p) => p.path!)
             .toList();
+        final order = _draft
+            .where((p) => p.photoId != null)
+            .map((p) => p.photoId!)
+            .toList();
         await _store.updateEntry(
           widget.entryId!,
           date: _date,
           note: _noteController.text,
           addPhotoSourcePaths: addPaths,
           removePhotoIds: removeIds,
+          photoOrder: order,
         );
       } else {
         final paths = _draft
@@ -404,6 +415,53 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     }
   }
 
+  /// 把当前预览的照片顺时针旋转 90°，直接写回文件（新建记录写的是临时文件）。
+  Future<void> _rotatePreview() async {
+    if (_busy || _rotating || _draft.isEmpty) return;
+    final idx = _preview.clamp(0, _draft.length - 1).toInt();
+    final item = _draft[idx];
+    final photoPath = item.photoId != null
+        ? _store.photoPathOfId(widget.themeId, item.photoId!)
+        : (item.path ?? '');
+    if (photoPath.isEmpty) return;
+    setState(() => _rotating = true);
+    try {
+      await MomentsNative.rotatePhoto(photoPath);
+      final f = File(photoPath);
+      await FileImage(f).evict();
+      await ResizeImage(FileImage(f), width: 1200).evict();
+      await ResizeImage(FileImage(f), width: 200).evict();
+      if (item.photoId != null) {
+        await MomentsThumbs.invalidate(item.photoId!);
+        // 已有记录的照片内容变了：让云端下次备份重新上传这张，并标记记录更新。
+        await MomentsSyncService.forgetUploadedPhoto(item.photoId!);
+        if (widget.entryId != null) {
+          await _store.markEntryPhotoChanged(widget.entryId!);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _rotating = false;
+        _imageRev++;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _rotating = false);
+      _showError(e is MomentsNativeException ? e.message : '旋转失败：$e');
+    }
+  }
+
+  /// 把当前预览的照片移到第一张（第一张就是记录封面）。
+  void _setCover(int index) {
+    if (_busy || _rotating) return;
+    if (index <= 0 || index >= _draft.length) return;
+    setState(() {
+      final item = _draft.removeAt(index);
+      _draft.insert(0, item);
+      _preview = 0;
+    });
+  }
+
   Widget _previewPhoto(_DraftPhoto item) {
     final placeholder = Container(
       color: AppTheme.surfaceAlt,
@@ -412,6 +470,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     );
     if (item.photoId != null) {
       return MomentsPhoto(
+        key: ValueKey('preview-${item.photoId}-$_imageRev'),
         photoId: item.photoId!,
         photoPath: _store.photoPathOfId(widget.themeId, item.photoId!),
         fit: BoxFit.cover,
@@ -423,6 +482,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     if (path.isEmpty) return placeholder;
     return Image.file(
       File(path),
+      key: ValueKey('preview-file-$path-$_imageRev'),
       fit: BoxFit.cover,
       cacheWidth: 1200,
       errorBuilder: (_, __, ___) => placeholder,
@@ -437,7 +497,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
 
     return WillPopScope(
       onWillPop: () async {
-        if (_busy) return false;
+        if (_busy || _rotating) return false;
         if (!_isDirty) {
           await _cleanupOwned();
           return true;
@@ -483,7 +543,35 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
                             child: Icon(Icons.broken_image_outlined,
                                 size: 26, color: AppTheme.faint),
                           )
-                        : _previewPhoto(previewItem),
+                        : Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _previewPhoto(previewItem),
+                              if (count > 1 && previewIdx != 0)
+                                Positioned(
+                                  left: 8,
+                                  bottom: 8,
+                                  child: _PhotoOverlayButton(
+                                    icon: Icons.push_pin_outlined,
+                                    label: '设为封面',
+                                    onTap: (_busy || _rotating)
+                                        ? null
+                                        : () => _setCover(previewIdx),
+                                  ),
+                                ),
+                              Positioned(
+                                right: 8,
+                                bottom: 8,
+                                child: _PhotoOverlayButton(
+                                  icon: Icons.rotate_right_rounded,
+                                  label: _rotating ? '旋转中…' : '旋转',
+                                  onTap: (_busy || _rotating)
+                                      ? null
+                                      : _rotatePreview,
+                                ),
+                              ),
+                            ],
+                          ),
                   ),
                 ),
               ),
@@ -510,10 +598,14 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
                     store: _store,
                     themeId: widget.themeId,
                     index: index,
+                    rev: _imageRev,
                     selected: selected,
                     isCover: index == 0,
-                    onTap: _busy ? null : () => setState(() => _preview = index),
-                    onRemove: _busy ? null : () => _removeAt(index),
+                    onTap: (_busy || _rotating)
+                        ? null
+                        : () => setState(() => _preview = index),
+                    onRemove:
+                        (_busy || _rotating) ? null : () => _removeAt(index),
                   );
                 },
               ),
@@ -615,6 +707,7 @@ class _DraftThumb extends StatelessWidget {
   final MomentsStore store;
   final String themeId;
   final int index;
+  final int rev;
   final bool selected;
   final bool isCover;
   final VoidCallback? onTap;
@@ -626,6 +719,7 @@ class _DraftThumb extends StatelessWidget {
     required this.store,
     required this.themeId,
     required this.index,
+    required this.rev,
     required this.selected,
     required this.isCover,
     required this.onTap,
@@ -637,6 +731,7 @@ class _DraftThumb extends StatelessWidget {
     Widget image;
     if (item.photoId != null) {
       image = MomentsPhoto(
+        key: ValueKey('thumb-${item.photoId}-$rev'),
         photoId: item.photoId!,
         photoPath: store.photoPathOfId(themeId, item.photoId!),
         fit: BoxFit.cover,
@@ -647,6 +742,7 @@ class _DraftThumb extends StatelessWidget {
           ? Container(color: AppTheme.surfaceAlt)
           : Image.file(
               File(path),
+              key: ValueKey('thumb-file-$path-$rev'),
               fit: BoxFit.cover,
               cacheWidth: 200,
               errorBuilder: (_, __, ___) => Container(color: AppTheme.surfaceAlt),
@@ -710,6 +806,52 @@ class _DraftThumb extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 预览图上的半透明小按钮（旋转 / 设为封面）。
+class _PhotoOverlayButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  const _PhotoOverlayButton({
+    Key? key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Material(
+      color: Colors.black.withOpacity(enabled ? 0.55 : 0.35),
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 14, color: Colors.white.withOpacity(enabled ? 0.95 : 0.6)),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white.withOpacity(enabled ? 0.95 : 0.6),
+                  height: 1.2,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

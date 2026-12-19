@@ -162,8 +162,6 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
   Future<void> _cycleColumns() async {
     final next = _store.gridColumns >= 3 ? 1 : _store.gridColumns + 1;
     await _store.setGridColumns(next);
-    if (!mounted) return;
-    _showError('已切换为每行 $next 列');
   }
 
   void _enterSelect() {

@@ -77,6 +77,14 @@ class _MomentReminderPageState extends State<MomentReminderPage> {
     }
   }
 
+  /// 提醒时间的说明文案，随频率变化（避免选每 N 天/每周时还写着“每天”）。
+  String get _reminderTimeLabel {
+    final t = _reminder.timeText;
+    if (_reminder.mode == 1) return '每${weekdayName(_reminder.weekday)} $t';
+    if (_reminder.everyDays <= 1) return '每天 $t';
+    return '每 ${_reminder.everyDays} 天 $t';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = _store.themeById(widget.themeId);
@@ -196,7 +204,7 @@ class _MomentReminderPageState extends State<MomentReminderPage> {
                       ),
                     ),
                     child: Text(
-                      '每天 ${_reminder.timeText}',
+                      _reminderTimeLabel,
                       style: TextStyle(fontSize: 13.5, color: AppTheme.ink),
                     ),
                   ),

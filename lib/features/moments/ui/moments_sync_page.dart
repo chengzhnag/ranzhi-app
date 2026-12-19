@@ -140,7 +140,7 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
     final account = info?.account;
     var localPhotos = 0;
     for (final e in _store.allEntries) {
-      localPhotos += _store.photoCountOf(e);
+      localPhotos += e.photoCount;
     }
 
     return RzScaffold(

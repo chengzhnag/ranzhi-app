@@ -38,6 +38,35 @@ class ZipWriter {
     return (c ^ 0xFFFFFFFF) & 0xFFFFFFFF;
   }
 
+  static int _crcUpdate(int c, List<int> data) {
+    for (final b in data) {
+      c = _crcTable[(c ^ b) & 0xFF] ^ (c >> 8);
+    }
+    return c;
+  }
+
+  static ByteData _localHeader({
+    required int dosTime,
+    required int dosDate,
+    required int crc,
+    required int size,
+    required int nameLength,
+  }) {
+    final header = ByteData(30);
+    header.setUint32(0, 0x04034b50, Endian.little); // 签名
+    header.setUint16(4, 20, Endian.little); // 解压所需版本
+    header.setUint16(6, 0x0800, Endian.little); // UTF-8 文件名
+    header.setUint16(8, 0, Endian.little); // 压缩方式：store
+    header.setUint16(10, dosTime, Endian.little);
+    header.setUint16(12, dosDate, Endian.little);
+    header.setUint32(14, crc, Endian.little);
+    header.setUint32(18, size, Endian.little); // 压缩后大小
+    header.setUint32(22, size, Endian.little); // 原始大小
+    header.setUint16(26, nameLength, Endian.little);
+    header.setUint16(28, 0, Endian.little); // extra 长度
+    return header;
+  }
+
   Future<void> addBytes(String entryName, List<int> data) async {
     final nameBytes = utf8.encode(entryName);
     final crc = crc32(data);
@@ -48,20 +77,13 @@ class ZipWriter {
         now.day;
     final offset = _offset;
 
-    // Local file header（30 字节固定头 + 文件名）。
-    final header = ByteData(30);
-    header.setUint32(0, 0x04034b50, Endian.little); // 签名
-    header.setUint16(4, 20, Endian.little); // 解压所需版本
-    header.setUint16(6, 0x0800, Endian.little); // UTF-8 文件名
-    header.setUint16(8, 0, Endian.little); // 压缩方式：store
-    header.setUint16(10, dosTime, Endian.little);
-    header.setUint16(12, dosDate, Endian.little);
-    header.setUint32(14, crc, Endian.little);
-    header.setUint32(18, data.length, Endian.little); // 压缩后大小
-    header.setUint32(22, data.length, Endian.little); // 原始大小
-    header.setUint16(26, nameBytes.length, Endian.little);
-    header.setUint16(28, 0, Endian.little); // extra 长度
-
+    final header = _localHeader(
+      dosTime: dosTime,
+      dosDate: dosDate,
+      crc: crc,
+      size: data.length,
+      nameLength: nameBytes.length,
+    );
     await _raf.writeFrom(header.buffer.asUint8List());
     await _raf.writeFrom(nameBytes);
     await _raf.writeFrom(data);
@@ -77,9 +99,55 @@ class ZipWriter {
     ));
   }
 
+  /// 把文件流式写入 ZIP：边读边算 CRC 边写盘，不把整张照片读进内存。
+  /// 本地文件头先写占位值，写完后再回填 CRC 与大小。
   Future<void> addFile(String entryName, File file) async {
-    final data = await file.readAsBytes();
-    await addBytes(entryName, data);
+    final nameBytes = utf8.encode(entryName);
+    final now = DateTime.now();
+    final dosTime = (now.hour << 11) | (now.minute << 5) | (now.second ~/ 2);
+    final dosDate = (((now.year - 1980).clamp(0, 127)) << 9) |
+        (now.month << 5) |
+        now.day;
+    final offset = _offset;
+
+    final header = _localHeader(
+      dosTime: dosTime,
+      dosDate: dosDate,
+      crc: 0,
+      size: 0,
+      nameLength: nameBytes.length,
+    );
+    await _raf.writeFrom(header.buffer.asUint8List());
+    await _raf.writeFrom(nameBytes);
+
+    var crc = 0xFFFFFFFF;
+    var written = 0;
+    await for (final chunk in file.openRead()) {
+      crc = _crcUpdate(crc, chunk);
+      await _raf.writeFrom(chunk);
+      written += chunk.length;
+    }
+    final finalCrc = (crc ^ 0xFFFFFFFF) & 0xFFFFFFFF;
+    final dataEnd = offset + 30 + nameBytes.length + written;
+
+    // 回填本地头里的 CRC、压缩大小、原始大小。
+    final patch = ByteData(12);
+    patch.setUint32(0, finalCrc, Endian.little);
+    patch.setUint32(4, written, Endian.little);
+    patch.setUint32(8, written, Endian.little);
+    await _raf.setPosition(offset + 14);
+    await _raf.writeFrom(patch.buffer.asUint8List());
+    await _raf.setPosition(dataEnd);
+    _offset = dataEnd;
+
+    _entries.add(_ZipEntry(
+      nameBytes: nameBytes,
+      crc: finalCrc,
+      size: written,
+      offset: offset,
+      dosTime: dosTime,
+      dosDate: dosDate,
+    ));
   }
 
   Future<void> finish() async {

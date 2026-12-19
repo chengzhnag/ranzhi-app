@@ -34,6 +34,19 @@ class MomentsThumbs {
     }
   }
 
+  /// 原图内容变化（旋转）后清掉缩略图缓存，下次显示时重新生成。
+  static Future<void> invalidate(String photoId) async {
+    try {
+      final dst = await MomentsStore.instance.thumbPathOfId(photoId);
+      _inflight.remove(dst);
+      final f = File(dst);
+      if (await f.exists()) await f.delete();
+      await FileImage(f).evict();
+    } catch (_) {
+      // 清缓存失败时只是继续显示旧缩略图，下次启动会重新生成。
+    }
+  }
+
   static Future<String?> _make(String src, String dst) async {
     try {
       if (!await File(src).exists()) return null;

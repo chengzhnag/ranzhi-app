@@ -78,6 +78,25 @@ class MomentsSyncService {
   static const String _stateFileName = 'moments_sync_state.json';
 
   static bool _autoRunning = false;
+  static bool _autoPending = false;
+
+  /// 照片内容变了、需要强制重传的 id（旋转后写入；上传成功后移除）。
+  static final Set<String> _forceUploadIds = <String>{};
+
+  /// 备份/恢复串行队列：手动备份、自动备份、恢复不会同时改同一份云端索引。
+  static Future<void> _queueTail = Future<void>.value();
+
+  static Future<T> _serialize<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _queueTail = _queueTail.then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (e, st) {
+        completer.completeError(e, st);
+      }
+    });
+    return completer.future;
+  }
 
   /// 选用的账号：优先密码库正在绑定的那个，否则用列表里的第一个。
   static Future<WebDavAccount?> pickAccount() async {
@@ -183,7 +202,9 @@ class MomentsSyncService {
       );
 
   /// 立即备份到云端（本地 → 云端，增量上传照片；远端索引以本地为准）。
-  static Future<MomentsSyncResult> backup() async {
+  static Future<MomentsSyncResult> backup() => _serialize(_backupInternal);
+
+  static Future<MomentsSyncResult> _backupInternal() async {
     final store = MomentsStore.instance;
     await store.ensureLoaded();
     final account = await pickAccount();
@@ -207,6 +228,8 @@ class MomentsSyncService {
       final uploadedIds = remoteIndex == null
           ? <String>{}
           : Set<String>.from(prev.photoIds);
+      // 内容变化过的照片必须重新上传，不受旧记录影响。
+      uploadedIds.removeAll(_forceUploadIds);
 
       await client.ensureDirectory(remoteDir);
       await client.ensureDirectory('$remoteDir/photos');
@@ -227,6 +250,7 @@ class MomentsSyncService {
             final bytes = await File(store.photoPathOfId(t.id, pid)).readAsBytes();
             await client.upload('$remoteDir/photos/${t.id}/$pid.jpg', bytes);
             uploadedIds.add(pid);
+            _forceUploadIds.remove(pid);
             uploaded++;
           }
         }
@@ -255,32 +279,77 @@ class MomentsSyncService {
 
   /// 自动备份：开关打开、连着 Wi-Fi、有账号时静默执行一次增量备份。
   /// 任何条件不满足或出错都直接跳过，不打扰用户，也不影响本机保存。
+  /// 备份进行中又有新的本地改动时，会在本轮结束后再补跑一次，避免漏备。
   static Future<void> autoBackupIfEnabled() async {
-    if (_autoRunning) return;
     final store = MomentsStore.instance;
     await store.ensureLoaded();
     if (!store.autoBackup) return;
-    try {
-      final wifi = await MomentsNative.isOnWifi();
-      if (!wifi) return;
-    } catch (_) {
+    if (_autoRunning) {
+      _autoPending = true;
       return;
     }
-    final account = await pickAccount();
-    if (account == null) return;
     _autoRunning = true;
     try {
-      await backup();
-    } catch (_) {
-      // 自动备份失败保持静默，下次拍照或手动备份时再试。
+      while (true) {
+        _autoPending = false;
+        if (!store.autoBackup) break;
+        var wifi = false;
+        try {
+          wifi = await MomentsNative.isOnWifi();
+        } catch (_) {
+          wifi = false;
+        }
+        if (!wifi) break;
+        final account = await pickAccount();
+        if (account == null) break;
+        try {
+          await backup();
+        } catch (_) {
+          // 自动备份失败保持静默，下次拍照或手动备份时再试。
+        }
+        if (!_autoPending) break;
+      }
     } finally {
       _autoRunning = false;
+    }
+    // 收尾瞬间又有新改动时再跑一轮。
+    if (_autoPending && store.autoBackup) {
+      _autoPending = false;
+      await autoBackupIfEnabled();
+    }
+  }
+
+  /// 某张照片内容发生变化（例如旋转）后，让下次备份重新上传它。
+  static Future<void> forgetUploadedPhoto(String photoId) async {
+    _forceUploadIds.add(photoId);
+    try {
+      final store = MomentsStore.instance;
+      await store.ensureLoaded();
+      final account = await pickAccount();
+      if (account == null) return;
+      final dir = remoteDirFor(account);
+      final key = _remoteKey(account, dir);
+      final state = await _readState(store.rootPath, key);
+      if (!state.photoIds.contains(photoId)) return;
+      final next = Set<String>.from(state.photoIds)..remove(photoId);
+      await _writeState(
+        store.rootPath,
+        MomentsSyncState(
+          remoteKey: key,
+          lastTime: state.lastTime,
+          photoIds: next,
+        ),
+      );
+    } catch (_) {
+      // 记录失败最多导致下次备份多传一张，不影响使用。
     }
   }
 
   /// 从云端恢复（云端 → 本地）：补齐本机缺少的主题/记录/照片，
   /// 不删除本机已有内容；同一记录以更新时间较新的为准。
-  static Future<MomentsSyncResult> restore() async {
+  static Future<MomentsSyncResult> restore() => _serialize(_restoreInternal);
+
+  static Future<MomentsSyncResult> _restoreInternal() async {
     final store = MomentsStore.instance;
     await store.ensureLoaded();
     final account = await pickAccount();

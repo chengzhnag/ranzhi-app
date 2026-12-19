@@ -176,7 +176,7 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
     var totalPhotos = 0;
     for (final t in themes) {
       for (final e in _store.entriesOf(t.id)) {
-        totalPhotos += _store.photoCountOf(e);
+        totalPhotos += e.photoCount;
       }
     }
 
@@ -266,7 +266,7 @@ class _MomentsHomePageState extends State<MomentsHomePage> {
     final entries = _store.entriesOf(theme.id);
     var photoCount = 0;
     for (final e in entries) {
-      photoCount += _store.photoCountOf(e);
+      photoCount += e.photoCount;
     }
     final count = photoCount;
     final recordCount = entries.length;

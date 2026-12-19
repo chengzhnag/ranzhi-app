@@ -39,6 +39,10 @@ class MomentsStore extends ChangeNotifier {
 
   String? _rootPath;
   bool _loaded = false;
+
+  /// 照片文件是否存在的内存缓存（避免列表/统计反复同步查磁盘）。
+  /// 所有增删照片的位置都会同步更新或清除这里。
+  final Map<String, bool> _existsCache = <String, bool>{};
   Future<void>? _loading;
 
   int _gridColumns = 2;
@@ -171,8 +175,14 @@ class MomentsStore extends ChangeNotifier {
   /// 记录封面照片路径（第一张）。
   String photoPathOf(MomentEntry e) => photoPathOfId(e.themeId, e.coverPhotoId);
 
-  bool photoExistsId(String themeId, String photoId) =>
-      File(photoPathOfId(themeId, photoId)).existsSync();
+  bool photoExistsId(String themeId, String photoId) {
+    final key = _photoKey(themeId, photoId);
+    final cached = _existsCache[key];
+    if (cached != null) return cached;
+    final exists = File(photoPathOfId(themeId, photoId)).existsSync();
+    _existsCache[key] = exists;
+    return exists;
+  }
 
   bool photoExists(MomentEntry e) => photoExistsId(e.themeId, e.coverPhotoId);
 
@@ -184,7 +194,8 @@ class MomentsStore extends ChangeNotifier {
 
   Future<String> thumbPathOfId(String photoId) async {
     final tmp = await getTemporaryDirectory();
-    return p.join(tmp.path, 'moments_thumbs', '$photoId.jpg');
+    // v2：旧缓存可能没按 EXIF 转正，换目录让缩略图重新生成一次。
+    return p.join(tmp.path, 'moments_thumbs_v2', '$photoId.jpg');
   }
 
   Future<String> thumbPathOf(MomentEntry e) => thumbPathOfId(e.coverPhotoId);
@@ -199,12 +210,14 @@ class MomentsStore extends ChangeNotifier {
   Future<void> _removeThumbOfId(String photoId) async {
     try {
       final tmp = await getTemporaryDirectory();
-      final f = File(p.join(tmp.path, 'moments_thumbs', '$photoId.jpg'));
+      final f = File(p.join(tmp.path, 'moments_thumbs_v2', '$photoId.jpg'));
       if (await f.exists()) await f.delete();
     } catch (_) {
       // 缓存清理失败不影响主流程。
     }
   }
+
+  String _photoKey(String themeId, String photoId) => '$themeId/$photoId';
 
   // ── 加载与持久化 ─────────────────────────────────────────────────────
 
@@ -220,6 +233,7 @@ class MomentsStore extends ChangeNotifier {
       final root = Directory(p.join(docs.path, 'moments'));
       if (!await root.exists()) await root.create(recursive: true);
       _rootPath = root.path;
+      _existsCache.clear();
 
       final file = File(p.join(root.path, 'moments.json'));
       if (await file.exists()) {
@@ -409,6 +423,7 @@ class MomentsStore extends ChangeNotifier {
 
   Future<void> _deleteEntryFiles(MomentEntry e) async {
     for (final pid in e.photos) {
+      _existsCache.remove(_photoKey(e.themeId, pid));
       try {
         final f = File(photoPathOfId(e.themeId, pid));
         if (await f.exists()) await f.delete();
@@ -443,6 +458,7 @@ class MomentsStore extends ChangeNotifier {
     _themes.add(theme);
     await _persist();
     notifyListeners();
+    _fireLocalMutation();
     return theme;
   }
 
@@ -460,6 +476,7 @@ class MomentsStore extends ChangeNotifier {
     theme.updatedAt = DateTime.now().millisecondsSinceEpoch;
     await _persist();
     notifyListeners();
+    _fireLocalMutation();
   }
 
   /// 删除主题：移入回收站（连同其中的记录），30 天内可恢复。
@@ -556,6 +573,7 @@ class MomentsStore extends ChangeNotifier {
     if (!await dir.exists()) await dir.create(recursive: true);
     for (var i = 0; i < sources.length; i++) {
       await _moveIntoPlace(sources[i], photoPathOfId(themeId, photoIds[i]));
+      _existsCache[_photoKey(themeId, photoIds[i])] = true;
     }
     final entry = MomentEntry(
       id: entryId,
@@ -581,14 +599,30 @@ class MomentsStore extends ChangeNotifier {
     String? note,
     List<String> addPhotoSourcePaths = const <String>[],
     List<String> removePhotoIds = const <String>[],
+    List<String>? photoOrder,
   }) async {
     await ensureLoaded();
     final entry = entryById(entryId);
     if (entry == null) return;
     final adds = addPhotoSourcePaths.where((s) => s.trim().isNotEmpty).toList();
-    final remaining = entry.photos
-        .where((pid) => !removePhotoIds.contains(pid))
-        .toList();
+    final remaining = <String>[];
+    if (photoOrder != null) {
+      // 按编辑页给的顺序保留既有照片（用于换封面 / 调整顺序）。
+      for (final pid in photoOrder) {
+        if (entry.photos.contains(pid) &&
+            !removePhotoIds.contains(pid) &&
+            !remaining.contains(pid)) {
+          remaining.add(pid);
+        }
+      }
+      for (final pid in entry.photos) {
+        if (!removePhotoIds.contains(pid) && !remaining.contains(pid)) {
+          remaining.add(pid);
+        }
+      }
+    } else {
+      remaining.addAll(entry.photos.where((pid) => !removePhotoIds.contains(pid)));
+    }
     if (remaining.isEmpty && adds.isEmpty) {
       throw StateError('至少保留一张照片，想清空请直接删除这条记录');
     }
@@ -604,6 +638,7 @@ class MomentsStore extends ChangeNotifier {
     }
     for (var i = 0; i < adds.length; i++) {
       await _moveIntoPlace(adds[i], photoPathOfId(entry.themeId, newIds[i]));
+      _existsCache[_photoKey(entry.themeId, newIds[i])] = true;
     }
     final removed = entry.photos
         .where((pid) => removePhotoIds.contains(pid))
@@ -616,6 +651,7 @@ class MomentsStore extends ChangeNotifier {
     await _persist();
     notifyListeners();
     for (final pid in removed) {
+      _existsCache.remove(_photoKey(entry.themeId, pid));
       try {
         final f = File(photoPathOfId(entry.themeId, pid));
         if (await f.exists()) await f.delete();
@@ -624,6 +660,44 @@ class MomentsStore extends ChangeNotifier {
       }
       await _removeThumbOfId(pid);
     }
+    _fireLocalMutation();
+  }
+
+  /// 从一条多图记录里删除单张照片（其余照片与备注保留）。
+  Future<void> removePhotoFromEntry(String entryId, String photoId) async {
+    await ensureLoaded();
+    final entry = entryById(entryId);
+    if (entry == null) return;
+    if (!entry.photos.contains(photoId)) return;
+    if (entry.photos.length <= 1) {
+      throw StateError('至少保留一张照片，想清空请直接删除这条记录');
+    }
+    entry.photos = entry.photos.where((pid) => pid != photoId).toList();
+    entry.updatedAt = DateTime.now().millisecondsSinceEpoch;
+    await _touchTheme(entry.themeId, entry.updatedAt);
+    await _persist();
+    notifyListeners();
+    _existsCache.remove(_photoKey(entry.themeId, photoId));
+    try {
+      final f = File(photoPathOfId(entry.themeId, photoId));
+      if (await f.exists()) await f.delete();
+    } catch (_) {
+      // 忽略单文件删除失败。
+    }
+    await _removeThumbOfId(photoId);
+    _fireLocalMutation();
+  }
+
+  /// 照片内容被就地修改（例如旋转）后标记记录有更新，触发自动备份。
+  Future<void> markEntryPhotoChanged(String entryId) async {
+    await ensureLoaded();
+    final entry = entryById(entryId);
+    if (entry == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    entry.updatedAt = now;
+    await _touchTheme(entry.themeId, now);
+    await _persist();
+    notifyListeners();
     _fireLocalMutation();
   }
 
@@ -728,7 +802,10 @@ class MomentsStore extends ChangeNotifier {
             report.photosDownloaded++;
           }
         }
-        if (ok) existingIds.add(pid);
+        if (ok) {
+          _existsCache[_photoKey(re.themeId, pid)] = true;
+          existingIds.add(pid);
+        }
       }
 
       if (local == null) {
@@ -745,12 +822,32 @@ class MomentsStore extends ChangeNotifier {
         report.entriesAdded++;
       } else {
         if (local.isTrashed) continue; // 本机已删除，不复活
-        if (re.updatedAt > local.updatedAt) {
+        final newer = re.updatedAt > local.updatedAt;
+        final localSet = local.photos.toSet();
+        // 云端有、本机列表里还没有的照片（上次下载失败，这次补上了）。
+        final hasExtra = existingIds.any((pid) => !localSet.contains(pid));
+        if (newer) {
           local.date = re.date;
           local.note = re.note;
-          if (existingIds.isNotEmpty) local.photos = existingIds;
-          local.updatedAt = re.updatedAt;
         }
+        if (existingIds.isNotEmpty && (newer || hasExtra)) {
+          // 按云端顺序合并已经可用的照片，同时保留本机独有的照片。
+          final merged = <String>[];
+          for (final pid in re.photos) {
+            if (existingIds.contains(pid)) merged.add(pid);
+          }
+          for (final pid in local.photos) {
+            if (!merged.contains(pid)) merged.add(pid);
+          }
+          if (merged.isNotEmpty && !_sameList(merged, local.photos)) {
+            local.photos = merged;
+            if (!newer) {
+              // 只是补齐了缺失照片：更新时间让下次备份把新索引传到云端。
+              local.updatedAt = DateTime.now().millisecondsSinceEpoch;
+            }
+          }
+        }
+        if (newer) local.updatedAt = re.updatedAt;
       }
     }
 
@@ -758,6 +855,14 @@ class MomentsStore extends ChangeNotifier {
     notifyListeners();
     return report;
   }
+}
+
+bool _sameList(List<String> a, List<String> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
 }
 
 /// 简单的日期区间（数据层不依赖 Material）。

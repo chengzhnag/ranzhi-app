@@ -123,6 +123,20 @@ class _MomentsCollagePageState extends State<MomentsCollagePage> {
       p.join(dir.path, 'ranzhi-collage-${DateTime.now().millisecondsSinceEpoch}.png'),
     );
     await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
+    // 只保留最新一张拼图临时文件，避免缓存目录越积越多。
+    try {
+      await for (final ent in dir.list()) {
+        if (ent is File && ent.path != file.path) {
+          try {
+            await ent.delete();
+          } catch (_) {
+            // 单文件清理失败不影响本次分享/保存。
+          }
+        }
+      }
+    } catch (_) {
+      // 目录枚举失败忽略。
+    }
     return file.path;
   }
 
@@ -160,6 +174,8 @@ class _MomentsCollagePageState extends State<MomentsCollagePage> {
         fileName: name,
         mimeType: 'image/png',
       );
+      // 系统另存已经在原生侧同步拷贝完成，临时文件可以立刻清理。
+      await MomentsNative.deleteQuietly(path);
       if (!mounted) return;
       if (uri != null) _toast('拼图已保存');
     } catch (e) {

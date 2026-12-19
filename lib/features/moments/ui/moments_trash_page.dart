@@ -188,12 +188,20 @@ class _MomentsTrashPageState extends State<MomentsTrashPage> {
                     visualDensity: VisualDensity.compact,
                   ),
                   onPressed: () async {
-                    await _store.restoreTheme(theme.id);
-                    final restored = _store.themeById(theme.id);
-                    if (restored != null && restored.reminder != null) {
-                      await MomentsNative.applyThemeReminder(restored);
+                    try {
+                      await _store.restoreTheme(theme.id);
+                      final restored = _store.themeById(theme.id);
+                      if (restored != null && restored.reminder != null) {
+                        try {
+                          await MomentsNative.applyThemeReminder(restored);
+                        } catch (_) {
+                          // 提醒重排失败不影响主题恢复，下次保存提醒会重新设置。
+                        }
+                      }
+                      _toast('已恢复「${theme.name}」');
+                    } catch (e) {
+                      _toast('恢复失败：$e');
                     }
-                    _toast('已恢复「${theme.name}」');
                   },
                   icon: const Icon(Icons.restore_rounded, size: 16),
                   label: const Text('恢复'),

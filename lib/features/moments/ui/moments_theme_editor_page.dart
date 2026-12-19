@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/moment_models.dart';
+import '../data/moments_native.dart';
 import '../data/moments_store.dart';
 import 'moments_theme_page.dart';
 
@@ -51,6 +52,15 @@ class _MomentThemeEditorPageState extends State<MomentThemeEditorPage> {
     try {
       if (_isEdit) {
         await _store.renameTheme(widget.theme!.id, name, description: description);
+        final updated = _store.themeById(widget.theme!.id);
+        if (updated != null && updated.reminder != null) {
+          try {
+            // 名称改了之后同步刷新已设提醒的标题与文案。
+            await MomentsNative.applyThemeReminder(updated);
+          } catch (_) {
+            // 提醒刷新失败不影响主题保存，下次设置提醒时会更新。
+          }
+        }
         if (!mounted) return;
         Navigator.of(context).pop('saved');
       } else {

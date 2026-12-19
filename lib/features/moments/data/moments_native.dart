@@ -146,6 +146,20 @@ class MomentsNative {
     }
   }
 
+  /// 把 App 私有目录里的照片顺时针旋转 [degrees] 度并覆盖保存。
+  static Future<void> rotatePhoto(String path, {int degrees = 90}) async {
+    try {
+      await _channel.invokeMethod<bool>('rotatePhoto', {
+        'path': path,
+        'degrees': degrees,
+      });
+    } on PlatformException catch (e) {
+      throw MomentsNativeException(_describe(e, '旋转照片失败，请重试'));
+    } on MissingPluginException {
+      throw const MomentsNativeException('当前设备不支持旋转照片');
+    }
+  }
+
   /// 当前是否连接着 Wi-Fi（自动备份只在 Wi-Fi 下执行）。
   static Future<bool> isOnWifi() async {
     try {
