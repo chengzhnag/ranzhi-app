@@ -84,6 +84,9 @@ String weekdayName(int weekday) {
 class MomentTheme {
   final String id;
   String name;
+
+  /// 可选的一句描述，例如「看看它每天有没有长大」。
+  String description;
   final int createdAt;
   int updatedAt;
 
@@ -96,6 +99,7 @@ class MomentTheme {
   MomentTheme({
     required this.id,
     required this.name,
+    this.description = '',
     required this.createdAt,
     required this.updatedAt,
     this.deletedAt,
@@ -107,6 +111,7 @@ class MomentTheme {
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
+        if (description.isNotEmpty) 'description': description,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         if (deletedAt != null) 'deletedAt': deletedAt,
@@ -119,6 +124,7 @@ class MomentTheme {
     return MomentTheme(
       id: (json['id'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
+      description: (json['description'] ?? '').toString().trim(),
       createdAt: _toInt(json['createdAt'], now),
       updatedAt: _toInt(json['updatedAt'], now),
       deletedAt: json['deletedAt'] == null ? null : _toInt(json['deletedAt'], 0),

@@ -430,12 +430,13 @@ class MomentsStore extends ChangeNotifier {
 
   // ── 主题 ────────────────────────────────────────────────────────────
 
-  Future<MomentTheme> createTheme(String name) async {
+  Future<MomentTheme> createTheme(String name, {String description = ''}) async {
     await ensureLoaded();
     final now = DateTime.now().millisecondsSinceEpoch;
     final theme = MomentTheme(
       id: newMomentId('t'),
       name: name.trim(),
+      description: description.trim(),
       createdAt: now,
       updatedAt: now,
     );
@@ -445,11 +446,17 @@ class MomentsStore extends ChangeNotifier {
     return theme;
   }
 
-  Future<void> renameTheme(String themeId, String name) async {
+  /// 修改主题名称 / 描述；description 为 null 时保持原值。
+  Future<void> renameTheme(
+    String themeId,
+    String name, {
+    String? description,
+  }) async {
     await ensureLoaded();
     final theme = themeById(themeId);
     if (theme == null) return;
     theme.name = name.trim();
+    if (description != null) theme.description = description.trim();
     theme.updatedAt = DateTime.now().millisecondsSinceEpoch;
     await _persist();
     notifyListeners();
@@ -681,12 +688,14 @@ class MomentsStore extends ChangeNotifier {
         _themes.add(MomentTheme(
           id: rt.id,
           name: rt.name.trim().isEmpty ? '未命名主题' : rt.name.trim(),
+          description: rt.description.trim(),
           createdAt: rt.createdAt,
           updatedAt: rt.updatedAt,
         ));
         report.themesAdded++;
       } else if (!local.isTrashed && rt.updatedAt > local.updatedAt) {
         local.name = rt.name.trim().isEmpty ? local.name : rt.name.trim();
+        local.description = rt.description.trim();
         local.updatedAt = rt.updatedAt;
       }
     }

@@ -21,6 +21,7 @@ class _MomentThemeEditorPageState extends State<MomentThemeEditorPage> {
   final MomentsStore _store = MomentsStore.instance;
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameController;
+  late final TextEditingController _descController;
   bool _busy = false;
 
   bool get _isEdit => widget.theme != null;
@@ -29,11 +30,14 @@ class _MomentThemeEditorPageState extends State<MomentThemeEditorPage> {
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.theme?.name ?? '');
+    _descController =
+        TextEditingController(text: widget.theme?.description ?? '');
   }
 
   @override
   void dispose() {
     _nameController.dispose();
+    _descController.dispose();
     super.dispose();
   }
 
@@ -42,14 +46,15 @@ class _MomentThemeEditorPageState extends State<MomentThemeEditorPage> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
     final name = _nameController.text.trim();
+    final description = _descController.text.trim();
     setState(() => _busy = true);
     try {
       if (_isEdit) {
-        await _store.renameTheme(widget.theme!.id, name);
+        await _store.renameTheme(widget.theme!.id, name, description: description);
         if (!mounted) return;
         Navigator.of(context).pop('saved');
       } else {
-        final theme = await _store.createTheme(name);
+        final theme = await _store.createTheme(name, description: description);
         if (!mounted) return;
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(
@@ -77,9 +82,9 @@ class _MomentThemeEditorPageState extends State<MomentThemeEditorPage> {
   Widget build(BuildContext context) {
     return RzScaffold(
       eyebrow: '时光记 · 主题',
-      title: _isEdit ? '重命名主题' : '新建主题',
+      title: _isEdit ? '编辑主题' : '新建主题',
       caption: _isEdit
-          ? '名称修改后立即生效，记录和照片不受影响'
+          ? '名称和描述修改后立即生效，记录和照片不受影响'
           : '给这段长期记录起个名字，第一张照片会成为封面',
       body: Form(
         key: _formKey,
@@ -115,9 +120,37 @@ class _MomentThemeEditorPageState extends State<MomentThemeEditorPage> {
               ),
             ),
             const SizedBox(height: 18),
+            const RzReveal(
+              delayMs: 70,
+              child: RzSectionTitle(
+                title: '主题描述（可选）',
+                subtitle: '写一句这个主题想记录什么，会显示在主题页顶部',
+              ),
+            ),
+            RzReveal(
+              delayMs: 90,
+              child: TextFormField(
+                controller: _descController,
+                maxLength: 40,
+                maxLines: 2,
+                minLines: 1,
+                textInputAction: TextInputAction.newline,
+                decoration: const InputDecoration(
+                  labelText: '描述（可不填）',
+                  hintText: '例如：看看它每天有没有长大',
+                  prefixIcon: Icon(Icons.notes_rounded, size: 18),
+                  counterText: '',
+                ),
+                validator: (v) {
+                  if (v != null && v.trim().length > 40) return '描述最多 40 个字';
+                  return null;
+                },
+              ),
+            ),
+            const SizedBox(height: 18),
             if (!_isEdit)
               const RzReveal(
-                delayMs: 80,
+                delayMs: 110,
                 child: RzInfoNote(
                   tone: RzNoteTone.accent,
                   text: '之后拍的照片只保存到然之的私有目录，不会进入手机图库，也不会出现在微信选图里。想留存时可以在主题内导出 ZIP 或备份到 WebDAV。',
@@ -125,7 +158,7 @@ class _MomentThemeEditorPageState extends State<MomentThemeEditorPage> {
               ),
             const SizedBox(height: 22),
             RzReveal(
-              delayMs: 120,
+              delayMs: 140,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
                   minimumSize: const Size.fromHeight(48),
@@ -152,7 +185,7 @@ class _MomentThemeEditorPageState extends State<MomentThemeEditorPage> {
                 label: Text(
                   _busy
                       ? '保存中…'
-                      : (_isEdit ? '保存名称' : '创建并去拍第一张'),
+                      : (_isEdit ? '保存修改' : '创建并去拍第一张'),
                 ),
               ),
             ),

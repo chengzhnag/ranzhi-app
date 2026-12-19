@@ -153,6 +153,9 @@ class MomentsExporter {
       sections.write('<section>');
       sections.write('<div class="sec-head"><h2>${esc.convert(t.name)}</h2>');
       sections.write('<span class="count">${entries.length} 张 · ${esc.convert(span)}</span></div>');
+      if (t.description.trim().isNotEmpty) {
+        sections.write('<p class="desc">${esc.convert(t.description.trim())}</p>');
+      }
       sections.write('<div class="timeline">');
       for (final e in entries) {
         final pids = store.existingPhotoIds(e);
@@ -202,6 +205,7 @@ section{margin:0 0 50px}
 .sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:20px}
 h2{font-size:20px;margin:0;letter-spacing:-.01em;font-weight:700}
 .count{font-size:12px;color:var(--muted);white-space:nowrap}
+.desc{margin:-12px 0 18px;font-size:13px;line-height:1.6;color:var(--muted)}
 .timeline{display:flex;flex-direction:column;gap:20px}
 .entry{margin:0;background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(16,24,40,.04)}
 .entry img{display:block;width:100%;height:auto;background:#e8eeeb}

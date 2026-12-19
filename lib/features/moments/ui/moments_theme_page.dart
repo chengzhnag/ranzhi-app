@@ -357,15 +357,18 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
         final selected = _selected.where(validIds.contains).toSet();
         final earliestDate = entries.isNotEmpty ? entries.last.date : null;
         final columns = _store.gridColumns;
+        final desc = theme.description.trim();
 
         return RzScaffold(
           eyebrow: selecting ? '已选 ${selected.length}/2' : '时光记 · ${entries.length} 条记录',
           title: selecting ? '选择两条对比' : theme.name,
           caption: selecting
               ? '按日期先后选两条记录，左右并排看变化'
-              : (entries.isEmpty
-                  ? '拍下第一张照片，时间轴从今天开始'
-                  : '按日期倒序排列 · 每行 $columns 列 · 点照片看大图'),
+              : (desc.isNotEmpty
+                  ? desc
+                  : (entries.isEmpty
+                      ? '拍下第一张照片，时间轴从今天开始'
+                      : '按日期倒序排列 · 每行 $columns 列 · 点照片看大图')),
           actions: selecting
               ? [
                   Padding(
@@ -893,7 +896,7 @@ class _MoreButton extends StatelessWidget {
       ),
       onSelected: onSelected,
       itemBuilder: (ctx) => [
-        _item('rename', Icons.edit_outlined, '重命名主题', AppTheme.ink),
+        _item('rename', Icons.edit_outlined, '编辑主题', AppTheme.ink),
         _item('reminder', Icons.notifications_none_rounded, '拍照提醒', AppTheme.ink),
         _item('import', Icons.photo_library_outlined, '导入旧照片', AppTheme.ink),
         _item('collage', Icons.auto_awesome_rounded, '成长拼图', AppTheme.ink),
