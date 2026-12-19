@@ -173,7 +173,7 @@ void main() {
       expect(calls.any((c) => c == 'moments:pickPhotos'), isTrue);
     });
 
-    testWidgets('切换版式到心形/字母：出现字母选择，槽位随版式变化',
+    testWidgets('切换版式到心形/字母：仅字母版式显示字母选择，槽位随版式变化',
         (tester) async {
       _mockChannels(tester);
       tester.binding.window.physicalSizeTestValue = const Size(390, 1800);
@@ -192,6 +192,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('layout-letter')));
       await _pumpIdle(tester);
+      // 字母版式：样式微调出现字母选项。
       expect(find.text('L'), findsOneWidget);
       expect(find.text('O'), findsOneWidget);
       expect(find.text('V'), findsOneWidget);
@@ -203,6 +204,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('layout-heart')));
       await _pumpIdle(tester);
       expect(find.textContaining('13 张'), findsWidgets);
+      // 回归保护：心形版式不应显示字母选项（此前误用 isShape 导致两者都显示）。
+      // L/O/V 只出现在样式微调的字母 chip 里，故消失即证明字母行已隐藏。
+      expect(find.text('L'), findsNothing);
+      expect(find.text('O'), findsNothing);
+      expect(find.text('V'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

@@ -456,7 +456,8 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
   }
 
   Widget _buildSettingsCard() {
-    final shapeLayout = _settings.layout.isShape;
+    // 字母选择只在「字母」版式下显示；心形版式固定爱心掩码，无需选字母。
+    final showLetterPicker = _settings.layout == CollageLayout.letter;
     return RzSheet(
       padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
       child: Column(
@@ -490,7 +491,7 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
               }),
             ],
           ),
-          if (shapeLayout) ...[
+          if (showLetterPicker) ...[
             const SizedBox(height: 4),
             _letterRow(),
           ],
