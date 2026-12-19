@@ -214,6 +214,7 @@ class _VaultListPageState extends State<VaultListPage> {
     _dismissSearchFocus();
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/entry-editor'),
         builder: (_) => EntryEditorPage(
           repository: widget.repository,
           entry: entry,
@@ -228,6 +229,7 @@ class _VaultListPageState extends State<VaultListPage> {
     _dismissSearchFocus();
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/entry-detail'),
         builder: (_) => EntryDetailPage(
           repository: widget.repository,
           entry: entry,
@@ -240,7 +242,10 @@ class _VaultListPageState extends State<VaultListPage> {
   Future<void> _openSettings() async {
     _dismissSearchFocus();
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const VaultSettingsPage()),
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/settings'),
+        builder: (_) => const VaultSettingsPage(),
+      ),
     );
   }
 

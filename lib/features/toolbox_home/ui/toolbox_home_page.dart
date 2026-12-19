@@ -128,7 +128,10 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     // 本次会话已解锁（内存有密钥且库已打开）→ 直接进列表。
     if (vaultDatabase.isOpen && Session.dbKey != null && _repo != null) {
       await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => VaultListPage(repository: _repo!)),
+        MaterialPageRoute(
+          settings: const RouteSettings(name: 'vault/list'),
+          builder: (_) => VaultListPage(repository: _repo!),
+        ),
       );
       // 从列表返回后刷新条目数（可能在列表里做了增删改），并尝试自动同步。
       if (mounted) setState(() {});
@@ -147,6 +150,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/unlock'),
         builder: (_) => UnlockPage(firstSetup: !masterSet),
       ),
     );

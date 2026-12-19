@@ -91,7 +91,10 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
 
   Future<void> _openGenerator() async {
     final generated = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const GeneratorPage()),
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/generator'),
+        builder: (_) => const GeneratorPage(),
+      ),
     );
     if (generated != null && generated.isNotEmpty) {
       if (!mounted) return;

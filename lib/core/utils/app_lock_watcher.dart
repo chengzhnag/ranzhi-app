@@ -11,11 +11,66 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 final GlobalKey<ScaffoldMessengerState> appScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
+/// 导航栈观察者：记录当前栈中的路由，用来判断用户是否停留在「密码库」模块内。
+/// 密码库模块的所有页面在 push 时统一带 `vault/` 前缀的路由名
+/// （见各页面的 RouteSettings），叠在密码库页面上的弹窗/选择器不会影响判断。
+class VaultRouteObserver extends NavigatorObserver {
+  final List<Route<dynamic>> _routes = <Route<dynamic>>[];
+
+  static bool _isVaultRoute(Route<dynamic> route) {
+    final name = route.settings.name;
+    return name != null && name.startsWith('vault/');
+  }
+
+  /// 当前导航栈中是否还有密码库模块的页面。
+  bool get isInVault => _routes.any(_isVaultRoute);
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // 切换主题会以新 key 重建 MaterialApp/Navigator，从首页重新压栈，先清空旧记录。
+    if (route.isFirst) _routes.clear();
+    _routes.add(route);
+    super.didPush(route, previousRoute);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.remove(route);
+    super.didPop(route, previousRoute);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _routes.remove(route);
+    super.didRemove(route, previousRoute);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final index = oldRoute == null ? -1 : _routes.indexOf(oldRoute);
+    if (newRoute != null) {
+      if (index >= 0) {
+        _routes[index] = newRoute;
+      } else {
+        _routes.add(newRoute);
+      }
+    } else if (index >= 0) {
+      _routes.removeAt(index);
+    }
+    super.didReplace(newRoute: newRoute, oldRoute: oldRoute);
+  }
+}
+
+/// 全局唯一的导航栈观察者（在 MaterialApp.navigatorObservers 中注册）。
+final VaultRouteObserver appRouteObserver = VaultRouteObserver();
+
 /// 后台自动锁定监听器：包在 App 最外层。
 ///
 /// 行为：App 切到后台时记下时间；回到前台时若超过设置的时间（默认 60 秒）
-/// 且密码库处于解锁状态，就清空内存密钥、关闭已打开的页面回到首页，
-/// 下次进密码库需重新输入主密码或指纹解锁。
+/// 且密码库处于解锁状态，就清空内存密钥（锁定）。
+/// - 离开时停留在密码库页面：关闭已打开的页面退回首页，并提示「已自动锁定」；
+/// - 离开时在别的模块（首页、时光记、设置等）：只静默锁定，不跳页也不弹提示，
+///   避免打断用户正在看的页面；下次进入密码库时再重新解锁。
 class AppLockWatcher extends StatefulWidget {
   final Widget child;
   const AppLockWatcher({Key? key, required this.child}) : super(key: key);
@@ -27,6 +82,9 @@ class AppLockWatcher extends StatefulWidget {
 class _AppLockWatcherState extends State<AppLockWatcher>
     with WidgetsBindingObserver {
   DateTime? _backgroundAt;
+
+  /// 离开 App 时是否停留在密码库模块页面（决定回来超时后要不要退回首页并提示）。
+  bool _backgroundInVault = false;
   bool _checking = false;
 
   @override
@@ -44,17 +102,21 @@ class _AppLockWatcherState extends State<AppLockWatcher>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      _backgroundAt = vaultDatabase.isOpen ? DateTime.now() : null;
+      final open = vaultDatabase.isOpen;
+      _backgroundAt = open ? DateTime.now() : null;
+      _backgroundInVault = open && appRouteObserver.isInVault;
     } else if (state == AppLifecycleState.resumed) {
       final at = _backgroundAt;
+      final inVault = _backgroundInVault;
       _backgroundAt = null;
+      _backgroundInVault = false;
       if (at != null) {
-        _maybeLock(at);
+        _maybeLock(at, inVault: inVault);
       }
     }
   }
 
-  Future<void> _maybeLock(DateTime backgroundAt) async {
+  Future<void> _maybeLock(DateTime backgroundAt, {required bool inVault}) async {
     if (_checking || !vaultDatabase.isOpen) return;
     _checking = true;
     try {
@@ -68,6 +130,9 @@ class _AppLockWatcherState extends State<AppLockWatcher>
 
       await Session.lockVault();
       if (!mounted) return;
+      // 离开 App 时不在密码库页面：只静默锁定，不把用户从当前页面拽回首页，
+      // 也不弹「已自动锁定密码库」提示（用户没在密码库里，看到提示会莫名其妙）。
+      if (!inVault) return;
       appNavigatorKey.currentState?.popUntil((route) => route.isFirst);
       appScaffoldMessengerKey.currentState
         ?..hideCurrentSnackBar()

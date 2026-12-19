@@ -336,6 +336,7 @@ class _UnlockPageState extends State<UnlockPage> {
   void _goToVault() {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/list'),
         builder: (_) => VaultListPage(repository: VaultRepository(vaultDatabase)),
       ),
     );

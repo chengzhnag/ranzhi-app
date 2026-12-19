@@ -10,6 +10,7 @@ import 'features/moments/data/moments_store.dart';
 import 'features/moments/data/moments_sync.dart';
 import 'features/moments/data/moments_auto_backup_watcher.dart';
 import 'features/moments/ui/moments_notification_router.dart';
+import 'features/settings/ui/app_update_prompt.dart';
 import 'shared/theme.dart';
 
 /// App 入口。
@@ -62,6 +63,8 @@ void main() {
     // 首帧完成后，未捕获异常不再整屏接管界面（只记录日志 + 轻提示）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ErrorReporter.markStarted();
+      // 启动后自动检查一次更新：有新版就弹窗，点「立即更新」进更新页下载安装。
+      AppUpdatePrompt.checkOnLaunch();
     });
   }, (error, stack) {
     ErrorReporter.report(error, stack);

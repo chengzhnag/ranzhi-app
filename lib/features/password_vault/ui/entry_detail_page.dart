@@ -50,6 +50,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   Future<void> _openEditor() async {
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/entry-editor'),
         builder: (_) => EntryEditorPage(
           repository: widget.repository,
           entry: widget.entry,

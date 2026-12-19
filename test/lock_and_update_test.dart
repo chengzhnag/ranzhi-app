@@ -1,0 +1,104 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:ranzhi_app/features/settings/data/app_update_service.dart';
+import 'package:ranzhi_app/features/settings/ui/app_update_prompt.dart';
+import 'package:ranzhi_app/shared/theme.dart';
+import 'package:ranzhi_app/core/utils/app_lock_watcher.dart';
+
+void main() {
+  testWidgets('更新弹窗在窄屏下完整展示且不溢出', (tester) async {
+    tester.binding.window.physicalSizeTestValue = const Size(360, 640);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    const release = AppRelease(
+      version: '1.7.2',
+      tagName: 'v1.7.2',
+      releaseUrl: 'https://github.com/chengzhnag/ranzhi-app/releases/tag/v1.7.2',
+      publishedAt: '2026-12-19T05:00:50Z',
+      apkUrl: 'https://example.com/a.apk',
+      apkSize: 100,
+      notes: [
+        '修复已自动锁定密码库提示在非密码库页面也会出现的问题',
+        '启动时自动检查 App 更新，有新版弹窗展示更新点并可直接跳转更新页',
+        '优化长文本更新点的折行显示，测试第二条很长的更新说明是否能够正常换行不溢出',
+        '版本号升级为 1.7.2',
+      ],
+    );
+
+    bool? result;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          body: Center(
+            child: ElevatedButton(
+              onPressed: () async {
+                result = await showDialog<bool>(
+                  context: ctx,
+                  builder: (_) => const AppUpdateDialog(
+                    currentVersion: '1.7.1',
+                    release: release,
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('发现新版本'), findsOneWidget);
+    expect(find.textContaining('v1.7.2'), findsWidgets);
+    expect(find.text('立即更新'), findsOneWidget);
+    expect(find.text('暂不更新'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('立即更新'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+  });
+
+  testWidgets('路由观察者只把 vault/ 前缀路由视为密码库内', (tester) async {
+    final observer = VaultRouteObserver();
+    final navKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+      navigatorKey: navKey,
+      navigatorObservers: [observer],
+      home: const Scaffold(body: Text('home')),
+    ));
+    expect(observer.isInVault, isFalse);
+
+    navKey.currentState!.push(MaterialPageRoute(
+      settings: const RouteSettings(name: 'vault/list'),
+      builder: (_) => const Scaffold(body: Text('vault')),
+    ));
+    await tester.pumpAndSettle();
+    expect(observer.isInVault, isTrue);
+
+    // 叠在密码库页面上的对话框不影响判断
+    showDialog<void>(
+      context: navKey.currentState!.overlay!.context,
+      builder: (_) => const AlertDialog(content: Text('dialog')),
+    );
+    await tester.pumpAndSettle();
+    expect(observer.isInVault, isTrue);
+    navKey.currentState!.pop();
+    await tester.pumpAndSettle();
+
+    navKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(observer.isInVault, isFalse);
+
+    navKey.currentState!.push(MaterialPageRoute(
+      settings: const RouteSettings(name: 'moments/home'),
+      builder: (_) => const Scaffold(body: Text('moments')),
+    ));
+    await tester.pumpAndSettle();
+    expect(observer.isInVault, isFalse);
+  });
+}

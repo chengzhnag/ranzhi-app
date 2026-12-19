@@ -36,6 +36,8 @@ class RanzhiApp extends StatelessWidget {
           ],
           navigatorKey: appNavigatorKey,
           scaffoldMessengerKey: appScaffoldMessengerKey,
+          // 记录导航栈：自动锁定时据此判断用户是否停留在密码库页面。
+          navigatorObservers: [appRouteObserver],
           // 外层监听前后台切换，离开超时自动锁定密码库。
           // 同时用 AnnotatedRegion 保证所有页面（含切换主题后）状态栏都是透明沉浸式。
           builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(

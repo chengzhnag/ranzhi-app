@@ -8,7 +8,10 @@ import '../data/app_update_service.dart';
 
 /// 外层设置 · App 更新：检查 GitHub 最新发布，展示更新点，并可下载安装覆盖更新。
 class AppUpdatePage extends StatefulWidget {
-  const AppUpdatePage({Key? key}) : super(key: key);
+  /// 启动弹窗已拿到的最新版本信息：传入后直接展示，省去再次等待网络；
+  /// 仍可点「重新检查」重新拉取。
+  final AppRelease? initialRelease;
+  const AppUpdatePage({Key? key, this.initialRelease}) : super(key: key);
 
   @override
   State<AppUpdatePage> createState() => _AppUpdatePageState();
@@ -34,7 +37,21 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
       if (!mounted || !_downloading) return;
       setState(() => _progress = p);
     });
-    _check();
+    final preset = widget.initialRelease;
+    if (preset != null) {
+      _latest = preset;
+      _upToDate = false;
+      _checking = false;
+      _loadCurrentVersion();
+    } else {
+      _check();
+    }
+  }
+
+  Future<void> _loadCurrentVersion() async {
+    final current = await AppUpdateService.currentVersion();
+    if (!mounted) return;
+    setState(() => _currentVersion = current.versionName);
   }
 
   @override

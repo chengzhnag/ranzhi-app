@@ -49,25 +49,35 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
 
   Future<void> _openChangeMaster() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const ChangeMasterPage()),
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/change-master'),
+        builder: (_) => const ChangeMasterPage(),
+      ),
     );
   }
 
   Future<void> _openBackup() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const BackupPage()),
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/backup'),
+        builder: (_) => const BackupPage(),
+      ),
     );
   }
 
   Future<void> _openGenerator() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const GeneratorPage(canReturn: false)),
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/generator'),
+        builder: (_) => const GeneratorPage(canReturn: false),
+      ),
     );
   }
 
   Future<void> _openStats() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/stats'),
         builder: (_) => StatsPage(repository: VaultRepository(vaultDatabase)),
       ),
     );
@@ -75,7 +85,10 @@ class _VaultSettingsPageState extends State<VaultSettingsPage> {
 
   Future<void> _openSync() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const VaultSyncSettingsPage()),
+      MaterialPageRoute(
+        settings: const RouteSettings(name: 'vault/sync'),
+        builder: (_) => const VaultSyncSettingsPage(),
+      ),
     );
     _load();
   }
