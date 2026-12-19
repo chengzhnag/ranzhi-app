@@ -6,6 +6,8 @@ import '../../../core/storage/vault_database.dart';
 import '../../../core/utils/screen_guard.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
+import '../../moments/data/moments_store.dart';
+import '../../moments/ui/moments_home_page.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
 import '../../password_vault/ui/vault_list_page.dart';
@@ -38,6 +40,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _loadCount();
     _loadSyncInfo();
     _maybeAutoSync();
+    _loadMoments();
     // 自动锁定（切后台超时）会在任意页面触发，这里同步清掉首页的会话状态。
     Session.lockTick.addListener(_onLocked);
   }
@@ -153,6 +156,22 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _maybeAutoSync();
   }
 
+  Future<void> _loadMoments() async {
+    try {
+      await MomentsStore.instance.ensureLoaded();
+      if (mounted) setState(() {});
+    } catch (_) {
+      // 时光记数据加载失败不影响首页其他模块。
+    }
+  }
+
+  Future<void> _openMoments() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const MomentsHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
   /// 锁定：关闭数据库、清内存密钥，停留在工具箱首页（下次点密码库需重新解锁）。
   Future<void> _lock() async {
     await Session.lockVault();
@@ -216,7 +235,22 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
           RzReveal(delayMs: 100, child: _buildVaultCard()),
           const SizedBox(height: 22),
           const RzReveal(
-            delayMs: 160,
+            delayMs: 140,
+            child: RzSectionTitle(
+              title: '更多模块',
+              subtitle: '时光记已上线 · 记录每一次变化',
+            ),
+          ),
+          RzReveal(
+            delayMs: 170,
+            child: AnimatedBuilder(
+              animation: MomentsStore.instance,
+              builder: (context, _) => _buildMomentsCard(),
+            ),
+          ),
+          const SizedBox(height: 22),
+          const RzReveal(
+            delayMs: 200,
             child: RzSectionTitle(
               title: '即将上线',
               subtitle: '更多模块正在筹备中',
@@ -245,6 +279,95 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 「时光记」模块入口卡片：白底细边，和上方主题色大卡形成主次。
+  Widget _buildMomentsCard() {
+    final store = MomentsStore.instance;
+    final themeCount = store.loaded ? store.themes.length : 0;
+    final subtitle = themeCount > 0
+        ? '$themeCount 个主题 · 拍下每一次变化'
+        : '拍下每一次变化，照片只留在本机';
+    return RzSheet(
+      padding: EdgeInsets.zero,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: _openMoments,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(13),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        AppTheme.primaryWash,
+                        AppTheme.primary.withOpacity(0.16),
+                      ],
+                    ),
+                    border: Border.all(color: AppTheme.hairline),
+                  ),
+                  child: Icon(
+                    Icons.photo_camera_back_outlined,
+                    size: 21,
+                    color: AppTheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            '时光记',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.ink,
+                              letterSpacing: 0.1,
+                              height: 1.3,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          const RzTag('已上线', color: AppTheme.success),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.muted,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: AppTheme.faint,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

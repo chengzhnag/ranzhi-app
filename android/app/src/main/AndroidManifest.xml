@@ -6,6 +6,10 @@
     <!-- WebDAV 同步需要联网权限；Flutter 模板只在 debug/profile 清单里加了它，
          发布版必须在这里显式声明，否则所有网络请求都会直接失败 -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 时光记：内置相机拍照（仅用于 App 内自绘拍照页；照片只存私有目录，不写图库） -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
 
     <!-- 自定义 Application 只保留原生未捕获异常的兜底日志（私有目录，不需要权限） -->
     <application
@@ -33,6 +37,13 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 时光记内置拍照页：全屏原生相机，支持前后置切换 -->
+        <activity
+            android:name=".MomentCameraActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Ranzhi.Camera"
+            android:configChanges="orientation|keyboardHidden|screenSize" />
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

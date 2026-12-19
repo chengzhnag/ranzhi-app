@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'core/utils/app_lock_watcher.dart';
 import 'core/utils/error_reporter.dart';
@@ -25,6 +26,14 @@ class RanzhiApp extends StatelessWidget {
           title: '然之',
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
+          // 中文环境：日期选择器等系统组件显示中文。
+          locale: const Locale('zh', 'CN'),
+          supportedLocales: const [Locale('zh', 'CN')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           navigatorKey: appNavigatorKey,
           scaffoldMessengerKey: appScaffoldMessengerKey,
           // 外层监听前后台切换，离开超时自动锁定密码库。
