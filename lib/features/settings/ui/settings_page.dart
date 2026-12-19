@@ -5,6 +5,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/ui/webdav_edit_page.dart';
+import 'app_update_page.dart';
 
 /// 外层「设置」Tab：放全 App 共用配置（外观主题、WebDAV 服务器账号）。
 /// 各模块自己的设置（密码库的自动锁定、主密码、备份、同步目录等）
@@ -161,6 +162,29 @@ class _SettingsPageState extends State<SettingsPage> {
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: const Text('添加 WebDAV 服务器'),
                     onPressed: () => _editAccount(),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                const RzReveal(
+                  delayMs: 130,
+                  child: RzSectionTitle(
+                    title: 'App 更新',
+                    subtitle: '从 GitHub 获取最新版本，查看每次更新了什么',
+                  ),
+                ),
+                RzReveal(
+                  delayMs: 150,
+                  child: RzSheet(
+                    child: RzMenuRow(
+                      icon: Icons.system_update_rounded,
+                      title: '检查更新',
+                      subtitle: '查看最新版本与更新内容，可下载安装覆盖更新',
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const AppUpdatePage(),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),

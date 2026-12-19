@@ -71,8 +71,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::未配置签名 Secrets，将使用 debug 签名构建（可安装但非正式发布签名）"
-            exit 0
+            echo "::error::未配置签名 Secrets（KEYSTORE_BASE64 等）。用 debug 签名打出的包每次证书都不同，无法覆盖安装，已中止构建。"
+            exit 1
           fi
           # 解码 keystore 到 android/app 目录
           echo "$KEYSTORE_BASE64" | base64 -d > android/app/ranzhi-release.jks
@@ -84,6 +84,8 @@ jobs:
           storeFile=app/ranzhi-release.jks
           EOF
           echo "签名配置已就绪"
+          # 打印证书指纹，方便核对每个版本是否使用同一把签名密钥
+          keytool -list -v -keystore android/app/ranzhi-release.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -E "Alias name|SHA256:" | head -4
 
       # ---------- 6. 设置版本号（从 tag 读取，并真正写入 pubspec.yaml） ----------
       # 关键：必须改写 pubspec.yaml 的 version，否则 APK 内部版本永远是 1.0.0，
@@ -132,25 +134,43 @@ jobs:
           path: build/app/outputs/flutter-apk/*.apk
           retention-days: 30
 
-      # ---------- 9. 发布到 Releases（仅 tag 推送时） ----------
+      # ---------- 9. 生成更新说明（App 内「设置 → App 更新」读取这里列出的更新点） ----------
+      - name: 生成更新说明
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          # 取该 tag 提交说明的正文（第一行是标题，其余 "- xxx" 行即本次更新点）
+          COMMIT_MSG=$(git log -1 --pretty=%B "${GITHUB_SHA}")
+          BODY=$(printf '%s\n' "$COMMIT_MSG" | tail -n +2 | sed '/^[[:space:]]*$/d')
+          {
+            echo "## 更新内容"
+            echo
+            if [ -n "$BODY" ]; then
+              printf '%s\n' "$BODY"
+            else
+              echo "- 常规维护与优化"
+            fi
+            echo
+            echo "## 安装说明"
+            echo
+            echo "- 下载 APK：\`ranzhi-${VERSION}-arm64-v8a.apk\`（仅 ARM64 架构，适用绝大多数现代手机）"
+            echo "- 也可在 App 内「设置 → App 更新」检查更新并下载安装，覆盖安装会保留数据"
+            echo "- 首次安装需允许“安装未知来源应用”"
+            echo
+            echo "## 安全提示"
+            echo
+            echo "- 首次打开请设置主密码，忘记后无法找回"
+          } > release_body.md
+          cat release_body.md
+
+      # ---------- 10. 发布到 Releases（仅 tag 推送时） ----------
       - name: 发布到 Releases
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: 然之 v${{ steps.version.outputs.version }}
           tag_name: ${{ github.ref_name }}
-          body: |
-            ## 然之 Android 版 v${{ steps.version.outputs.version }}
-
-            自动构建发布。
-
-            ### 安装说明
-            - 下载 APK：`ranzhi-${{ steps.version.outputs.version }}-arm64-v8a.apk`（仅 ARM64 架构，适用绝大多数现代手机）
-            - 安装时需允许"安装未知来源应用"
-
-            ### 安全提示
-            - 首次打开请设置主密码，忘记后无法找回
+          body_path: release_body.md
           files: build/app/outputs/flutter-apk/*.apk
-          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

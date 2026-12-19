@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -21,6 +22,9 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.Executors
 
 /**
@@ -40,6 +44,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val BACKUP_CHANNEL = "com.ranzhi.app/backup"
     private val CLIPBOARD_CHANNEL = "com.ranzhi.app/clipboard"
     private val MOMENTS_CHANNEL = "com.ranzhi.app/moments"
+    private val UPDATE_CHANNEL = "com.ranzhi.app/update"
 
     private val REQ_EXPORT = 4201
     private val REQ_IMPORT = 4202
@@ -67,6 +72,9 @@ class MainActivity : FlutterFragmentActivity() {
     // 点拍照提醒通知进入 App 时要打开的主题 id；Flutter 启动后主动取走一次。
     private var momentsChannel: MethodChannel? = null
     private var pendingThemeId: String? = null
+    // App 内检查更新：下载安装包并调起系统安装器
+    private var updateChannel: MethodChannel? = null
+    @Volatile private var updateDownloading = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 冷启动：先取出通知带来的主题 id，再交给 Flutter（避免旋转/重建时重复处理）。
@@ -132,6 +140,196 @@ class MainActivity : FlutterFragmentActivity() {
         val moments = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MOMENTS_CHANNEL)
         momentsChannel = moments
         moments.setMethodCallHandler { call, result -> handleMomentsCall(call, result) }
+
+        val update = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL)
+        updateChannel = update
+        update.setMethodCallHandler { call, result -> handleUpdateCall(call, result) }
+    }
+
+    /** App 更新：读取版本、下载 APK、调起系统安装器。 */
+    private fun handleUpdateCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "getVersion" -> {
+                try {
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    val code: Long = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        info.longVersionCode
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val legacyCode = info.versionCode
+                        legacyCode.toLong()
+                    }
+                    result.success(mapOf(
+                        "versionName" to (info.versionName ?: ""),
+                        "versionCode" to code,
+                    ))
+                } catch (e: Exception) {
+                    result.error("VERSION_FAILED", "无法读取当前版本：${e.message}", null)
+                }
+            }
+            "downloadApk" -> {
+                val url = call.argument<String>("url")
+                val fileName = call.argument<String>("fileName") ?: "ranzhi-update.apk"
+                if (url.isNullOrBlank()) {
+                    result.error("BAD_ARGS", "缺少下载地址", null)
+                    return
+                }
+                if (updateDownloading) {
+                    result.error("BUSY", "正在下载更新，请稍候", null)
+                    return
+                }
+                updateDownloading = true
+                momentsExecutor.execute {
+                    try {
+                        val file = downloadUpdateApk(url, fileName)
+                        mainHandler.post {
+                            updateDownloading = false
+                            result.success(file.absolutePath)
+                        }
+                    } catch (e: Exception) {
+                        mainHandler.post {
+                            updateDownloading = false
+                            result.error("DOWNLOAD_FAILED", "下载更新失败：${e.message ?: "网络异常"}", null)
+                        }
+                    }
+                }
+            }
+            "installApk" -> {
+                val path = call.argument<String>("path")
+                if (path.isNullOrBlank()) {
+                    result.error("BAD_ARGS", "缺少安装包路径", null)
+                    return
+                }
+                val file = File(path)
+                if (!file.exists()) {
+                    result.error("NOT_FOUND", "安装包不存在，请重新下载", null)
+                    return
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !packageManager.canRequestPackageInstalls()
+                ) {
+                    result.error("NEED_INSTALL_PERMISSION", "需要先允许“然之”安装未知应用", null)
+                    return
+                }
+                try {
+                    val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, "application/vnd.android.package-archive")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("INSTALL_FAILED", "无法打开系统安装器：${e.message}", null)
+                }
+            }
+            "openInstallPermissionSettings" -> {
+                try {
+                    val intent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("SETTINGS_FAILED", "无法打开系统设置：${e.message}", null)
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    /** 下载更新包到 cache/updates，返回本地文件；支持 GitHub 的重定向与进度回调。 */
+    private fun downloadUpdateApk(urlStr: String, fileName: String): File {
+        val dir = File(cacheDir, "updates")
+        if (!dir.exists()) dir.mkdirs()
+        val safeName = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val outName = if (safeName.endsWith(".apk")) safeName else "$safeName.apk"
+        // 只保留本次要下载的安装包，清掉旧版本省空间。
+        try {
+            dir.listFiles()?.forEach { f ->
+                if (f.name != outName && !f.name.startsWith(outName)) f.delete()
+            }
+        } catch (_: Exception) {
+        }
+        val out = File(dir, outName)
+        val part = File(dir, "$outName.part")
+        var current = URL(urlStr)
+        var conn: HttpURLConnection? = null
+        var redirects = 0
+        while (true) {
+            val c = (current.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 30000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "RanzhiApp-Android")
+                setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream")
+            }
+            val code = c.responseCode
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                val loc = c.getHeaderField("Location")
+                c.disconnect()
+                if (loc.isNullOrBlank() || redirects >= 5) throw IOException("下载重定向异常")
+                current = URL(current, loc)
+                redirects++
+                continue
+            }
+            if (code !in 200..299) {
+                c.disconnect()
+                throw IOException("服务器返回 $code")
+            }
+            conn = c
+            break
+        }
+        val c = conn ?: throw IOException("网络不可用")
+        try {
+            val total = c.contentLength.toLong()
+            c.inputStream.use { input ->
+                FileOutputStream(part).use { output ->
+                    val buf = ByteArray(16 * 1024)
+                    var done = 0L
+                    var lastReport = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                        done += n
+                        if (total > 0 && (done - lastReport >= 256 * 1024 || done >= total)) {
+                            lastReport = done
+                            val pct = (done.toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
+                            mainHandler.post {
+                                try {
+                                    updateChannel?.invokeMethod("updateDownloadProgress", pct)
+                                } catch (_: Exception) {
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (total > 0 && part.length() != total) throw IOException("下载不完整，请重试")
+            if (out.exists()) out.delete()
+            if (!part.renameTo(out)) {
+                part.copyTo(out, overwrite = true)
+                part.delete()
+            }
+            mainHandler.post {
+                try {
+                    updateChannel?.invokeMethod("updateDownloadProgress", 1.0)
+                } catch (_: Exception) {
+                }
+            }
+            return out
+        } finally {
+            try {
+                c.disconnect()
+            } catch (_: Exception) {
+            }
+            try {
+                if (part.exists()) part.delete()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     /** 「时光记」原生能力：打开内置相机 / 生成缩略图 / 保存 ZIP。 */
