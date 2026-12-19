@@ -1,0 +1,1017 @@
+package com.ranzhi.ranzhi_app
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import android.os.ParcelFileDescriptor
+import android.os.PowerManager
+import android.view.WindowManager
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import org.w3c.dom.Element
+import org.w3c.dom.Node
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.net.URI
+import java.net.URL
+import java.util.Collections
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+import javax.xml.parsers.DocumentBuilderFactory
+
+/**
+ * 「投屏排播」原生能力：
+ *  1. SSDP 发现同一 Wi-Fi 下支持 DLNA 的电视（MediaRenderer）；
+ *  2. 内置轻量 HTTP 媒体服务，把手机里的视频流提供给电视拉取（支持 Range/206）；
+ *  3. 通过 UPnP AVTransport 指令控制电视播放、暂停、停止、跳转与进度查询；
+ *  4. 前台服务 + 唤醒锁，保证锁屏/息屏后继续投屏与按规则插播广告。
+ */
+
+/** 原生层回调 Flutter 的桥（通知栏「停止投屏」按钮用）。 */
+object CastBridge {
+    @Volatile
+    var channel: MethodChannel? = null
+
+    fun requestStop() {
+        val ch = channel ?: return
+        try {
+            ch.invokeMethod("castStopRequested", null)
+        } catch (_: Exception) {
+        }
+    }
+}
+
+/** 本地 HTTP 媒体服务：把已登记的本地文件 / content:// 地址按 Range 分段提供给电视。 */
+class CastHttpServer(private val context: Context) {
+    private var serverSocket: ServerSocket? = null
+    private val pool = Executors.newCachedThreadPool()
+    private val sources = ConcurrentHashMap<String, String>()
+    private val counter = AtomicInteger(0)
+    private val lock = Any()
+
+    @Volatile
+    private var port: Int = 0
+
+    fun start(): Int {
+        synchronized(lock) {
+            val existing = serverSocket
+            if (existing != null && !existing.isClosed) return port
+            val ss = ServerSocket(0)
+            serverSocket = ss
+            port = ss.localPort
+            val t = Thread {
+                while (!ss.isClosed) {
+                    try {
+                        val client = ss.accept()
+                        pool.execute { handleClient(client) }
+                    } catch (_: Exception) {
+                        if (ss.isClosed) break
+                    }
+                }
+            }
+            t.isDaemon = true
+            t.start()
+            return port
+        }
+    }
+
+    /** 登记一个媒体来源（文件路径或 content:// 地址），返回访问 token（相同来源复用）。 */
+    fun register(source: String): String {
+        for (entry in sources.entries) {
+            if (entry.value == source) return entry.key
+        }
+        val token = "m" + counter.incrementAndGet()
+        sources[token] = source
+        return token
+    }
+
+    fun stop() {
+        synchronized(lock) {
+            try {
+                serverSocket?.close()
+            } catch (_: Exception) {
+            }
+            serverSocket = null
+            sources.clear()
+        }
+        try {
+            pool.shutdownNow()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun readHeaderLine(input: InputStream): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val b = input.read()
+            if (b == -1) return if (sb.isEmpty()) null else sb.toString()
+            if (b == '\n'.code) return sb.toString().trimEnd('\r')
+            if (sb.length < 8192) sb.append(b.toChar())
+        }
+    }
+
+    private fun handleClient(socket: Socket) {
+        try {
+            socket.soTimeout = 15000
+            val input = socket.getInputStream().buffered()
+            val requestLine = readHeaderLine(input) ?: return
+            val parts = requestLine.split(" ")
+            if (parts.size < 2) return
+            val method = parts[0].uppercase(Locale.US)
+            val path = parts[1]
+            var rangeHeader: String? = null
+            while (true) {
+                val line = readHeaderLine(input) ?: break
+                if (line.isEmpty()) break
+                val idx = line.indexOf(':')
+                if (idx > 0) {
+                    val key = line.substring(0, idx).trim().lowercase(Locale.US)
+                    if (key == "range") rangeHeader = line.substring(idx + 1).trim()
+                }
+            }
+            val out = socket.getOutputStream()
+            if (method != "GET" && method != "HEAD") {
+                writeText(out, "HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                return
+            }
+            val token = if (path.startsWith("/media/")) {
+                path.substring("/media/".length).substringBefore('?')
+            } else {
+                ""
+            }
+            val source = sources[token]
+            if (source.isNullOrEmpty()) {
+                writeText(out, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                return
+            }
+            serveMedia(source, method == "HEAD", rangeHeader, out)
+            try {
+                out.flush()
+            } catch (_: Exception) {
+            }
+        } catch (_: Exception) {
+            // 电视中途断开、超时都按连接结束处理，不影响服务。
+        } finally {
+            try {
+                socket.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun writeText(out: OutputStream, text: String) {
+        out.write(text.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun serveMedia(
+        source: String,
+        headOnly: Boolean,
+        rangeHeader: String?,
+        out: OutputStream,
+    ) {
+        var stream: FileInputStream? = null
+        var pfd: ParcelFileDescriptor? = null
+        try {
+            val fileSize: Long
+            if (source.startsWith("content://")) {
+                pfd = context.contentResolver.openFileDescriptor(Uri.parse(source), "r")
+                    ?: throw IllegalStateException("无法打开视频文件")
+                val stat = pfd.statSize
+                stream = FileInputStream(pfd.fileDescriptor)
+                fileSize = if (stat > 0) stat else stream.channel.size()
+            } else {
+                val f = File(source)
+                if (!f.exists()) throw IllegalStateException("视频文件不存在")
+                fileSize = f.length()
+                stream = FileInputStream(f)
+            }
+            if (fileSize <= 0) {
+                writeText(out, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                return
+            }
+            var start = 0L
+            var end = fileSize - 1
+            var partial = false
+            if (!rangeHeader.isNullOrBlank()) {
+                val spec = rangeHeader.trim().lowercase(Locale.US)
+                    .removePrefix("bytes=")
+                    .substringBefore(',')
+                val dash = spec.indexOf('-')
+                if (dash >= 0) {
+                    val s = spec.substring(0, dash).trim()
+                    val e = spec.substring(dash + 1).trim()
+                    if (s.isEmpty()) {
+                        val n = e.toLongOrNull() ?: 0L
+                        if (n > 0) {
+                            start = (fileSize - n).coerceAtLeast(0)
+                            partial = true
+                        }
+                    } else {
+                        var st = s.toLongOrNull() ?: 0L
+                        if (st < 0) st = 0
+                        if (st >= fileSize) {
+                            writeText(
+                                out,
+                                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$fileSize\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                            )
+                            return
+                        }
+                        start = st
+                        val ev = e.toLongOrNull()
+                        if (ev != null && ev >= st) {
+                            end = minOf(ev, fileSize - 1)
+                        }
+                        partial = true
+                    }
+                }
+            }
+            val length = end - start + 1
+            val sb = StringBuilder()
+            sb.append(if (partial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+            sb.append("Content-Type: ").append(mimeForSource(source)).append("\r\n")
+            sb.append("Accept-Ranges: bytes\r\n")
+            sb.append("Content-Length: ").append(length).append("\r\n")
+            if (partial) {
+                sb.append("Content-Range: bytes ").append(start).append("-")
+                    .append(end).append("/").append(fileSize).append("\r\n")
+            }
+            sb.append("Connection: close\r\n")
+            sb.append("Cache-Control: no-store\r\n\r\n")
+            writeText(out, sb.toString())
+            if (headOnly) {
+                out.flush()
+                return
+            }
+            try {
+                stream.channel.position(start)
+            } catch (_: Exception) {
+                // 不可 seek 的 fd：用读丢弃的方式跳过。
+                var toSkip = start
+                val tmp = ByteArray(16 * 1024)
+                while (toSkip > 0) {
+                    val n = stream.read(tmp, 0, minOf(tmp.size.toLong(), toSkip).toInt())
+                    if (n < 0) break
+                    toSkip -= n
+                }
+            }
+            val buf = ByteArray(64 * 1024)
+            var remaining = length
+            while (remaining > 0) {
+                val want = minOf(buf.size.toLong(), remaining).toInt()
+                val n = stream.read(buf, 0, want)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                remaining -= n
+            }
+        } finally {
+            try {
+                stream?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                pfd?.close()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun mimeForSource(source: String): String {
+        if (source.startsWith("content://")) {
+            try {
+                val t = context.contentResolver.getType(Uri.parse(source))
+                if (!t.isNullOrBlank() && t.startsWith("video/")) return t
+            } catch (_: Exception) {
+            }
+            return "video/mp4"
+        }
+        val lower = source.lowercase(Locale.US)
+        return when {
+            lower.endsWith(".mp4") || lower.endsWith(".m4v") -> "video/mp4"
+            lower.endsWith(".mov") -> "video/quicktime"
+            lower.endsWith(".mkv") -> "video/x-matroska"
+            lower.endsWith(".webm") -> "video/webm"
+            lower.endsWith(".avi") -> "video/x-msvideo"
+            lower.endsWith(".3gp") -> "video/3gpp"
+            lower.endsWith(".ts") -> "video/mp2t"
+            else -> "video/mp4"
+        }
+    }
+}
+
+/** SSDP 搜索局域网里的 DLNA 电视（MediaRenderer）并解析设备描述。 */
+object CastSsdp {
+    private const val SSDP_ADDR = "239.255.255.250"
+    private const val SSDP_PORT = 1900
+
+    fun discover(context: Context, timeoutMs: Long): List<Map<String, Any>> {
+        val locations = LinkedHashSet<String>()
+        var socket: DatagramSocket? = null
+        var lock: WifiManager.MulticastLock? = null
+        try {
+            try {
+                val wm = context.applicationContext
+                    .getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                lock = wm?.createMulticastLock("ranzhi-cast-ssdp")
+                lock?.setReferenceCounted(false)
+                lock?.acquire()
+            } catch (_: Exception) {
+            }
+            val request = (
+                "M-SEARCH * HTTP/1.1\r\n" +
+                    "HOST: 239.255.255.250:1900\r\n" +
+                    "MAN: \"ssdp:discover\"\r\n" +
+                    "MX: 2\r\n" +
+                    "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
+                ).toByteArray(Charsets.UTF_8)
+            val addr = InetAddress.getByName(SSDP_ADDR)
+            val ds = DatagramSocket()
+            socket = ds
+            ds.soTimeout = 350
+            val deadline = System.currentTimeMillis() + timeoutMs
+            var lastSend = 0L
+            val buf = ByteArray(4096)
+            while (System.currentTimeMillis() < deadline) {
+                val now = System.currentTimeMillis()
+                if (now - lastSend > 1200) {
+                    lastSend = now
+                    try {
+                        ds.send(DatagramPacket(request, request.size, addr, SSDP_PORT))
+                    } catch (_: Exception) {
+                    }
+                }
+                try {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    ds.receive(pkt)
+                    val text = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
+                    val loc = headerValue(text, "location")
+                    if (!loc.isNullOrBlank()) locations.add(loc.trim())
+                } catch (_: SocketTimeoutException) {
+                    // 继续等待下一次响应。
+                } catch (_: Exception) {
+                    break
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            try {
+                socket?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                if (lock?.isHeld == true) lock?.release()
+            } catch (_: Exception) {
+            }
+        }
+        val out = ArrayList<Map<String, Any>>()
+        val seen = HashSet<String>()
+        for (loc in locations) {
+            val dev = fetchDevice(loc) ?: continue
+            val ctrl = (dev["controlUrl"] as? String).orEmpty()
+            if (ctrl.isEmpty() || !seen.add(ctrl)) continue
+            out.add(dev)
+        }
+        return out
+    }
+
+    private fun headerValue(text: String, name: String): String? {
+        for (line in text.split('\r', '\n')) {
+            val idx = line.indexOf(':')
+            if (idx > 0 && line.substring(0, idx).trim().equals(name, ignoreCase = true)) {
+                return line.substring(idx + 1).trim()
+            }
+        }
+        return null
+    }
+
+    private fun fetchDevice(location: String): Map<String, Any>? {
+        var conn: HttpURLConnection? = null
+        try {
+            conn = URL(location).openConnection() as HttpURLConnection
+            conn.connectTimeout = 3000
+            conn.readTimeout = 3000
+            conn.requestMethod = "GET"
+            if (conn.responseCode !in 200..299) return null
+            val xml = conn.inputStream.bufferedReader().use { it.readText() }
+            return parseDeviceDescription(xml, location)
+        } catch (_: Exception) {
+            return null
+        } finally {
+            try {
+                conn?.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 解析 UPnP 设备描述 XML，找出带 AVTransport 服务的设备。 */
+    fun parseDeviceDescription(xml: String, location: String): Map<String, Any>? {
+        return try {
+            val factory = DocumentBuilderFactory.newInstance()
+            factory.isNamespaceAware = true
+            try {
+                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            } catch (_: Exception) {
+            }
+            val doc = factory.newDocumentBuilder().parse(xml.byteInputStream())
+            val devices = doc.getElementsByTagName("device")
+            var fallback: Map<String, Any>? = null
+            for (i in 0 until devices.length) {
+                val dev = devices.item(i) as? Element ?: continue
+                val control = findAvTransportControl(dev) ?: continue
+                val name = childText(dev, "friendlyName")?.trim().orEmpty()
+                val udn = childText(dev, "UDN")?.trim().orEmpty()
+                val model = childText(dev, "modelName")?.trim().orEmpty()
+                if (name.isEmpty() && model.isEmpty()) continue
+                val controlUrl = resolveUrl(location, control)
+                val map = mapOf(
+                    "id" to udn.ifEmpty { controlUrl },
+                    "name" to name.ifEmpty { model.ifEmpty { "电视" } },
+                    "model" to model,
+                    "controlUrl" to controlUrl,
+                )
+                val type = childText(dev, "deviceType").orEmpty()
+                if (type.contains("MediaRenderer", ignoreCase = true)) return map
+                if (fallback == null) fallback = map
+            }
+            fallback
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun childText(parent: Element, tag: String): String? {
+        val children = parent.childNodes
+        for (i in 0 until children.length) {
+            val n = children.item(i)
+            if (n.nodeType != Node.ELEMENT_NODE) continue
+            val el = n as Element
+            if (el.localName == tag || el.nodeName == tag) return el.textContent
+        }
+        return null
+    }
+
+    private fun findAvTransportControl(dev: Element): String? {
+        val children = dev.childNodes
+        for (i in 0 until children.length) {
+            val n = children.item(i)
+            if (n.nodeType != Node.ELEMENT_NODE) continue
+            val el = n as Element
+            if (el.localName != "serviceList" && el.nodeName != "serviceList") continue
+            val services = el.childNodes
+            for (j in 0 until services.length) {
+                val sn = services.item(j)
+                if (sn.nodeType != Node.ELEMENT_NODE) continue
+                val s = sn as Element
+                if (s.localName != "service" && s.nodeName != "service") continue
+                val type = childText(s, "serviceType").orEmpty()
+                if (type.contains("AVTransport", ignoreCase = true)) {
+                    val ctrl = childText(s, "controlURL")?.trim()
+                    if (!ctrl.isNullOrEmpty()) return ctrl
+                }
+            }
+        }
+        return null
+    }
+
+    private fun resolveUrl(base: String, ref: String): String {
+        val trimmed = ref.trim()
+        return try {
+            if (trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true)
+            ) {
+                trimmed
+            } else {
+                URI(base).resolve(trimmed).toString()
+            }
+        } catch (_: Exception) {
+            trimmed
+        }
+    }
+}
+
+/** UPnP AVTransport 的 SOAP 指令封装。 */
+object CastSoap {
+    private const val SERVICE_TYPE = "urn:schemas-upnp-org:service:AVTransport:1"
+
+    @Throws(Exception::class)
+    fun invoke(controlUrl: String, action: String, bodyInner: String): String {
+        val envelope = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
+            "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+            "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
+            "<s:Body><u:$action xmlns:u=\"$SERVICE_TYPE\">$bodyInner</u:$action></s:Body></s:Envelope>"
+        val bytes = envelope.toByteArray(Charsets.UTF_8)
+        val conn = URL(controlUrl).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 5000
+            conn.readTimeout = 6000
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
+            conn.setRequestProperty("SOAPACTION", "\"$SERVICE_TYPE#$action\"")
+            conn.setRequestProperty("Connection", "close")
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
+            val code = conn.responseCode
+            val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val desc = tagValue(text, "errorDescription") ?: "电视返回错误（$code）"
+                throw IllegalStateException(desc)
+            }
+            return text
+        } finally {
+            try {
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun tagValue(xml: String, tag: String): String? {
+        val m = Regex(
+            "<(?:[A-Za-z0-9_-]+:)?$tag\\s*>([^<]*)</(?:[A-Za-z0-9_-]+:)?$tag\\s*>",
+            RegexOption.IGNORE_CASE,
+        ).find(xml)
+        val v = m?.groupValues?.getOrNull(1)?.trim()
+        return if (v.isNullOrEmpty()) null else v
+    }
+
+    fun xmlEscape(s: String): String {
+        val sb = StringBuilder(s.length + 16)
+        for (ch in s) {
+            when (ch) {
+                '&' -> sb.append("&amp;")
+                '<' -> sb.append("&lt;")
+                '>' -> sb.append("&gt;")
+                '"' -> sb.append("&quot;")
+                '\'' -> sb.append("&apos;")
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun buildMetadata(url: String, title: String, mime: String): String {
+        val didl = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
+            "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
+            "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
+            "<item id=\"0\" parentID=\"-1\" restricted=\"1\">" +
+            "<dc:title>${xmlEscape(title)}</dc:title>" +
+            "<upnp:class>object.item.videoItem</upnp:class>" +
+            "<res protocolInfo=\"http-get:*:$mime:*\">${xmlEscape(url)}</res>" +
+            "</item></DIDL-Lite>"
+        return xmlEscape(didl)
+    }
+
+    fun setUri(controlUrl: String, url: String, title: String, mime: String) {
+        val inner = "<InstanceID>0</InstanceID><CurrentURI>${xmlEscape(url)}</CurrentURI>" +
+            "<CurrentURIMetaData>${buildMetadata(url, title, mime)}</CurrentURIMetaData>"
+        invoke(controlUrl, "SetAVTransportURI", inner)
+    }
+
+    fun play(controlUrl: String) {
+        invoke(controlUrl, "Play", "<InstanceID>0</InstanceID><Speed>1</Speed>")
+    }
+
+    fun pause(controlUrl: String) {
+        invoke(controlUrl, "Pause", "<InstanceID>0</InstanceID>")
+    }
+
+    fun stop(controlUrl: String) {
+        invoke(controlUrl, "Stop", "<InstanceID>0</InstanceID>")
+    }
+
+    fun seek(controlUrl: String, positionMs: Long) {
+        val totalSec = (positionMs / 1000).coerceAtLeast(0)
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        val target = String.format(Locale.US, "%02d:%02d:%02d", h, m, s)
+        invoke(
+            controlUrl,
+            "Seek",
+            "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>$target</Target>",
+        )
+    }
+
+    fun getPosition(controlUrl: String, out: MutableMap<String, Any>) {
+        val posXml = invoke(controlUrl, "GetPositionInfo", "<InstanceID>0</InstanceID>")
+        val rel = tagValue(posXml, "RelTime")
+        val abs = tagValue(posXml, "AbsTime")
+        val dur = tagValue(posXml, "TrackDuration")
+        out["positionMs"] = parseHms(rel) ?: parseHms(abs) ?: 0L
+        out["durationMs"] = parseHms(dur) ?: 0L
+        var state = ""
+        try {
+            val infoXml = invoke(controlUrl, "GetTransportInfo", "<InstanceID>0</InstanceID>")
+            state = tagValue(infoXml, "CurrentTransportState") ?: ""
+        } catch (_: Exception) {
+        }
+        out["state"] = state
+    }
+
+    fun parseHms(v: String?): Long? {
+        if (v.isNullOrBlank()) return null
+        val t = v.trim()
+        return try {
+            if (t.contains(":")) {
+                var sec = 0.0
+                for (p in t.split(":")) {
+                    sec = sec * 60 + (p.trim().toDoubleOrNull() ?: 0.0)
+                }
+                (sec * 1000).toLong()
+            } else {
+                val d = t.toDoubleOrNull() ?: return null
+                (d * 1000).toLong()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+/** 用 MediaMetadataRetriever 读取本地视频时长（毫秒）。 */
+object CastProbe {
+    fun durationMs(context: Context, source: String): Long {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            if (source.startsWith("content://")) {
+                mmr.setDataSource(context, Uri.parse(source))
+            } else {
+                mmr.setDataSource(source)
+            }
+            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            try {
+                mmr.release()
+            } catch (_: Exception) {
+            }
+        }
+    }
+}
+
+/** 投屏播放前台服务：常驻通知 + CPU / Wi-Fi 唤醒锁，保证息屏后继续投屏。 */
+class CastPlaybackService : Service() {
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannel()
+        try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ranzhi:cast-playback")
+            wakeLock?.setReferenceCounted(false)
+            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            @Suppress("DEPRECATION")
+            wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ranzhi:cast-wifi")
+            wifiLock?.setReferenceCounted(false)
+        } catch (_: Exception) {
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            // 用户在通知栏点「停止投屏」：通知 Flutter 走正常停止流程。
+            CastBridge.requestStop()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val deviceName = intent?.getStringExtra(EXTRA_DEVICE) ?: "电视"
+        try {
+            startForeground(NOTIF_ID, buildNotification(deviceName))
+        } catch (_: Exception) {
+        }
+        try {
+            if (wakeLock?.isHeld != true) wakeLock?.acquire()
+            if (wifiLock?.isHeld != true) wifiLock?.acquire()
+        } catch (_: Exception) {
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        try {
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            if (wifiLock?.isHeld == true) wifiLock?.release()
+        } catch (_: Exception) {
+        }
+        try {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        } catch (_: Exception) {
+        }
+        super.onDestroy()
+    }
+
+    private fun ensureChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                val ch = NotificationChannel(
+                    CHANNEL_ID,
+                    "投屏排播",
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = "投屏播放时的常驻通知（支持息屏播放）"
+                    setShowBadge(false)
+                }
+                nm.createNotificationChannel(ch)
+            }
+        }
+    }
+
+    private fun buildNotification(deviceName: String): Notification {
+        val open = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        var flags = PendingIntent.FLAG_UPDATE_CURRENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags = flags or PendingIntent.FLAG_IMMUTABLE
+        }
+        val contentIntent = PendingIntent.getActivity(this, NOTIF_ID, open, flags)
+        val stopIntent = Intent(this, CastPlaybackService::class.java).apply { action = ACTION_STOP }
+        val stopPi = PendingIntent.getService(this, NOTIF_ID + 1, stopIntent, flags)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            Notification.Builder(this)
+        }
+        @Suppress("DEPRECATION")
+        builder.setSmallIcon(R.drawable.ic_stat_moment)
+            .setContentTitle("投屏排播 · 正在投屏")
+            .setContentText("正在投屏到「$deviceName」，息屏也会继续播放")
+            .setStyle(
+                Notification.BigTextStyle().bigText(
+                    "正在投屏到「$deviceName」，按间隔自动插播广告；息屏也会继续播放，点击返回。",
+                ),
+            )
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setContentIntent(contentIntent)
+            .addAction(0, "停止投屏", stopPi)
+        return builder.build()
+    }
+
+    companion object {
+        const val ACTION_START = "com.ranzhi.ranzhi_app.cast.START"
+        const val ACTION_STOP = "com.ranzhi.ranzhi_app.cast.STOP"
+        const val EXTRA_DEVICE = "deviceName"
+        const val CHANNEL_ID = "cast_playback"
+        const val NOTIF_ID = 8801
+
+        fun start(context: Context, deviceName: String) {
+            val intent = Intent(context, CastPlaybackService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_DEVICE, deviceName)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            try {
+                context.stopService(Intent(context, CastPlaybackService::class.java))
+            } catch (_: Exception) {
+            }
+        }
+    }
+}
+
+/** 通道方法分发与后台线程调度。 */
+object CastManager {
+    private val executor = Executors.newCachedThreadPool()
+    private var server: CastHttpServer? = null
+    private val serverLock = Any()
+
+    private fun runAsync(result: MethodChannel.Result, block: () -> Any?) {
+        executor.execute {
+            try {
+                val value = block()
+                CastMainHandler.post { result.success(value) }
+            } catch (e: Throwable) {
+                val msg = e.message?.takeIf { it.isNotBlank() } ?: "操作失败，请重试"
+                CastMainHandler.post { result.error("CAST_FAILED", msg, null) }
+            }
+        }
+    }
+
+    fun handle(activity: Activity, call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "discoverDevices" -> runAsync(result) {
+                CastSsdp.discover(activity.applicationContext, 3600L)
+            }
+            "publishMedia" -> {
+                val source = call.argument<String>("source") ?: ""
+                if (source.isBlank()) {
+                    result.error("BAD_ARGS", "缺少媒体地址", null)
+                    return
+                }
+                runAsync(result) { publish(activity.applicationContext, source) }
+            }
+            "stopMediaServer" -> {
+                stopServer()
+                result.success(true)
+            }
+            "upnpSetUri" -> {
+                val control = call.argument<String>("controlUrl") ?: ""
+                val url = call.argument<String>("url") ?: ""
+                val title = call.argument<String>("title") ?: "视频"
+                val mime = call.argument<String>("mimeType") ?: "video/mp4"
+                if (control.isBlank() || url.isBlank()) {
+                    result.error("BAD_ARGS", "缺少投屏参数", null)
+                    return
+                }
+                runAsync(result) {
+                    CastSoap.setUri(control, url, title, mime)
+                    true
+                }
+            }
+            "upnpPlay" -> withControl(call, result) { c ->
+                CastSoap.play(c)
+                true
+            }
+            "upnpPause" -> withControl(call, result) { c ->
+                CastSoap.pause(c)
+                true
+            }
+            "upnpStop" -> withControl(call, result) { c ->
+                CastSoap.stop(c)
+                true
+            }
+            "upnpSeek" -> {
+                val control = call.argument<String>("controlUrl") ?: ""
+                val pos = (call.argument<Number>("positionMs") ?: 0).toLong()
+                if (control.isBlank()) {
+                    result.error("BAD_ARGS", "缺少投屏参数", null)
+                    return
+                }
+                runAsync(result) {
+                    CastSoap.seek(control, pos)
+                    true
+                }
+            }
+            "upnpPosition" -> withControl(call, result) { c ->
+                val m = HashMap<String, Any>()
+                CastSoap.getPosition(c, m)
+                m
+            }
+            "probeVideo" -> {
+                val source = call.argument<String>("source") ?: ""
+                runAsync(result) {
+                    mapOf(
+                        "durationMs" to CastProbe.durationMs(
+                            activity.applicationContext,
+                            source,
+                        ),
+                    )
+                }
+            }
+            "startCastService" -> {
+                val name = call.argument<String>("deviceName") ?: "电视"
+                try {
+                    CastPlaybackService.start(activity.applicationContext, name)
+                    result.success(true)
+                } catch (e: Exception) {
+                    result.error("SERVICE_FAILED", "无法开启息屏播放：${e.message}", null)
+                }
+            }
+            "stopCastService" -> {
+                CastPlaybackService.stop(activity.applicationContext)
+                stopServer()
+                result.success(true)
+            }
+            "setDimScreen" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: false
+                CastMainHandler.post {
+                    try {
+                        val attrs = activity.window.attributes
+                        attrs.screenBrightness = if (enabled) {
+                            0.0f
+                        } else {
+                            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        }
+                        activity.window.attributes = attrs
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun withControl(
+        call: MethodCall,
+        result: MethodChannel.Result,
+        block: (String) -> Any?,
+    ) {
+        val control = call.argument<String>("controlUrl") ?: ""
+        if (control.isBlank()) {
+            result.error("BAD_ARGS", "缺少电视控制地址", null)
+            return
+        }
+        runAsync(result) { block(control) }
+    }
+
+    private fun publish(context: Context, source: String): Map<String, Any> {
+        val ip = localIpv4() ?: throw IllegalStateException("没有找到局域网地址，请先连接 Wi-Fi")
+        val s = synchronized(serverLock) {
+            val cur = server
+            if (cur != null) cur else CastHttpServer(context).also { server = it }
+        }
+        val port = s.start()
+        val token = s.register(source)
+        return mapOf(
+            "url" to "http://$ip:$port/media/$token",
+            "ip" to ip,
+            "port" to port,
+        )
+    }
+
+    private fun stopServer() {
+        synchronized(serverLock) {
+            try {
+                server?.stop()
+            } catch (_: Exception) {
+            }
+            server = null
+        }
+    }
+
+    private fun localIpv4(): String? {
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return null
+            var fallback: String? = null
+            var wifi: String? = null
+            for (ni in Collections.list(interfaces)) {
+                try {
+                    if (!ni.isUp || ni.isLoopback) continue
+                    val name = ni.name.lowercase(Locale.US)
+                    val isWifi = name.startsWith("wlan") ||
+                        name.startsWith("ap") ||
+                        name.startsWith("swlan")
+                    for (addr in Collections.list(ni.inetAddresses)) {
+                        if (addr !is Inet4Address || addr.isLoopbackAddress) continue
+                        val ip = addr.hostAddress ?: continue
+                        if (addr.isSiteLocalAddress) {
+                            if (isWifi) {
+                                if (wifi == null) wifi = ip
+                            } else if (fallback == null) {
+                                fallback = ip
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            return wifi ?: fallback
+        } catch (_: Exception) {
+            return null
+        }
+    }
+}
+
+/** 投屏模块专用的主线程 Handler（避免多处重复创建）。 */
+object CastMainHandler {
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    fun post(r: Runnable) {
+        handler.post(r)
+    }
+}

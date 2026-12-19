@@ -1,0 +1,345 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:ranzhi_app/features/cast/data/cast_models.dart';
+import 'package:ranzhi_app/features/cast/data/cast_store.dart';
+import 'package:ranzhi_app/features/cast/data/cast_webdav.dart';
+import 'package:ranzhi_app/features/cast/ui/cast_ad_picker_page.dart';
+import 'package:ranzhi_app/features/cast/ui/cast_device_page.dart';
+import 'package:ranzhi_app/features/cast/ui/cast_home_page.dart';
+import 'package:ranzhi_app/features/cast/ui/cast_player_page.dart';
+import 'package:ranzhi_app/features/sync/data/webdav_client.dart';
+import 'package:ranzhi_app/shared/theme.dart';
+
+Future<void> _pumpUntilIdle(WidgetTester tester) async {
+  await tester.pump();
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
+const MethodChannel _castChannel = MethodChannel('com.ranzhi.app/cast');
+const MethodChannel _pathProviderChannel =
+    MethodChannel('plugins.flutter.io/path_provider');
+
+/// 测试环境里原生通道默认不会回复，会导致页面一直停在加载态；
+/// 这里统一 mock 掉路径与投屏原生能力，返回可预期的结果。
+void _mockNative(WidgetTester tester, {List<CastDevice> devices = const []}) {
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(_pathProviderChannel, (call) async {
+    throw PlatformException(code: 'unavailable', message: '测试环境无目录');
+  });
+  messenger.setMockMethodCallHandler(_castChannel, (call) async {
+    switch (call.method) {
+      case 'discoverDevices':
+        return devices.map((d) => d.toJson()).toList();
+      case 'requestNotificationPermission':
+        return true;
+      case 'publishMedia':
+        return {
+          'url': 'http://192.168.1.5:18080/media/test',
+          'ip': '192.168.1.5',
+          'port': 18080,
+        };
+      case 'upnpPosition':
+        return {'positionMs': 0, 'durationMs': 0, 'state': 'PLAYING'};
+      default:
+        return true;
+    }
+  });
+  addTearDown(() {
+    messenger.setMockMethodCallHandler(_pathProviderChannel, null);
+    messenger.setMockMethodCallHandler(_castChannel, null);
+  });
+}
+
+void main() {
+  test('WebDAV 目录 XML 解析：识别中文文件名、大小、修改时间与子目录，跳过目录自身', () {
+    const xml = '''<?xml version="1.0" encoding="utf-8"?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/dav/ranzhi/ads/</d:href>
+    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype>
+    <d:getlastmodified>Tue, 01 Dec 2026 10:00:00 GMT</d:getlastmodified></d:prop></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/dav/ranzhi/ads/%E5%A4%8F%E6%97%A5%E7%89%B9%E6%83%A0.mp4</d:href>
+    <d:propstat><d:prop><d:resourcetype/>
+    <d:getcontentlength>10485760</d:getcontentlength>
+    <d:getlastmodified>Wed, 02 Dec 2026 08:30:00 GMT</d:getlastmodified>
+    <d:getetag>"abc123"</d:getetag></d:prop></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/dav/ranzhi/ads/sub/</d:href>
+    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+  </d:response>
+</d:multistatus>''';
+    final entries = parseWebDavDirectoryXml(
+      xml,
+      rootPath: 'https://dav.example.com/dav',
+      directoryPath: 'ranzhi/ads',
+    );
+    expect(entries.length, 2);
+    final file = entries.firstWhere((e) => !e.isDir);
+    expect(file.name, '夏日特惠.mp4');
+    expect(file.path, 'ranzhi/ads/夏日特惠.mp4');
+    expect(file.size, 10485760);
+    expect(file.etag, '"abc123"');
+    expect(
+      file.modifiedMs,
+      DateTime.utc(2026, 12, 2, 8, 30).millisecondsSinceEpoch,
+    );
+    final sub = entries.firstWhere((e) => e.isDir);
+    expect(sub.path, 'ranzhi/ads/sub');
+  });
+
+  test('WebDAV 目录 XML 解析：兼容完整 URL 的 href 与 displayname', () {
+    const xml = '''<?xml version="1.0"?>
+<D:multistatus xmlns:D="DAV:">
+  <D:response>
+    <D:href>https://dav.example.com/dav/ranzhi/ads/promo.mov</D:href>
+    <D:propstat><D:prop><D:resourcetype/><D:displayname>促销片.mov</D:displayname>
+    <D:getcontentlength>2048</D:getcontentlength></D:prop></D:propstat>
+  </D:response>
+</D:multistatus>''';
+    final entries = parseWebDavDirectoryXml(
+      xml,
+      rootPath: 'https://dav.example.com/dav/',
+      directoryPath: 'ranzhi/ads',
+    );
+    expect(entries.length, 1);
+    expect(entries.first.name, '促销片.mov');
+    expect(entries.first.path, 'ranzhi/ads/promo.mov');
+    expect(entries.first.size, 2048);
+  });
+
+  test('广告素材只识别常见视频扩展名', () {
+    expect(CastWebDav.isVideoFile('夏日特惠.mp4'), isTrue);
+    expect(CastWebDav.isVideoFile('PROMO.MOV'), isTrue);
+    expect(CastWebDav.isVideoFile('clip.webm'), isTrue);
+    expect(CastWebDav.isVideoFile('说明.txt'), isFalse);
+    expect(CastWebDav.isVideoFile('封面.jpg'), isFalse);
+    expect(CastWebDav.isVideoFile('无扩展名'), isFalse);
+  });
+
+  test('待播视频：自动去重、拖动排序、移除后可撤销放回', () async {
+    final store = CastStore.instance;
+    await store.ensureLoaded();
+    await _clearTestVideos(store);
+    final added = await store.addVideos(const [
+      CastVideoItem(
+          id: 'tv1',
+          uri: 'content://cast-test/1',
+          name: '第一段',
+          durationMs: 60000),
+      CastVideoItem(
+          id: 'tv2',
+          uri: 'content://cast-test/2',
+          name: '第二段',
+          durationMs: 30000),
+      CastVideoItem(
+          id: 'tv3',
+          uri: 'content://cast-test/1',
+          name: '重复',
+          durationMs: 1000),
+    ]);
+    expect(added, 2);
+    expect(store.videos.map((v) => v.name).toList(), ['第一段', '第二段']);
+    expect(store.totalVideoMs, 90000);
+
+    await store.reorderVideos(0, 2);
+    expect(store.videos.map((v) => v.name).toList(), ['第二段', '第一段']);
+
+    final removed = await store.removeVideoAt(0);
+    expect(removed, isNotNull);
+    expect(store.videos.length, 1);
+    await store.insertVideoAt(removed!.key, removed.value);
+    expect(store.videos.first.name, '第二段');
+
+    await _clearTestVideos(store);
+    expect(store.videos.any((v) => v.uri.startsWith('content://cast-test/')),
+        isFalse);
+  });
+
+  test('广告素材库：勾选进广告列表，删除素材后失效广告自动被过滤', () async {
+    final store = CastStore.instance;
+    await store.ensureLoaded();
+    while (store.ads.isNotEmpty) {
+      await store.removeAdAt(0);
+    }
+    final stale = store.libraryById('lib-test-1');
+    if (stale != null) await store.removeLibraryItem('lib-test-1');
+
+    const lib = CastLibraryItem(
+      id: 'lib-test-1',
+      title: '夏日特惠',
+      fileName: 'lib-test-1.mp4',
+      path: '/tmp/ranzhi-cast-test-lib.mp4',
+      remotePath: 'ranzhi/ads/夏日特惠.mp4',
+      sizeBytes: 100,
+      durationMs: 15000,
+      remoteModifiedMs: 1000,
+    );
+    await store.upsertLibraryItem(lib);
+    expect(store.library.length, 1);
+    expect(
+      store.isAdSelected(
+        CastAdItem(
+          id: 'x',
+          title: '夏日特惠',
+          source: 'webdav',
+          uri: lib.path,
+          libraryId: lib.id,
+        ),
+      ),
+      isFalse,
+    );
+
+    await store.setLibraryAdSelected(lib, true);
+    expect(store.ads.where((a) => a.libraryId == 'lib-test-1').length, 1);
+    expect(store.playableAds().length, 1);
+    // 重复勾选不会重复加入。
+    await store.setLibraryAdSelected(lib, true);
+    expect(store.ads.where((a) => a.libraryId == 'lib-test-1').length, 1);
+
+    // 取消勾选。
+    await store.setLibraryAdSelected(lib, false);
+    expect(store.ads.where((a) => a.libraryId == 'lib-test-1').length, 0);
+
+    // 重新勾选后删掉素材库文件：索引消失，广告被过滤为不可播。
+    await store.setLibraryAdSelected(lib, true);
+    await store.removeLibraryItem('lib-test-1');
+    expect(store.libraryById('lib-test-1'), isNull);
+    expect(
+        store.playableAds().any((a) => a.libraryId == 'lib-test-1'), isFalse);
+
+    while (store.ads.isNotEmpty) {
+      await store.removeAdAt(0);
+    }
+  });
+
+  test('播放规则：间隔限制在 1–120 分钟，广告顺序与开关可保存', () async {
+    final store = CastStore.instance;
+    await store.ensureLoaded();
+    await store.setIntervalMinutes(0);
+    expect(store.intervalMinutes, 1);
+    await store.setIntervalMinutes(999);
+    expect(store.intervalMinutes, 120);
+    await store.setIntervalMinutes(15);
+    expect(store.intervalMinutes, 15);
+    await store.setShuffleAds(true);
+    expect(store.shuffleAds, isTrue);
+    await store.setShuffleAds(false);
+    await store.setLoopVideos(false);
+    expect(store.loopVideos, isFalse);
+    await store.setLoopVideos(true);
+    await store.setAdsEnabled(false);
+    expect(store.adsEnabled, isFalse);
+    await store.setAdsEnabled(true);
+    await store.setIntervalMinutes(5);
+    expect(store.intervalMinutes, 5);
+  });
+
+  testWidgets('投屏排播首页显示分区与规则，可进入选择广告页', (tester) async {
+    _mockNative(tester);
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1800);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const CastHomePage()),
+    );
+    await _pumpUntilIdle(tester);
+
+    expect(find.text('投屏排播'), findsOneWidget);
+    expect(find.text('待播视频'), findsOneWidget);
+    expect(find.text('广告列表'), findsOneWidget);
+    expect(find.text('播放规则'), findsOneWidget);
+    expect(find.text('插播间隔'), findsOneWidget);
+    expect(find.text('开始投屏播放'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('选择广告'));
+    await tester.pumpAndSettle();
+    expect(find.text('WebDAV 广告素材库'), findsOneWidget);
+    expect(find.text('从手机添加广告视频'), findsOneWidget);
+  });
+
+  testWidgets('选择广告页在素材库为空时给出下载引导', (tester) async {
+    _mockNative(tester);
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const CastAdPickerPage()),
+    );
+    await _pumpUntilIdle(tester);
+    expect(find.text('选择广告'), findsOneWidget);
+    expect(find.text('还没有下载广告素材'), findsOneWidget);
+    expect(find.text('去 WebDAV 下载素材'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('选择电视页搜不到设备时显示空态与重试', (tester) async {
+    _mockNative(tester);
+    tester.binding.window.physicalSizeTestValue = const Size(390, 900);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const CastDevicePage()),
+    );
+    await _pumpUntilIdle(tester);
+    expect(find.text('没有发现电视'), findsOneWidget);
+    expect(find.text('重新搜索'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('投屏播放页可正常渲染当前内容与控制按钮', (tester) async {
+    _mockNative(tester);
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1400);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const CastPlayerPage(
+          device: CastDevice(
+            id: 'dev-1',
+            name: '客厅电视',
+            controlUrl: 'http://192.168.1.2:49152/upnp/control/AVTransport1',
+          ),
+        ),
+      ),
+    );
+    await _pumpUntilIdle(tester);
+    expect(find.text('客厅电视'), findsOneWidget);
+    expect(find.text('暂停'), findsOneWidget);
+    expect(find.text('上一视频'), findsOneWidget);
+    expect(find.text('下一视频'), findsOneWidget);
+    expect(find.text('立即息屏'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 销毁页面，取消内部定时器。
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+}
+
+Future<void> _clearTestVideos(CastStore store) async {
+  var guard = 0;
+  while (guard < 20) {
+    final idx = store.videos
+        .indexWhere((v) => v.uri.startsWith('content://cast-test/'));
+    if (idx < 0) break;
+    await store.removeVideoAt(idx);
+    guard++;
+  }
+}

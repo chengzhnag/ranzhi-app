@@ -12,6 +12,8 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.provider.OpenableColumns
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -47,6 +49,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val CLIPBOARD_CHANNEL = "com.ranzhi.app/clipboard"
     private val MOMENTS_CHANNEL = "com.ranzhi.app/moments"
     private val UPDATE_CHANNEL = "com.ranzhi.app/update"
+    private val CAST_CHANNEL = "com.ranzhi.app/cast"
 
     private val REQ_EXPORT = 4201
     private val REQ_IMPORT = 4202
@@ -54,6 +57,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val REQ_MOMENTS_SAVE = 4212
     private val REQ_MOMENTS_PICK = 4213
     private val REQ_NOTIF_PERM = 4220
+    private val REQ_CAST_PICK = 4230
 
     // 导出时暂存待写入的字节与等待中的回调
     private var pendingExportBytes: ByteArray? = null
@@ -76,6 +80,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingThemeId: String? = null
     // App 内检查更新：下载安装包并调起系统安装器
     private var updateChannel: MethodChannel? = null
+    // 投屏排播：系统视频选择器结果与通道
+    private var pendingCastPickResult: MethodChannel.Result? = null
     @Volatile private var updateDownloading = false
     // 网络变化监听：连上 Wi-Fi 后通知 Flutter 补跑时光记自动备份。
     private var networkReceiverRegistered = false
@@ -180,6 +186,109 @@ class MainActivity : FlutterFragmentActivity() {
         val update = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_CHANNEL)
         updateChannel = update
         update.setMethodCallHandler { call, result -> handleUpdateCall(call, result) }
+
+        val cast = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CAST_CHANNEL)
+        CastBridge.channel = cast
+        cast.setMethodCallHandler { call, result -> handleCastCall(call, result) }
+    }
+
+    /** 投屏排播：选视频走系统选择器，其余能力交给 CastManager。 */
+    private fun handleCastCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "pickVideos" -> startCastVideoPick(result)
+            "requestNotificationPermission" -> requestNotificationPermission(result)
+            "discoverDevices",
+            "publishMedia",
+            "stopMediaServer",
+            "upnpSetUri",
+            "upnpPlay",
+            "upnpPause",
+            "upnpStop",
+            "upnpSeek",
+            "upnpPosition",
+            "probeVideo",
+            "startCastService",
+            "stopCastService",
+            "setDimScreen",
+            -> CastManager.handle(this, call, result)
+            else -> result.notImplemented()
+        }
+    }
+
+    /** 打开系统视频选择器（可多选，不用存储权限；拿持久读取权限供之后投屏）。 */
+    private fun startCastVideoPick(result: MethodChannel.Result) {
+        if (pendingCastPickResult != null) {
+            result.error("BUSY", "正在选择视频，请稍候", null)
+            return
+        }
+        pendingCastPickResult = result
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "video/*"
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                )
+            }
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQ_CAST_PICK)
+        } catch (e: Exception) {
+            pendingCastPickResult = null
+            result.error("NO_PICKER", "无法打开系统视频选择器：${e.message}", null)
+        }
+    }
+
+    /** 读取一个视频 Uri 的名称、大小与时长（毫秒）。 */
+    private fun queryCastVideo(uri: Uri): Map<String, Any> {
+        var name = "未命名视频"
+        var size = 0L
+        try {
+            contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null,
+            )?.use { c ->
+                if (c.moveToFirst()) {
+                    val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (ni >= 0) {
+                        val n = c.getString(ni)
+                        if (!n.isNullOrBlank()) name = n
+                    }
+                    val si = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+                }
+            }
+        } catch (_: Exception) {
+        }
+        if (size <= 0L) {
+            try {
+                contentResolver.openFileDescriptor(uri, "r")?.use { size = it.statSize }
+            } catch (_: Exception) {
+            }
+        }
+        var duration = 0L
+        val mmr = MediaMetadataRetriever()
+        try {
+            mmr.setDataSource(this, uri)
+            duration = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+        } catch (_: Exception) {
+        } finally {
+            try {
+                mmr.release()
+            } catch (_: Exception) {
+            }
+        }
+        return mapOf(
+            "uri" to uri.toString(),
+            "name" to name,
+            "size" to size,
+            "durationMs" to duration,
+        )
     }
 
     /** App 更新：读取版本、下载 APK、调起系统安装器。 */
@@ -854,6 +963,42 @@ class MainActivity : FlutterFragmentActivity() {
                 res.success(bytes)
             } catch (e: Exception) {
                 res.error("READ_FAILED", "读取备份文件失败：${e.message}", null)
+            }
+        } else if (requestCode == REQ_CAST_PICK) {
+            val res = pendingCastPickResult
+            pendingCastPickResult = null
+            if (res == null) return
+            val uris = ArrayList<Uri>()
+            if (resultCode == Activity.RESULT_OK && data != null) {
+                val clip = data.clipData
+                if (clip != null) {
+                    for (i in 0 until clip.itemCount) {
+                        clip.getItemAt(i)?.uri?.let { uris.add(it) }
+                    }
+                } else {
+                    data.data?.let { uris.add(it) }
+                }
+            }
+            if (uris.isEmpty()) {
+                res.success(ArrayList<Map<String, Any>>())
+                return
+            }
+            momentsExecutor.execute {
+                val out = ArrayList<Map<String, Any>>()
+                for (u in uris) {
+                    try {
+                        contentResolver.takePersistableUriPermission(
+                            u,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        out.add(queryCastVideo(u))
+                    } catch (_: Exception) {
+                    }
+                }
+                mainHandler.post { res.success(out) }
             }
         }
     }

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'app.dart';
 import 'core/storage/secure_store.dart';
 import 'core/utils/error_reporter.dart';
+import 'features/cast/data/cast_native.dart';
 import 'features/moments/data/moments_store.dart';
 import 'features/moments/data/moments_sync.dart';
 import 'features/moments/data/moments_auto_backup_watcher.dart';
@@ -54,7 +55,8 @@ void main() {
     }
 
     // 时光记：本地数据变化后触发「Wi-Fi 下自动备份」检查（未开启时直接跳过）。
-    MomentsStore.instance.onLocalMutation = MomentsSyncService.autoBackupIfEnabled;
+    MomentsStore.instance.onLocalMutation =
+        MomentsSyncService.autoBackupIfEnabled;
 
     // 旅游攻略DIY：同样在本地改动后按需触发 Wi-Fi 自动备份。
     TravelGuideStore.instance.onLocalMutation =
@@ -68,6 +70,9 @@ void main() {
 
     // 旅游攻略DIY：同样补跑暂挂的自动备份。
     GuideAutoBackupWatcher.start();
+
+    // 投屏排播：注册原生回调（通知栏「停止投屏」按钮）。
+    CastNative.installHandler();
 
     runApp(const RanzhiApp());
     // 首帧完成后，未捕获异常不再整屏接管界面（只记录日志 + 轻提示）。

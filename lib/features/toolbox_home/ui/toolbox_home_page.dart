@@ -9,6 +9,8 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../../moments/data/moments_store.dart';
 import '../../moments/ui/moments_home_page.dart';
 import '../../travel_guides/data/guide_store.dart';
+import '../../cast/data/cast_store.dart';
+import '../../cast/ui/cast_home_page.dart';
 import '../../travel_guides/ui/guide_home_page.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
@@ -44,6 +46,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _maybeAutoSync();
     _loadMoments();
     _loadGuides();
+    _loadCast();
     // 自动锁定（切后台超时）会在任意页面触发，这里同步清掉首页的会话状态。
     Session.lockTick.addListener(_onLocked);
   }
@@ -65,7 +68,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   String _fmtTime(DateTime t) {
     String two(int n) => n.toString().padLeft(2, '0');
     final now = DateTime.now();
-    final sameDay = now.year == t.year && now.month == t.month && now.day == t.day;
+    final sameDay =
+        now.year == t.year && now.month == t.month && now.day == t.day;
     final hm = '${two(t.hour)}:${two(t.minute)}';
     return sameDay ? hm : '${t.month}-${t.day} $hm';
   }
@@ -79,9 +83,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       if (!mounted) return;
       setState(() {
         _syncFailed = false;
-        _syncNote = time == null
-            ? '云同步已开启 · 尚未同步过'
-            : '云同步 · 上次成功 ${_fmtTime(time)}';
+        _syncNote =
+            time == null ? '云同步已开启 · 尚未同步过' : '云同步 · 上次成功 ${_fmtTime(time)}';
       });
     } catch (_) {
       // 读取失败不影响首页展示
@@ -195,6 +198,22 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _loadCast() async {
+    try {
+      await CastStore.instance.ensureLoaded();
+      if (mounted) setState(() {});
+    } catch (_) {
+      // 投屏排播数据加载失败不影响首页其他模块。
+    }
+  }
+
+  Future<void> _openCast() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const CastHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
   /// 锁定：关闭数据库、清内存密钥，停留在工具箱首页（下次点密码库需重新解锁）。
   Future<void> _lock() async {
     await Session.lockVault();
@@ -261,7 +280,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             delayMs: 140,
             child: RzSectionTitle(
               title: '更多模块',
-              subtitle: '时光记、旅游攻略DIY 已上线',
+              subtitle: '时光记、旅游攻略DIY、投屏排播 已上线',
             ),
           ),
           RzReveal(
@@ -277,6 +296,14 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             child: AnimatedBuilder(
               animation: TravelGuideStore.instance,
               builder: (context, _) => _buildGuidesCard(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          RzReveal(
+            delayMs: 205,
+            child: AnimatedBuilder(
+              animation: CastStore.instance,
+              builder: (context, _) => _buildCastCard(),
             ),
           ),
           const SizedBox(height: 22),
@@ -298,8 +325,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: _buildUpcoming(
-                      '记账', Icons.receipt_long_outlined, const Color(0xFF12B5A5)),
+                  child: _buildUpcoming('记账', Icons.receipt_long_outlined,
+                      const Color(0xFF12B5A5)),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -318,9 +345,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   Widget _buildMomentsCard() {
     final store = MomentsStore.instance;
     final themeCount = store.loaded ? store.themes.length : 0;
-    final subtitle = themeCount > 0
-        ? '$themeCount 个主题 · 拍下每一次变化'
-        : '拍下每一次变化，照片只留在本机';
+    final subtitle =
+        themeCount > 0 ? '$themeCount 个主题 · 拍下每一次变化' : '拍下每一次变化，照片只留在本机';
     return RzSheet(
       padding: EdgeInsets.zero,
       child: Material(
@@ -407,9 +433,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   Widget _buildGuidesCard() {
     final store = TravelGuideStore.instance;
     final count = store.loaded ? store.guides.length : 0;
-    final subtitle = count > 0
-        ? '$count 份攻略 · 把想去的地方拼成自己的行程'
-        : '粘贴攻略文字，点选想去的地方';
+    final subtitle =
+        count > 0 ? '$count 份攻略 · 把想去的地方拼成自己的行程' : '粘贴攻略文字，点选想去的地方';
     return RzSheet(
       padding: EdgeInsets.zero,
       child: Material(
@@ -452,6 +477,96 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                         children: [
                           Text(
                             '旅游攻略DIY',
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.ink,
+                              letterSpacing: 0.1,
+                              height: 1.3,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          const RzTag('已上线', color: AppTheme.success),
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppTheme.muted,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: AppTheme.faint,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 「投屏排播」模块入口卡片。
+  Widget _buildCastCard() {
+    final store = CastStore.instance;
+    final videoCount = store.loaded ? store.videos.length : 0;
+    final adCount = store.loaded ? store.ads.length : 0;
+    final subtitle = videoCount > 0
+        ? '$videoCount 个视频 · $adCount 条广告 · 按间隔自动插播'
+        : '多个视频投到电视连播，按间隔自动插广告';
+    return RzSheet(
+      padding: EdgeInsets.zero,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: _openCast,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(13),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        AppTheme.primaryWash,
+                        AppTheme.primary.withOpacity(0.16),
+                      ],
+                    ),
+                    border: Border.all(color: AppTheme.hairline),
+                  ),
+                  child: Icon(
+                    Icons.cast_connected_rounded,
+                    size: 21,
+                    color: AppTheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            '投屏排播',
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w700,

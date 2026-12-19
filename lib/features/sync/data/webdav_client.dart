@@ -91,8 +91,11 @@ class WebDavClient {
       }
       final res = await req.close().timeout(timeout);
       final code = res.statusCode;
-      final isRedirect =
-          code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+      final isRedirect = code == 301 ||
+          code == 302 ||
+          code == 303 ||
+          code == 307 ||
+          code == 308;
       if (isRedirect) {
         final loc = res.headers.value(HttpHeaders.locationHeader);
         await res.drain<void>();
@@ -108,11 +111,8 @@ class WebDavClient {
 
   /// 确保远程目录（含最后一级）存在（MKCOL）。已存在(405)视为成功。
   Future<void> ensureDirectory(String remotePath) async {
-    final segments = remotePath
-        .trim()
-        .split('/')
-        .where((s) => s.isNotEmpty)
-        .toList();
+    final segments =
+        remotePath.trim().split('/').where((s) => s.isNotEmpty).toList();
     if (segments.isEmpty) return;
 
     // 逐级创建，每一级（包括最后一级目录本身）都要创建。
@@ -128,7 +128,11 @@ class WebDavClient {
     await res.drain<void>();
     final code = res.statusCode;
     // 200/201/204 创建成功；405 已存在；409 父级尚未就绪（兼容处理）。
-    if (code != 200 && code != 201 && code != 204 && code != 405 && code != 409) {
+    if (code != 200 &&
+        code != 201 &&
+        code != 204 &&
+        code != 405 &&
+        code != 409) {
       throw WebDavException('创建目录失败($code)：$path');
     }
   }
@@ -251,9 +255,8 @@ class WebDavClient {
       'Content-Type': 'application/octet-stream',
     };
     // mtime: 前缀是兜底的版本标识，并非真正的 ETag，不能当 If-Match 发给服务器。
-    final realEtag = ifMatch != null &&
-        ifMatch.isNotEmpty &&
-        !ifMatch.startsWith('mtime:');
+    final realEtag =
+        ifMatch != null && ifMatch.isNotEmpty && !ifMatch.startsWith('mtime:');
     if (realEtag) {
       headers['If-Match'] = ifMatch;
     }
@@ -335,6 +338,86 @@ class WebDavClient {
     }
   }
 
+  /// 列出一个目录下的直接子项（文件与子目录）。
+  Future<List<WebDavEntry>> listDirectory(String remotePath) async {
+    const body = '<?xml version="1.0" encoding="utf-8"?>'
+        '<d:propfind xmlns:d="DAV:"><d:prop>'
+        '<d:resourcetype/><d:getcontentlength/><d:getlastmodified/>'
+        '<d:getetag/><d:displayname/>'
+        '</d:prop></d:propfind>';
+    final res = await _send(
+      'PROPFIND',
+      _buildUri(remotePath),
+      headers: {
+        'Depth': '1',
+        'Content-Type': 'application/xml; charset=utf-8',
+      },
+      body: utf8.encode(body),
+    );
+    final text = await utf8.decoder.bind(res).join();
+    final code = res.statusCode;
+    if (code == 404) {
+      throw WebDavException('云端目录不存在（404）：$remotePath');
+    }
+    if (code == 401 || code == 403) {
+      throw WebDavException('账号或应用密码不正确（$code）');
+    }
+    if (code != 200 && code != 207) {
+      throw WebDavException('读取目录失败（$code）');
+    }
+    return parseWebDavDirectoryXml(
+      text,
+      rootPath: root,
+      directoryPath: remotePath,
+    );
+  }
+
+  /// 流式下载远端文件到本地文件（先写 .part 再改名），可回调进度。
+  Future<void> downloadToFile(
+    String remotePath,
+    String localPath, {
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final res = await _send('GET', _buildUri(remotePath, cacheBust: true));
+    if (res.statusCode == 404) {
+      throw WebDavException('云端文件不存在（404）：$remotePath');
+    }
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw WebDavException('认证失败（${res.statusCode}）');
+    }
+    if (res.statusCode != 200) {
+      throw WebDavException('下载失败（${res.statusCode}）');
+    }
+    final total = res.contentLength;
+    final part = File('$localPath.part');
+    final sink = part.openWrite();
+    var received = 0;
+    try {
+      await for (final chunk in res) {
+        sink.add(chunk);
+        received += chunk.length;
+        onProgress?.call(received, total > 0 ? total : 0);
+      }
+      await sink.flush();
+      await sink.close();
+    } catch (_) {
+      try {
+        await sink.close();
+      } catch (_) {}
+      try {
+        if (await part.exists()) await part.delete();
+      } catch (_) {}
+      rethrow;
+    }
+    final target = File(localPath);
+    try {
+      if (await target.exists()) await target.delete();
+      await part.rename(localPath);
+    } catch (e) {
+      throw WebDavException('保存下载文件失败：$e');
+    }
+  }
+
   void close() {
     _http.close(force: true);
   }
@@ -355,4 +438,128 @@ class EtagConflictException implements Exception {
 
   @override
   String toString() => '远端已被其他设备修改';
+}
+
+/// WebDAV 目录里的一个条目（文件或子目录）。
+class WebDavEntry {
+  final String name;
+  final String path; // 相对 WebDavClient.root 的路径，如 ranzhi/ads/a.mp4
+  final bool isDir;
+  final int size;
+  final int modifiedMs;
+  final String? etag;
+
+  const WebDavEntry({
+    required this.name,
+    required this.path,
+    required this.isDir,
+    this.size = 0,
+    this.modifiedMs = 0,
+    this.etag,
+  });
+}
+
+String? _davTag(String xml, String tag) {
+  final match = RegExp(
+    '<(?:[A-Za-z0-9_-]+:)?$tag\\s*>([^<]*)</(?:[A-Za-z0-9_-]+:)?$tag\\s*>',
+    caseSensitive: false,
+  ).firstMatch(xml);
+  if (match == null) return null;
+  final value = match.group(1)?.trim();
+  return (value == null || value.isEmpty) ? null : value;
+}
+
+List<String> _davHrefSegments(String href) {
+  final trimmed = href.trim();
+  try {
+    return Uri.parse(trimmed)
+        .pathSegments
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+  } catch (_) {
+    return trimmed
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .map(Uri.decodeComponent)
+        .toList(growable: false);
+  }
+}
+
+/// 解析 PROPFIND Depth:1 的返回 XML，得到目录下的直接子项（去掉目录自身）。
+List<WebDavEntry> parseWebDavDirectoryXml(
+  String xml, {
+  required String rootPath,
+  required String directoryPath,
+}) {
+  final entries = <WebDavEntry>[];
+  final dirNorm = directoryPath
+      .trim()
+      .split('/')
+      .where((s) => s.trim().isNotEmpty)
+      .map((s) => s.trim())
+      .join('/');
+  final rootSegs = Uri.parse(rootPath)
+      .pathSegments
+      .where((s) => s.isNotEmpty)
+      .toList(growable: false);
+  final respRe = RegExp(
+    r'<(?:[A-Za-z0-9_-]+:)?response[\s>][\s\S]*?</(?:[A-Za-z0-9_-]+:)?response>',
+    caseSensitive: false,
+  );
+  for (final m in respRe.allMatches(xml)) {
+    final block = m.group(0)!;
+    final href = _davTag(block, 'href');
+    if (href == null) continue;
+    final segments = _davHrefSegments(href);
+    if (segments.isEmpty) continue;
+    final displayName = _davTag(block, 'displayname');
+    final isDir = href.trim().endsWith('/') ||
+        RegExp(r'<[^>]*collection[^>]*>', caseSensitive: false).hasMatch(block);
+    var path = '';
+    var name = '';
+    var fromRoot = rootSegs.isNotEmpty && segments.length >= rootSegs.length;
+    if (fromRoot) {
+      for (var i = 0; i < rootSegs.length; i++) {
+        if (segments[i] != rootSegs[i]) {
+          fromRoot = false;
+          break;
+        }
+      }
+    }
+    if (fromRoot) {
+      final rel = segments.sublist(rootSegs.length);
+      path = rel.join('/');
+      name = (displayName ?? (rel.isEmpty ? '' : rel.last)).trim();
+    } else {
+      name = (displayName ?? segments.last).trim();
+      path = dirNorm.isEmpty ? name : '$dirNorm/$name';
+    }
+    if (path.isEmpty || name.isEmpty) continue;
+    if (path == dirNorm) continue; // 目录自身，跳过
+    // 只保留当前目录的直接子项（避免一些服务器忽略 Depth:1 返回更深层级）。
+    final slash = path.lastIndexOf('/');
+    final parent = slash < 0 ? '' : path.substring(0, slash);
+    if (parent != dirNorm) continue;
+    final size = int.tryParse(_davTag(block, 'getcontentlength') ?? '') ?? 0;
+    final lmRaw = _davTag(block, 'getlastmodified');
+    var modifiedMs = 0;
+    if (lmRaw != null) {
+      try {
+        modifiedMs = HttpDate.parse(lmRaw).millisecondsSinceEpoch;
+      } catch (_) {
+        modifiedMs = 0;
+      }
+    }
+    entries.add(
+      WebDavEntry(
+        name: name,
+        path: path,
+        isDir: isDir,
+        size: size,
+        modifiedMs: modifiedMs,
+        etag: _davTag(block, 'getetag'),
+      ),
+    );
+  }
+  return entries;
 }

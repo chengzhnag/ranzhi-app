@@ -16,6 +16,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- App 内检查更新：下载新版本 APK 并调起系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- 投屏排播：局域网搜索 DLNA 电视（SSDP 组播）、内置本地媒体服务、息屏播放前台服务 -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
 
     <!-- 自定义 Application 只保留原生未捕获异常的兜底日志（私有目录，不需要权限） -->
     <application
@@ -62,6 +68,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- 投屏排播：投屏播放前台服务（常驻通知 + 唤醒锁，支持息屏播放） -->
+        <service
+            android:name=".CastPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <!-- 分享成长拼图：FileProvider 只读授权临时图片 -->
         <provider
             android:name="androidx.core.content.FileProvider"
