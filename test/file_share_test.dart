@@ -130,17 +130,27 @@ void main() {
     await _pumpUntilIdle(tester);
 
     expect(find.text('文件快传'), findsOneWidget);
-    expect(find.text('已连接 Wi-Fi'), findsOneWidget);
+    expect(find.text('局域网已就绪'), findsOneWidget);
     expect(find.textContaining('192.168.1.23'), findsOneWidget);
     expect(find.text('待传文件'), findsOneWidget);
-    expect(find.text('还没有选择文件'), findsOneWidget);
-    expect(find.text('开始传递（0 个文件）'), findsOneWidget);
+    expect(find.text('还没有待传的文件'), findsOneWidget);
+    // 没选文件时底部主按钮就是「选择文件」，不是灰掉的「开始传递（0 个文件）」。
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('share-main-button')),
+        matching: find.text('选择文件'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('开始传递（0 个文件）'), findsNothing);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('选择文件'));
+    await tester.tap(find.byKey(const ValueKey('share-pick-button')));
     await _pumpUntilIdle(tester);
     expect(find.text('旅行照片.jpg'), findsOneWidget);
     expect(find.text('报销单.pdf'), findsOneWidget);
+    expect(find.text('照片 · 2.0KB'), findsOneWidget);
+    expect(find.text('PDF · 4.0KB'), findsOneWidget);
     expect(find.text('已选 2 个 · 共 6.0KB'), findsOneWidget);
     expect(find.text('开始传递（2 个文件）'), findsOneWidget);
 
@@ -150,14 +160,34 @@ void main() {
 
     expect(find.text('正在传递'), findsOneWidget);
     expect(find.text('http://192.168.1.23:18081'), findsOneWidget);
-    expect(find.text('复制地址'), findsOneWidget);
-    expect(find.text('或用另一台设备扫一扫'), findsOneWidget);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('让附近设备扫一扫'), findsOneWidget);
     expect(find.byType(QrCodeView), findsOneWidget);
-    expect(find.text('息屏 / 切后台继续传递'), findsOneWidget);
+    expect(find.textContaining('息屏或切到其他 App'), findsOneWidget);
     expect(find.text('可下载文件'), findsOneWidget);
     expect(find.text('停止传递'), findsOneWidget);
     expect(calls.contains('startServer'), isTrue);
     expect(tester.takeException(), isNull);
+
+    // 点地址条复制：写入剪贴板，按钮短暂变为「已复制」，随后自动恢复。
+    String? copiedText;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copiedText = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.tap(find.byKey(const ValueKey('share-copy-button')));
+    await _pumpUntilIdle(tester);
+    expect(copiedText, 'http://192.168.1.23:18081');
+    expect(find.text('已复制'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1900));
+    await tester.pump();
+    expect(find.text('复制'), findsOneWidget);
 
     // 点停止传递会先确认，确认后关闭服务并返回首页。
     await tester.tap(find.text('停止传递'));
@@ -168,6 +198,49 @@ void main() {
     expect(find.text('文件快传'), findsOneWidget);
     expect(find.text('待传文件'), findsOneWidget);
     expect(calls.contains('stopServer'), isTrue);
+  });
+
+  testWidgets('文件快传首页：空态主按钮直接选文件，清空全部可撤销', (tester) async {
+    final calls = <String>[];
+    _mockChannel(
+      tester,
+      picked: [
+        {'uri': 'content://doc/1', 'name': '旅行照片.jpg', 'size': 2048, 'mime': 'image/jpeg'},
+        {'uri': 'content://doc/2', 'name': '报销单.pdf', 'size': 4096, 'mime': 'application/pdf'},
+      ],
+      calls: calls,
+    );
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1800);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const FileShareHomePage()),
+    );
+    await _pumpUntilIdle(tester);
+
+    // 空态下直接点底部主按钮即可选文件。
+    await tester.tap(find.byKey(const ValueKey('share-main-button')));
+    await _pumpUntilIdle(tester);
+    expect(calls.contains('pickFiles'), isTrue);
+    expect(find.text('旅行照片.jpg'), findsOneWidget);
+    expect(find.text('报销单.pdf'), findsOneWidget);
+    expect(find.text('清空全部'), findsOneWidget);
+
+    // 清空后显示空态，点提示条里的「撤销」可以恢复。
+    await tester.tap(find.byKey(const ValueKey('share-clear-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有待传的文件'), findsOneWidget);
+    expect(find.text('已清空 2 个文件'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(find.text('旅行照片.jpg'), findsOneWidget);
+    expect(find.text('报销单.pdf'), findsOneWidget);
+
+    // 没有未处理的 SnackBar 计时器后再结束页面。
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('文件快传首页：未打开 Wi-Fi 时提示去开启', (tester) async {

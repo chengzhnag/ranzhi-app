@@ -10,8 +10,8 @@ import '../data/file_share_native.dart';
 import 'file_share_widgets.dart';
 import 'qr_code_view.dart';
 
-/// 传递中页：展示访问地址与二维码、服务状态、文件清单；
-/// 前台服务会在息屏 / 切后台时继续提供下载，可在通知栏或这里停止。
+/// 传递中页：品牌渐变主卡集中展示二维码与访问地址（扫码 / 复制），
+/// 下方是轻量提示与文件清单；前台服务会在息屏 / 切后台时继续提供下载。
 class FileShareTransferPage extends StatefulWidget {
   final FileShareSession session;
 
@@ -53,12 +53,14 @@ class _FileShareTransferPageState extends State<FileShareTransferPage> {
       );
   }
 
-  Future<void> _copyUrl() async {
+  /// 复制访问地址，成功返回 true（由地址条自己切成「已复制」反馈）。
+  Future<bool> _copyUrl() async {
     try {
       await Clipboard.setData(ClipboardData(text: widget.session.url));
-      _toast('访问地址已复制');
+      return true;
     } catch (_) {
       _toast('复制失败，请手动输入地址');
+      return false;
     }
   }
 
@@ -75,7 +77,7 @@ class _FileShareTransferPageState extends State<FileShareTransferPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('停止传递并返回？'),
-        content: const Text('返回后文件服务会关闭，附近设备将无法继续访问和下载。'),
+        content: const Text('停止后文件服务立即关闭，附近设备将无法继续访问和下载。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -116,14 +118,14 @@ class _FileShareTransferPageState extends State<FileShareTransferPage> {
         title: _stopped ? '传递已停止' : '正在传递',
         caption: _stopped
             ? '文件服务已关闭，附近设备无法再访问'
-            : '让附近设备连接同一个 Wi-Fi，用浏览器打开下面的地址或扫码下载',
+            : '让附近设备连上同一个 Wi-Fi，扫码或输入地址即可下载',
         bottomNavigationBar: SafeArea(
           top: false,
           minimum: const EdgeInsets.fromLTRB(16, 6, 16, 10),
           child: _stopped
               ? ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
+                    minimumSize: const Size.fromHeight(50),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -134,10 +136,10 @@ class _FileShareTransferPageState extends State<FileShareTransferPage> {
                 )
               : OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
+                    minimumSize: const Size.fromHeight(50),
                     primary: AppTheme.error,
                     side: BorderSide(
-                      color: AppTheme.error.withOpacity(0.45),
+                      color: AppTheme.error.withOpacity(0.42),
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
@@ -159,9 +161,9 @@ class _FileShareTransferPageState extends State<FileShareTransferPage> {
       children: const [
         SizedBox(height: 12),
         RzEmptyState(
-          icon: Icons.stop_circle_outlined,
+          icon: Icons.link_off_rounded,
           title: '传递已停止',
-          hint: '文件服务已关闭，附近设备无法再访问。\n点下方按钮返回后，可以重新开启传递。',
+          hint: '文件服务已关闭，附近设备不能再访问。\n已选的文件还在，返回后可以随时重新开启。',
         ),
       ],
     );
@@ -175,180 +177,57 @@ class _FileShareTransferPageState extends State<FileShareTransferPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        // ── 访问地址 ──
-        RzSheet(
-          padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.link_rounded, size: 15, color: AppTheme.primary),
-                  const SizedBox(width: 5),
-                  Text(
-                    '附近设备访问地址',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.inkSoft,
-                    ),
-                  ),
-                  const Spacer(),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: AppTheme.successWash,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 5,
-                          height: 5,
-                          decoration: const BoxDecoration(
-                            color: AppTheme.success,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        const Text(
-                          '服务运行中',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppTheme.success,
-                            height: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              SelectableText(
-                s.url,
-                style: TextStyle(
-                  fontFamily: AppTheme.mono,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.primary,
-                  height: 1.25,
-                  letterSpacing: -0.2,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '在电脑 / 平板 / 另一台手机的浏览器地址栏输入上面的地址',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppTheme.muted,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(42),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                onPressed: _copyUrl,
-                icon: const Icon(Icons.copy_rounded, size: 16),
-                label: const Text('复制地址'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
+        // ── 访问入口主卡：二维码 + 地址一键复制 ──
+        _buildEntryCard(),
+        const SizedBox(height: 10),
 
-        // ── 二维码 ──
-        RzSheet(
-          padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
-          child: Column(
-            children: [
-              Text(
-                '或用另一台设备扫一扫',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppTheme.inkSoft,
-                ),
-              ),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: QrCodeView(data: s.url, size: 172),
-              ),
-              const SizedBox(height: 9),
-              Text(
-                '用相机 / 微信扫一扫，或浏览器扫码直接打开文件页',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppTheme.muted,
-                  height: 1.4,
-                ),
-              ),
-            ],
+        // ── 息屏 / 后台继续（轻量一行提示）──
+        Container(
+          padding: const EdgeInsets.fromLTRB(11, 9, 12, 9),
+          decoration: BoxDecoration(
+            color: AppTheme.primaryWash,
+            borderRadius: BorderRadius.circular(12),
           ),
-        ),
-        const SizedBox(height: 12),
-
-        // ── 后台继续 ──
-        RzSheet(
-          padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
           child: Row(
             children: [
-              RzIconBadge(
-                icon: Icons.notifications_active_outlined,
-                size: 36,
+              Icon(
+                Icons.notifications_active_outlined,
+                size: 15,
                 color: AppTheme.primary,
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 7),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '息屏 / 切后台继续传递',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.ink,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '已开启前台服务，息屏或切到其他 App 后仍可继续下载；可在通知栏或这里停止。',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.muted,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  '息屏或切到其他 App 也能继续下载，通知栏可随时停止',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: AppTheme.inkSoft,
+                  ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
 
         RzSectionTitle(
           title: '可下载文件',
           subtitle: '共 ${files.length} 个'
               '${totalBytes > 0 ? ' · 共 ${formatShareSize(totalBytes)}' : ''}'
-              ' · 浏览器里点文件名即可下载',
+              ' · 对方打开页面点文件名就能下载',
         ),
         for (final f in files) ...[
           ShareFileTile(
             item: f,
-            trailing: const RzTag('可下载', color: AppTheme.success),
+            trailing: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Icon(
+                Icons.download_rounded,
+                size: 16,
+                color: AppTheme.faint,
+              ),
+            ),
           ),
           const SizedBox(height: 8),
         ],
@@ -361,4 +240,259 @@ class _FileShareTransferPageState extends State<FileShareTransferPage> {
       ],
     );
   }
+
+  /// 品牌渐变主卡：上方是运行状态，中间二维码，下方是带复制按钮的地址条。
+  Widget _buildEntryCard() {
+    final s = widget.session;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.brandStart, AppTheme.brandEnd],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.brandEnd.withOpacity(0.26),
+            offset: const Offset(0, 10),
+            blurRadius: 22,
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(painter: _EntryPatternPainter()),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '让附近设备扫一扫',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          height: 1.3,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.18),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.20),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF7DF0C8),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 5),
+                          const Text(
+                            '服务运行中',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                              height: 1.2,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(0.18),
+                        offset: const Offset(0, 4),
+                        blurRadius: 14,
+                      ),
+                    ],
+                  ),
+                  child: QrCodeView(data: s.url, size: 156),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '同一 Wi-Fi 下扫码，或在浏览器输入下方地址',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    color: Colors.white.withOpacity(0.80),
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _CopyAddressPill(url: s.url, onCopy: _copyUrl),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 地址条：点击整条复制，成功后右侧按钮短暂变为「已复制」。
+class _CopyAddressPill extends StatefulWidget {
+  final String url;
+  final Future<bool> Function() onCopy;
+
+  const _CopyAddressPill({
+    Key? key,
+    required this.url,
+    required this.onCopy,
+  }) : super(key: key);
+
+  @override
+  State<_CopyAddressPill> createState() => _CopyAddressPillState();
+}
+
+class _CopyAddressPillState extends State<_CopyAddressPill> {
+  bool _copied = false;
+  Timer? _timer;
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _handle() async {
+    final ok = await widget.onCopy();
+    if (!mounted || !ok) return;
+    _timer?.cancel();
+    setState(() => _copied = true);
+    _timer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withOpacity(_copied ? 0.22 : 0.13),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('share-copy-button'),
+        onTap: _handle,
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.only(left: 11, right: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.white.withOpacity(0.22)),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                _copied ? Icons.check_rounded : Icons.link_rounded,
+                size: 16,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  widget.url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: AppTheme.mono,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    height: 1.2,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(_copied ? 0.22 : 0.96),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _copied
+                          ? Icons.check_circle_rounded
+                          : Icons.copy_rounded,
+                      size: 13,
+                      color:
+                          _copied ? Colors.white : AppTheme.primaryDeep,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      _copied ? '已复制' : '复制',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            _copied ? Colors.white : AppTheme.primaryDeep,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 主卡右上角的同心圆底纹，呼应首页封面的品牌纹理。
+class _EntryPatternPainter extends CustomPainter {
+  const _EntryPatternPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.94, -size.height * 0.04);
+    final stroke = Paint()..style = PaintingStyle.stroke;
+    const radii = [60.0, 96.0, 132.0, 168.0];
+    for (var i = 0; i < radii.length; i++) {
+      stroke
+        ..strokeWidth = i == 1 ? 1.5 : 1.0
+        ..color = Colors.white.withOpacity(i == 1 ? 0.14 : 0.08);
+      canvas.drawCircle(center, radii[i], stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _EntryPatternPainter oldDelegate) => false;
 }
