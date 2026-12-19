@@ -124,6 +124,8 @@ jobs:
             abi=$(echo "$f" | sed -E 's/app-(.*)-release\.apk/\1/')
             mv "$f" "ranzhi-${VERSION}-${abi}.apk"
           done
+          # 删除未带 ABI 的冗余产物，Release 仅保留 ARM64 带版本号的安装包
+          rm -f app-release.apk
           ls -lh
 
       # ---------- 8. 上传为 Artifact（所有触发方式都保留） ----------
@@ -171,6 +173,6 @@ jobs:
           name: 然之 v${{ steps.version.outputs.version }}
           tag_name: ${{ github.ref_name }}
           body_path: release_body.md
-          files: build/app/outputs/flutter-apk/*.apk
+          files: build/app/outputs/flutter-apk/ranzhi-*.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
