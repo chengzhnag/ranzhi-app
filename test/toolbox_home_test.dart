@@ -45,11 +45,22 @@ void main() {
     expect(find.text('行迹攻略'), findsOneWidget);
     expect(find.text('投屏排播'), findsOneWidget);
     expect(find.text('密码库'), findsOneWidget);
-    expect(find.text('本地加密保存，点开查看'), findsOneWidget);
+    expect(find.text('本地加密，点开查看'), findsOneWidget);
     expect(find.text('条记录'), findsOneWidget);
     expect(find.text('未解锁'), findsNothing);
     expect(find.text('即将上线'), findsNothing);
     expect(find.text('已上线'), findsNothing);
+
+    // 四个模块按 2×2 网格排列：每行两个，第二行在第一行下方。
+    final moments = tester.getCenter(find.text('时光记'));
+    final guides = tester.getCenter(find.text('行迹攻略'));
+    final cast = tester.getCenter(find.text('投屏排播'));
+    final vault = tester.getCenter(find.text('密码库'));
+    expect((moments.dy - guides.dy).abs() < 1, isTrue);
+    expect((cast.dy - vault.dy).abs() < 1, isTrue);
+    expect(cast.dy > moments.dy, isTrue);
+    expect(moments.dx < guides.dx, isTrue);
+    expect(cast.dx < vault.dx, isTrue);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());

@@ -233,7 +233,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     return RzScaffold(
       header: false,
       body: ListView(
-        padding: EdgeInsets.fromLTRB(12, topInset + 6, 12, 108),
+        padding: EdgeInsets.fromLTRB(16, topInset + 6, 16, 108),
         children: [
           RzReveal(delayMs: 0, child: _buildMasthead()),
           const SizedBox(height: 16),
@@ -241,38 +241,42 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
           const SizedBox(height: 10),
           RzReveal(
             delayMs: 130,
-            child: AnimatedBuilder(
-              animation: MomentsStore.instance,
-              builder: (context, _) => _buildMomentsTile(),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: AnimatedBuilder(
+                    animation: MomentsStore.instance,
+                    builder: (context, _) => _buildMomentsTile(),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: AnimatedBuilder(
+                    animation: TravelGuideStore.instance,
+                    builder: (context, _) => _buildGuidesTile(),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           RzReveal(
             delayMs: 175,
-            child: SizedBox(
-              height: 148,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: AnimatedBuilder(
-                      animation: TravelGuideStore.instance,
-                      builder: (context, _) => _buildGuidesTile(),
-                    ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: AnimatedBuilder(
+                    animation: CastStore.instance,
+                    builder: (context, _) => _buildCastTile(),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: AnimatedBuilder(
-                      animation: CastStore.instance,
-                      builder: (context, _) => _buildCastTile(),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(child: _buildVaultTile()),
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          RzReveal(delayMs: 220, child: _buildVaultTile()),
         ],
       ),
     );
@@ -560,27 +564,27 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
 
   // ── 模块卡片 ──────────────────────────────────────────────────────────
 
-  /// 时光记：横向通栏卡。
+  /// 时光记：2×2 网格卡。
   Widget _buildMomentsTile() {
     final store = MomentsStore.instance;
     final themeCount = store.loaded ? store.themes.length : 0;
-    return _buildWideTile(
+    return _buildTile(
       accent: AppTheme.primary,
       icon: Icons.photo_camera_back_outlined,
       index: '01',
       title: '时光记',
-      subtitle: '拍下每一次变化，照片只留本机',
+      subtitle: '拍下变化，照片留本机',
       statValue: '$themeCount',
       statUnit: '个主题',
       onTap: _openMoments,
     );
   }
 
-  /// 行迹攻略：竖向半宽卡。
+  /// 行迹攻略：2×2 网格卡。
   Widget _buildGuidesTile() {
     final store = TravelGuideStore.instance;
     final count = store.loaded ? store.guides.length : 0;
-    return _buildTallTile(
+    return _buildTile(
       accent: AppTheme.chartPalette[2],
       icon: Icons.map_outlined,
       index: '02',
@@ -592,12 +596,12 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  /// 投屏排播：竖向半宽卡。
+  /// 投屏排播：2×2 网格卡。
   Widget _buildCastTile() {
     final store = CastStore.instance;
     final videoCount = store.loaded ? store.videos.length : 0;
     final adCount = store.loaded ? store.ads.length : 0;
-    return _buildTallTile(
+    return _buildTile(
       accent: AppTheme.chartPalette[1],
       icon: Icons.cast_connected_rounded,
       index: '03',
@@ -610,22 +614,22 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  /// 密码库：横向通栏卡，与其他模块一致的样式，不展示任何未解锁状态。
+  /// 密码库：2×2 网格卡，与其他模块一致的样式，不展示任何未解锁状态。
   Widget _buildVaultTile() {
     final count = _count;
-    return _buildWideTile(
+    return _buildTile(
       accent: AppTheme.chartPalette[3],
       icon: Icons.key_rounded,
       index: '04',
       title: '密码库',
-      subtitle: '本地加密保存，点开查看',
+      subtitle: '本地加密，点开查看',
       statValue: count != null ? '$count' : '—',
       statUnit: '条记录',
       onTap: _openVault,
     );
   }
 
-  Widget _buildWideTile({
+  Widget _buildTile({
     required Color accent,
     required IconData icon,
     required String index,
@@ -636,164 +640,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     required VoidCallback onTap,
   }) {
     return _PressTile(
-      height: 98,
-      onTap: onTap,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppTheme.surface,
-            Color.alphaBlend(accent.withOpacity(0.12), AppTheme.surface),
-          ],
-        ),
-        border: Border.all(color: accent.withOpacity(0.22)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -28,
-            bottom: -44,
-            child: Container(
-              width: 136,
-              height: 136,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: accent.withOpacity(0.06),
-              ),
-            ),
-          ),
-          Positioned(
-            right: 14,
-            top: 10,
-            child: Text(
-              index,
-              style: TextStyle(
-                fontFamily: AppTheme.mono,
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
-                color: accent.withOpacity(0.65),
-                letterSpacing: 0.5,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(13),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        accent.withOpacity(0.22),
-                        accent.withOpacity(0.10),
-                      ],
-                    ),
-                    border: Border.all(color: accent.withOpacity(0.20)),
-                  ),
-                  child: Icon(icon, size: 20, color: accent),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w800,
-                          color: AppTheme.ink,
-                          letterSpacing: 0.1,
-                          height: 1.2,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: AppTheme.muted,
-                          height: 1.35,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      statValue,
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                        color: accent,
-                        height: 1.0,
-                        letterSpacing: -0.4,
-                        fontFeatures: AppTheme.tabular,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      statUnit,
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppTheme.muted,
-                        height: 1.2,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  width: 26,
-                  height: 26,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: accent.withOpacity(0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.arrow_forward_rounded,
-                    size: 13,
-                    color: accent,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTallTile({
-    required Color accent,
-    required IconData icon,
-    required String index,
-    required String title,
-    required String subtitle,
-    required String statValue,
-    required String statUnit,
-    required VoidCallback onTap,
-  }) {
-    return _PressTile(
+      height: 132,
       onTap: onTap,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
@@ -883,7 +730,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 10.5,
