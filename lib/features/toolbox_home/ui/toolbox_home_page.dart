@@ -18,8 +18,10 @@ import '../../password_vault/ui/vault_list_page.dart';
 import '../../sync/data/auto_sync.dart';
 import '../../sync/data/sync_repository.dart';
 
-/// 工具箱首页：平铺展示全部可用模块（时光记、行迹攻略、投屏排播、密码库），
-/// 各模块等权重呈现，密码库不再作为主卡突出。
+/// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
+/// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
+/// 全部四个模块（时光记、行迹攻略、投屏排播、密码库），密码库以沉稳墨色呈现，
+/// 不再以主卡姿态突出。所有颜色取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
   final VaultRepository? repository;
   const ToolboxHomePage({Key? key, this.repository}) : super(key: key);
@@ -226,149 +228,497 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
 
   @override
   Widget build(BuildContext context) {
+    final topInset = MediaQuery.of(context).padding.top;
     return RzScaffold(
-      title: '然之',
-      eyebrow: '私人工具箱',
-      actions: [
-        // 只有本次会话已解锁时才显示锁定按钮，未解锁时不展示无效按钮。
-        if (vaultDatabase.isOpen && Session.dbKey != null)
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: RzHeaderButton(
-              icon: Icons.lock_outline_rounded,
-              tooltip: '锁定密码库',
-              onTap: _lock,
+      header: false,
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 112),
+        children: [
+          RzReveal(delayMs: 0, child: _buildMasthead()),
+          const SizedBox(height: 20),
+          RzReveal(delayMs: 80, child: _buildSectionHeader()),
+          const SizedBox(height: 12),
+          RzReveal(
+            delayMs: 130,
+            child: AnimatedBuilder(
+              animation: MomentsStore.instance,
+              builder: (context, _) => _buildMomentsTile(),
             ),
           ),
-      ],
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 108),
-        children: [
+          const SizedBox(height: 10),
           RzReveal(
-            delayMs: 0,
+            delayMs: 175,
+            child: SizedBox(
+              height: 172,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: AnimatedBuilder(
+                      animation: TravelGuideStore.instance,
+                      builder: (context, _) => _buildGuidesTile(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: AnimatedBuilder(
+                      animation: CastStore.instance,
+                      builder: (context, _) => _buildCastTile(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          RzReveal(delayMs: 220, child: _buildVaultTile()),
+        ],
+      ),
+    );
+  }
+
+  // ── 顶部品牌封面 ──────────────────────────────────────────────────────
+
+  Widget _buildMasthead() {
+    final unlocked = vaultDatabase.isOpen && Session.dbKey != null;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.brandStart, AppTheme.brandEnd],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppTheme.primary.withOpacity(0.26),
+            offset: const Offset(0, 10),
+            blurRadius: 26,
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _MastheadPatternPainter(accent: AppTheme.onDarkAccent),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 14, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(0.16),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: Colors.white.withOpacity(0.18),
+                        ),
+                      ),
+                      child: const Text(
+                        '然',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          height: 1.1,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '私人工具箱',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white.withOpacity(0.92),
+                            letterSpacing: 0.6,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          'RANZHI · LOCAL FIRST',
+                          style: TextStyle(
+                            fontFamily: AppTheme.mono,
+                            fontSize: 8.5,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white.withOpacity(0.52),
+                            letterSpacing: 1.1,
+                            height: 1.2,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    if (unlocked)
+                      _buildMastheadLock()
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: AppTheme.onDarkAccent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '本机存储',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.white.withOpacity(0.84),
+                                height: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  '然之',
+                  style: TextStyle(
+                    fontSize: 31,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: 2,
+                    height: 1.05,
+                  ),
+                ),
+                const SizedBox(height: 8),
                 Text(
                   '把常用工具，收进一个地方。',
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: AppTheme.inkSoft,
-                    letterSpacing: 0.1,
+                    color: Colors.white.withOpacity(0.93),
+                    height: 1.35,
                   ),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   '数据只存在本机，安全由你掌控',
                   style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppTheme.muted,
+                    fontSize: 11,
+                    color: Colors.white.withOpacity(0.62),
+                    height: 1.4,
                   ),
                 ),
+                if (_syncNote != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    height: 1,
+                    color: Colors.white.withOpacity(0.12),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Icon(
+                        _syncFailed
+                            ? Icons.cloud_off_rounded
+                            : Icons.cloud_done_rounded,
+                        size: 14,
+                        color: _syncFailed
+                            ? const Color(0xFFFFB4B4)
+                            : AppTheme.onDarkAccent,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _syncNote!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: _syncFailed
+                                ? const Color(0xFFFFB4B4)
+                                : Colors.white.withOpacity(0.78),
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
-          const SizedBox(height: 18),
-          const RzReveal(
-            delayMs: 100,
-            child: RzSectionTitle(
-              title: '全部模块',
-              subtitle: '四个工具，各有各的用处',
-            ),
-          ),
-          RzReveal(
-            delayMs: 140,
-            child: AnimatedBuilder(
-              animation: MomentsStore.instance,
-              builder: (context, _) => _buildMomentsCard(),
-            ),
-          ),
-          const SizedBox(height: 10),
-          RzReveal(
-            delayMs: 165,
-            child: AnimatedBuilder(
-              animation: TravelGuideStore.instance,
-              builder: (context, _) => _buildGuidesCard(),
-            ),
-          ),
-          const SizedBox(height: 10),
-          RzReveal(
-            delayMs: 190,
-            child: AnimatedBuilder(
-              animation: CastStore.instance,
-              builder: (context, _) => _buildCastCard(),
-            ),
-          ),
-          const SizedBox(height: 10),
-          RzReveal(
-            delayMs: 215,
-            child: _buildVaultCard(),
-          ),
-          if (_syncNote != null) ...[
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: _buildSyncStatus(),
-            ),
-          ],
         ],
       ),
     );
   }
 
-  /// 统一的模块入口卡片：白底细边，四个模块等权重展示。
-  Widget _buildModuleCard({
+  Widget _buildMastheadLock() {
+    return Tooltip(
+      message: '锁定密码库',
+      child: Material(
+        color: Colors.white.withOpacity(0.14),
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _lock,
+          child: const SizedBox(
+            width: 34,
+            height: 34,
+            child: Icon(
+              Icons.lock_outline_rounded,
+              size: 17,
+              color: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Text(
+              '全部模块',
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w800,
+                color: AppTheme.ink,
+                letterSpacing: 0.2,
+                height: 1.25,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryWash,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                '04',
+                style: TextStyle(
+                  fontFamily: AppTheme.mono,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.primary,
+                  height: 1.2,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '点一下直接进入',
+              style: TextStyle(
+                fontSize: 10.5,
+                color: AppTheme.muted,
+                height: 1.3,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 9),
+        Container(height: 1, color: AppTheme.hairline),
+      ],
+    );
+  }
+
+  // ── 模块卡片 ──────────────────────────────────────────────────────────
+
+  /// 时光记：横向通栏卡。
+  Widget _buildMomentsTile() {
+    final store = MomentsStore.instance;
+    final themeCount = store.loaded ? store.themes.length : 0;
+    return _buildWideTile(
+      accent: AppTheme.primary,
+      icon: Icons.photo_camera_back_outlined,
+      index: '01',
+      title: '时光记',
+      subtitle: '拍下每一次变化，照片只留在本机',
+      statValue: '$themeCount',
+      statUnit: '个主题',
+      onTap: _openMoments,
+    );
+  }
+
+  /// 行迹攻略：竖向半宽卡。
+  Widget _buildGuidesTile() {
+    final store = TravelGuideStore.instance;
+    final count = store.loaded ? store.guides.length : 0;
+    return _buildTallTile(
+      accent: AppTheme.chartPalette[2],
+      icon: Icons.map_outlined,
+      index: '02',
+      title: '行迹攻略',
+      subtitle: '粘贴攻略，点选想去的地方',
+      statValue: '$count',
+      statUnit: '份攻略',
+      onTap: _openGuides,
+    );
+  }
+
+  /// 投屏排播：竖向半宽卡。
+  Widget _buildCastTile() {
+    final store = CastStore.instance;
+    final videoCount = store.loaded ? store.videos.length : 0;
+    final adCount = store.loaded ? store.ads.length : 0;
+    return _buildTallTile(
+      accent: AppTheme.chartPalette[1],
+      icon: Icons.cast_connected_rounded,
+      index: '03',
+      title: '投屏排播',
+      subtitle: videoCount > 0
+          ? '$videoCount 个视频 · $adCount 条广告'
+          : '多视频连播，按间隔插广告',
+      statValue: '$videoCount',
+      statUnit: '个视频',
+      onTap: _openCast,
+    );
+  }
+
+  /// 密码库：横向通栏卡，用沉稳墨色呈现，不再抢主视觉。
+  Widget _buildVaultTile() {
+    final count = _count;
+    final unlocked = vaultDatabase.isOpen && Session.dbKey != null;
+    final subtitle = count != null
+        ? '本地加密保存，点击进入'
+        : (unlocked ? '点击进入' : '本地加密保存，点击解锁进入');
+    return _buildWideTile(
+      accent: unlocked ? AppTheme.success : AppTheme.inkSoft,
+      icon: Icons.key_rounded,
+      index: '04',
+      title: '密码库',
+      subtitle: subtitle,
+      statValue: count != null ? '$count' : '—',
+      statUnit: count != null ? '条记录' : (unlocked ? '条记录' : '未解锁'),
+      onTap: _openVault,
+    );
+  }
+
+  Widget _buildWideTile({
+    required Color accent,
+    required IconData icon,
+    required String index,
     required String title,
     required String subtitle,
-    required IconData icon,
+    required String statValue,
+    required String statUnit,
     required VoidCallback onTap,
   }) {
-    return RzSheet(
-      padding: EdgeInsets.zero,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 13, 10, 13),
+    return _PressTile(
+      height: 112,
+      onTap: onTap,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppTheme.surface,
+            Color.alphaBlend(accent.withOpacity(0.10), AppTheme.surface),
+          ],
+        ),
+        border: Border.all(color: accent.withOpacity(0.16)),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -26,
+            bottom: -40,
+            child: Container(
+              width: 124,
+              height: 124,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: accent.withOpacity(0.06),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 16,
+            top: 12,
+            child: Text(
+              index,
+              style: TextStyle(
+                fontFamily: AppTheme.mono,
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: accent.withOpacity(0.55),
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
             child: Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 48,
+                  height: 48,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(13),
+                    borderRadius: BorderRadius.circular(15),
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
-                        AppTheme.primaryWash,
-                        AppTheme.primary.withOpacity(0.16),
+                        accent.withOpacity(0.22),
+                        accent.withOpacity(0.10),
                       ],
                     ),
-                    border: Border.all(color: AppTheme.hairline),
+                    border: Border.all(color: accent.withOpacity(0.20)),
                   ),
-                  child: Icon(icon, size: 21, color: AppTheme.primary),
+                  child: Icon(icon, size: 23, color: accent),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
                         title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
                           color: AppTheme.ink,
                           letterSpacing: 0.1,
-                          height: 1.3,
+                          height: 1.2,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 4),
                       Text(
                         subtitle,
                         maxLines: 1,
@@ -376,107 +726,323 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                         style: TextStyle(
                           fontSize: 11.5,
                           color: AppTheme.muted,
-                          height: 1.4,
+                          height: 1.35,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: 4),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  size: 20,
-                  color: AppTheme.faint,
+                const SizedBox(width: 8),
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      statValue,
+                      style: TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                        height: 1.0,
+                        letterSpacing: -0.4,
+                        fontFeatures: AppTheme.tabular,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      statUnit,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.muted,
+                        height: 1.2,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 10),
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: accent.withOpacity(0.10),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.arrow_forward_rounded,
+                    size: 15,
+                    color: accent,
+                  ),
                 ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  /// 「时光记」模块入口卡片。
-  Widget _buildMomentsCard() {
-    final store = MomentsStore.instance;
-    final themeCount = store.loaded ? store.themes.length : 0;
-    final subtitle =
-        themeCount > 0 ? '$themeCount 个主题 · 拍下每一次变化' : '拍下每一次变化，照片只留在本机';
-    return _buildModuleCard(
-      title: '时光记',
-      subtitle: subtitle,
-      icon: Icons.photo_camera_back_outlined,
-      onTap: _openMoments,
-    );
-  }
-
-  /// 「行迹攻略」模块入口卡片。
-  Widget _buildGuidesCard() {
-    final store = TravelGuideStore.instance;
-    final count = store.loaded ? store.guides.length : 0;
-    final subtitle =
-        count > 0 ? '$count 份攻略 · 把想去的地方拼成自己的行程' : '粘贴攻略文字，点选想去的地方';
-    return _buildModuleCard(
-      title: '行迹攻略',
-      subtitle: subtitle,
-      icon: Icons.map_outlined,
-      onTap: _openGuides,
-    );
-  }
-
-  /// 「投屏排播」模块入口卡片。
-  Widget _buildCastCard() {
-    final store = CastStore.instance;
-    final videoCount = store.loaded ? store.videos.length : 0;
-    final adCount = store.loaded ? store.ads.length : 0;
-    final subtitle = videoCount > 0
-        ? '$videoCount 个视频 · $adCount 条广告 · 按间隔自动插播'
-        : '多个视频投到电视连播，按间隔自动插广告';
-    return _buildModuleCard(
-      title: '投屏排播',
-      subtitle: subtitle,
-      icon: Icons.cast_connected_rounded,
-      onTap: _openCast,
-    );
-  }
-
-  Widget _buildSyncStatus() {
-    return Row(
-      children: [
-        Icon(
-          _syncFailed ? Icons.cloud_off_rounded : Icons.cloud_done_rounded,
-          size: 14,
-          color: _syncFailed ? AppTheme.error : AppTheme.success,
+  Widget _buildTallTile({
+    required Color accent,
+    required IconData icon,
+    required String index,
+    required String title,
+    required String subtitle,
+    required String statValue,
+    required String statUnit,
+    required VoidCallback onTap,
+  }) {
+    return _PressTile(
+      onTap: onTap,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppTheme.surface,
+            Color.alphaBlend(accent.withOpacity(0.13), AppTheme.surface),
+          ],
         ),
-        const SizedBox(width: 5),
-        Expanded(
-          child: Text(
-            _syncNote!,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11.5,
-              height: 1.4,
-              fontWeight: FontWeight.w500,
-              color: _syncFailed ? AppTheme.error : AppTheme.muted,
+        border: Border.all(color: accent.withOpacity(0.17)),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -14,
+            bottom: -12,
+            child: Icon(
+              icon,
+              size: 96,
+              color: accent.withOpacity(0.06),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(13),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            accent.withOpacity(0.22),
+                            accent.withOpacity(0.09),
+                          ],
+                        ),
+                        border: Border.all(color: accent.withOpacity(0.20)),
+                      ),
+                      child: Icon(icon, size: 20, color: accent),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(0.11),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        index,
+                        style: TextStyle(
+                          fontFamily: AppTheme.mono,
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
+                          height: 1.2,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ink,
+                    letterSpacing: 0.1,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.muted,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      statValue,
+                      style: TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                        height: 1.0,
+                        letterSpacing: -0.4,
+                        fontFeatures: AppTheme.tabular,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        statUnit,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.muted,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      width: 26,
+                      height: 26,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(0.11),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 14,
+                        color: accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 品牌封面的底纹：右上角同心弧线 + 右下角点阵，用当前主题的浅强调色绘制。
+class _MastheadPatternPainter extends CustomPainter {
+  final Color accent;
+
+  const _MastheadPatternPainter({required this.accent});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.9, -size.height * 0.08);
+    final stroke = Paint()..style = PaintingStyle.stroke;
+    const radii = [64.0, 98.0, 132.0, 166.0];
+    for (var i = 0; i < radii.length; i++) {
+      stroke
+        ..strokeWidth = i == 1 ? 1.4 : 1.0
+        ..color = accent.withOpacity(i == 1 ? 0.20 : 0.12);
+      canvas.drawCircle(center, radii[i], stroke);
+    }
+    final dot = Paint()..color = accent.withOpacity(0.18);
+    for (var row = 0; row < 3; row++) {
+      for (var col = 0; col < 4; col++) {
+        canvas.drawCircle(
+          Offset(
+            size.width - 22 - col * 9.0,
+            size.height - 20 - row * 9.0,
+          ),
+          1.3,
+          dot,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MastheadPatternPainter oldDelegate) =>
+      oldDelegate.accent != accent;
+}
+
+/// 可按压的卡片容器：按下轻微缩小，松开回弹，带水波纹与柔和投影。
+class _PressTile extends StatefulWidget {
+  final Widget child;
+  final BoxDecoration decoration;
+  final VoidCallback onTap;
+  final double? height;
+
+  const _PressTile({
+    Key? key,
+    required this.child,
+    required this.decoration,
+    required this.onTap,
+    this.height,
+  }) : super(key: key);
+
+  @override
+  State<_PressTile> createState() => _PressTileState();
+}
+
+class _PressTileState extends State<_PressTile> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: _pressed ? 0.975 : 1.0,
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      child: Container(
+        height: widget.height,
+        decoration: const BoxDecoration(
+          borderRadius: BorderRadius.all(Radius.circular(20)),
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x0D101828),
+              offset: Offset(0, 4),
+              blurRadius: 14,
+            ),
+            BoxShadow(
+              color: Color(0x080F172A),
+              offset: Offset(0, 1),
+              blurRadius: 3,
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(20),
+          clipBehavior: Clip.antiAlias,
+          child: Ink(
+            decoration: widget.decoration,
+            child: InkWell(
+              onTap: widget.onTap,
+              onHighlightChanged: (v) {
+                if (v != _pressed) setState(() => _pressed = v);
+              },
+              child: widget.child,
             ),
           ),
         ),
-      ],
-    );
-  }
-
-  /// 「密码库」模块入口卡片：和其他模块同样大小，不再作为首页主卡。
-  Widget _buildVaultCard() {
-    final count = _count;
-    final subtitle = count != null
-        ? '$count 条记录 · 点击进入'
-        : (vaultDatabase.isOpen ? '点击进入' : '本地加密保存，点击解锁进入');
-    return _buildModuleCard(
-      title: '密码库',
-      subtitle: subtitle,
-      icon: Icons.key_rounded,
-      onTap: _openVault,
+      ),
     );
   }
 }

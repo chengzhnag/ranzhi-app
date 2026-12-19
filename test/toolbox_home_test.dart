@@ -1,0 +1,55 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
+import 'package:ranzhi_app/shared/theme.dart';
+
+void main() {
+  testWidgets('工具箱首页展示全部四个模块且不再出现即将上线', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => throw PlatformException(code: 'unavailable'),
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('com.ranzhi.app/cast'),
+      (call) async => true,
+    );
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        null,
+      );
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('com.ranzhi.app/cast'),
+        null,
+      );
+    });
+
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const ToolboxHomePage()),
+    );
+    await tester.pump();
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.text('然之'), findsOneWidget);
+    expect(find.text('全部模块'), findsOneWidget);
+    expect(find.text('时光记'), findsOneWidget);
+    expect(find.text('行迹攻略'), findsOneWidget);
+    expect(find.text('投屏排播'), findsOneWidget);
+    expect(find.text('密码库'), findsOneWidget);
+    expect(find.text('即将上线'), findsNothing);
+    expect(find.text('已上线'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+}
