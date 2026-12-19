@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ranzhi_app/features/photo_collage/data/collage_models.dart';
 import 'package:ranzhi_app/features/photo_collage/data/collage_native.dart';
 import 'package:ranzhi_app/features/photo_collage/ui/photo_collage_home_page.dart';
+import 'package:ranzhi_app/features/photo_collage/ui/collage_canvas.dart';
 import 'package:ranzhi_app/features/photo_collage/ui/collage_result_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
 
@@ -243,6 +244,16 @@ void main() {
       await _pumpIdle(tester);
       expect(find.text('已选 3 张 · 点「+」继续添加，点角标移除'), findsOneWidget);
       expect(find.text('生成拼图（3 张）'), findsOneWidget);
+
+      // 回归保护：逻辑画布必须由 FittedBox 缩放，且拿到完整的 1080 尺寸。
+      // 旧代码用 Transform.scale 直接套画布：Transform 只是绘制期变换，外层
+      // tight 约束会把 1080 画布压到显示宽度，导致按 1080 坐标排布的 cell 只剩
+      // 左上角一块（曾出现的 bug）。FittedBox 让画布以自然尺寸布局后再整体缩放，
+      // 坐标不错位——因此这里断言逻辑画布的渲染宽度接近九宫格基准 1080。
+      final canvasSize =
+          tester.getSize(find.byKey(const ValueKey('collage-canvas-logical')));
+      expect(canvasSize.width, greaterThanOrEqualTo(1000));
+      expect(canvasSize.height, greaterThanOrEqualTo(1000));
 
       // 点击生成：按钮进入生成态，异步导出交给原生渲染（headless 下不强制结果），
       // 关键是不崩溃。结果页的保存/分享由下面独立用例覆盖。

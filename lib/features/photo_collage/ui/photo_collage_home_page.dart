@@ -635,33 +635,42 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final geometry = computeCollageGeometry(_settings, _images.length);
-        final maxW = constraints.maxWidth;
-        // 同时受宽度与最大高度约束：纵向/横向长图不再把页面撑得过长。
+        // 去掉相框内边距后可用宽度；按成品宽高比等比缩放，并限制最大高度，
+        // 让纵向/横向长图也能完整预览而不把页面撑得过长。
+        const framePad = 8.0;
         const maxH = 360.0;
-        var scale = (maxW / geometry.width).clamp(0.0, 1.0);
-        if (geometry.height * scale > maxH) {
-          scale = maxH / geometry.height;
+        final availW = (constraints.maxWidth - framePad * 2).clamp(1.0, double.infinity);
+        final aspect = geometry.width / geometry.height;
+        var targetW = availW;
+        var targetH = targetW / aspect;
+        if (targetH > maxH) {
+          targetH = maxH;
+          targetW = targetH * aspect;
         }
-        final previewH = geometry.height * scale;
         return Center(
-          child: Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppTheme.surfaceAlt,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppTheme.hairline),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(8),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.all(framePad),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceAlt,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.hairline),
+              ),
               child: SizedBox(
-                width: geometry.width * scale,
-                height: previewH,
-                child: Transform.scale(
-                  scale: scale,
-                  alignment: Alignment.topLeft,
+                width: targetW,
+                height: targetH,
+                // 关键：FittedBox 让画布以 1080 的自然尺寸参与布局，
+                // 再整体缩放到目标框内。不能用 Transform.scale —— 它只是绘制期
+                // 变换，会让外层 tight 约束把 1080 画布压到显示宽度，导致按 1080
+                // 坐标排布的 cell 错位（只剩左上角第一张的一小块）。
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  clipBehavior: Clip.antiAlias,
                   child: RepaintBoundary(
                     key: _canvasKey,
                     child: SizedBox(
+                      key: const ValueKey('collage-canvas-logical'),
                       width: geometry.width,
                       height: geometry.height,
                       child: CollageCanvas(
