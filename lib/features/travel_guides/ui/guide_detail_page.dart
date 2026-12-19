@@ -305,7 +305,8 @@ class _GuideDetailPageState extends State<GuideDetailPage> {
                             RzEmptyState(
                               icon: Icons.map_outlined,
                               title: '还没有地点',
-                              hint: '点下方「添加一节」手动添加，或点「粘贴文本添加」\n把整段攻略文字划着拆成一节节。',
+                              hint:
+                                  '点下方「添加一节」手动添加，或点「粘贴文本添加」\n把整段攻略文字点选着拆成一节节。',
                             ),
                           ],
                         )

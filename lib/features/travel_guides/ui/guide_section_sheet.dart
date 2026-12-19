@@ -4,7 +4,7 @@ import '../../../shared/theme.dart';
 import '../data/guide_models.dart';
 
 /// 从底部弹出的单节编辑面板：拆节、手动新增、修改草稿都走这里，
-/// 不用离开当前页面，划线拆节的节奏更快、更连贯。
+/// 不用离开当前页面，点选拆节的节奏更快、更连贯。
 Future<GuideSectionEditResult?> showGuideSectionSheet(
   BuildContext context, {
   GuideSection? section,

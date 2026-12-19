@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -5,10 +6,12 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/guide_models.dart';
 import '../data/guide_store.dart';
+import '../data/guide_text_exploder.dart';
 import 'guide_detail_page.dart';
 import 'guide_section_sheet.dart';
 
-/// 粘贴拆分页：整段粘贴攻略原文，手动划线选中想去的一段，拆成一节。
+/// 粘贴拆分页：整段粘贴攻略原文后「爆炸」成一小块一小块，
+/// 点选或左右滑过选中想去的一段，拆成一节（地点名称 + 描述）。
 ///  - [guideId] 为 null：新建一份攻略（保存后进入详情页）；
 ///  - [guideId] 不为 null：把拆出的节追加到这份已有攻略末尾。
 class GuidePastePage extends StatefulWidget {
@@ -27,11 +30,18 @@ class _GuidePastePageState extends State<GuidePastePage> {
   final FocusNode _textFocus = FocusNode();
   final List<GuideSection> _draft = <GuideSection>[];
 
-  TextSelection? _lastSelection;
-  String _lastText = '';
-  int _selectedChars = 0;
+  /// true：显示原文输入框（粘贴/编辑）；false：显示爆炸后的可选小块。
+  bool _rawEditing = true;
   bool _hasText = false;
   bool _saving = false;
+
+  List<GuideTextBlock> _blocks = <GuideTextBlock>[];
+  List<GlobalKey> _blockKeys = <GlobalKey>[];
+  final Set<int> _selected = <int>{};
+
+  // 按住左右滑过连选时的状态。
+  Set<int> _dragBase = <int>{};
+  int? _dragAnchor;
 
   bool get _isAppend => widget.guideId != null;
 
@@ -39,7 +49,6 @@ class _GuidePastePageState extends State<GuidePastePage> {
   void initState() {
     super.initState();
     _textCtrl.addListener(_onTextChanged);
-    _lastText = _textCtrl.text;
   }
 
   @override
@@ -60,75 +69,133 @@ class _GuidePastePageState extends State<GuidePastePage> {
       );
   }
 
-  /// 记录最近一次有效的划线选区：点底部按钮时即使输入框失去焦点，也能拿到范围。
   void _onTextChanged() {
-    final text = _textCtrl.text;
-    if (text != _lastText) {
-      _lastText = text;
-      _lastSelection = null;
+    final hasText = _textCtrl.text.trim().isNotEmpty;
+    if (hasText != _hasText && mounted) {
+      setState(() => _hasText = hasText);
     }
-    final sel = _textCtrl.selection;
-    if (sel.isValid &&
-        !sel.isCollapsed &&
-        sel.start >= 0 &&
-        sel.end > sel.start &&
-        sel.end <= text.length) {
-      _lastSelection = sel;
-    }
-    final active = _activeSelection();
-    final count = active == null ? 0 : (active.end - active.start);
-    final hasText = text.trim().isNotEmpty;
-    var changed = false;
-    if (count != _selectedChars) {
-      _selectedChars = count;
-      changed = true;
-    }
-    if (hasText != _hasText) {
-      _hasText = hasText;
-      changed = true;
-    }
-    if (changed && mounted) setState(() {});
   }
 
-  TextSelection? _activeSelection() {
-    final text = _textCtrl.text;
-    final sel = _textCtrl.selection;
-    if (sel.isValid &&
-        !sel.isCollapsed &&
-        sel.start >= 0 &&
-        sel.end > sel.start &&
-        sel.end <= text.length) {
-      return sel;
+  /// 重新把原文爆炸成小块，并清空当前选择。
+  void _rebuildBlocks() {
+    final blocks = explodeGuideText(_textCtrl.text);
+    _blocks = blocks;
+    _blockKeys = List<GlobalKey>.generate(blocks.length, (_) => GlobalKey());
+    _selected.clear();
+    _dragBase = <int>{};
+    _dragAnchor = null;
+  }
+
+  void _startExplode() {
+    if (_saving) return;
+    if (_textCtrl.text.trim().isEmpty) {
+      _toast('先粘贴或输入攻略原文');
+      return;
     }
-    final last = _lastSelection;
-    if (last != null &&
-        last.start >= 0 &&
-        last.end > last.start &&
-        last.end <= text.length) {
-      return last;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _rebuildBlocks();
+      _rawEditing = false;
+    });
+  }
+
+  void _editRaw() {
+    setState(() => _rawEditing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _textFocus.requestFocus();
+    });
+  }
+
+  int get _selectedChars {
+    var count = 0;
+    for (final index in _selected) {
+      if (index >= 0 && index < _blocks.length) {
+        count += _blocks[index].text.trim().length;
+      }
+    }
+    return count;
+  }
+
+  List<GuideTextBlock> get _selectedBlocksInOrder {
+    final list = <GuideTextBlock>[];
+    for (final index in _selected) {
+      if (index >= 0 && index < _blocks.length) list.add(_blocks[index]);
+    }
+    list.sort((a, b) => a.start.compareTo(b.start));
+    return list;
+  }
+
+  void _toggleBlock(int index) {
+    if (_saving) return;
+    setState(() {
+      if (!_selected.add(index)) _selected.remove(index);
+    });
+    HapticFeedback.selectionClick();
+  }
+
+  /// 根据屏幕坐标找到手指压在哪个小块上（用于左右滑过连选）。
+  int? _blockAt(Offset globalPosition) {
+    for (var i = 0; i < _blockKeys.length; i++) {
+      final ctx = _blockKeys[i].currentContext;
+      final box = ctx?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (rect.contains(globalPosition)) return i;
     }
     return null;
   }
 
-  Future<void> _splitSelection() async {
+  void _onDragStart(DragStartDetails details) {
+    final index = _blockAt(details.globalPosition);
+    if (index == null) {
+      _dragAnchor = null;
+      return;
+    }
+    _dragAnchor = index;
+    _dragBase = Set<int>.from(_selected);
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(_dragBase)
+        ..add(index);
+    });
+    HapticFeedback.selectionClick();
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    final anchor = _dragAnchor;
+    if (anchor == null) return;
+    final index = _blockAt(details.globalPosition);
+    if (index == null) return;
+    final from = anchor < index ? anchor : index;
+    final to = anchor < index ? index : anchor;
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(_dragBase);
+      for (var i = from; i <= to; i++) {
+        _selected.add(i);
+      }
+    });
+  }
+
+  void _onDragEnd() {
+    _dragAnchor = null;
+    _dragBase = <int>{};
+  }
+
+  Future<void> _splitSelected() async {
     if (_saving) return;
-    final sel = _activeSelection();
-    if (sel == null) {
-      _toast('请先在原文里长按划线选中想去的一段文字');
+    final blocks = _selectedBlocksInOrder;
+    if (blocks.isEmpty) {
+      _toast('先点选或滑过想拆出的文字');
       return;
     }
-    final text = _textCtrl.text;
-    final start = sel.start.clamp(0, text.length);
-    final end = sel.end.clamp(0, text.length);
-    if (end <= start) {
-      _toast('请先划线选中一段文字');
-      return;
-    }
-    final selectedRaw = text.substring(start, end);
+    final selectedRaw = blocks.map((b) => b.text).join('\n');
     final defaults = deriveSectionFromSelection(selectedRaw);
     final defaultName = defaults['name'] ?? '';
     if (defaultName.isEmpty) {
-      _toast('选中的内容为空，请重新选择');
+      _toast('所选内容为空，请重新选择');
       return;
     }
     FocusScope.of(context).unfocus();
@@ -146,24 +213,17 @@ class _GuidePastePageState extends State<GuidePastePage> {
     final section = result?.section;
     if (section == null) return;
 
-    // 把选中的文字从原文框移走，剩下的内容可以继续划线拆节。
-    final cur = _textCtrl.text;
-    final s = start.clamp(0, cur.length);
-    final e = end.clamp(0, cur.length);
-    if (e > s) {
-      var next = cur.substring(0, s) + cur.substring(e);
-      // 去掉拆分位置附近多余的空行，阅读更清爽。
-      next = next.replaceAll(RegExp(r'\n{3,}'), '\n\n');
-      final offset = s.clamp(0, next.length);
-      _textCtrl.value = TextEditingValue(
-        text: next,
-        selection: TextSelection.collapsed(offset: offset),
-      );
-      _lastSelection = null;
-    }
+    // 把选中的块从原文里移走，剩下的内容继续以小块形式展示，方便接着选。
+    final next = removeGuideBlocks(_textCtrl.text, blocks);
+    _textCtrl.value = TextEditingValue(
+      text: next,
+      selection: const TextSelection.collapsed(offset: 0),
+    );
     setState(() {
       _draft.add(section);
-      _selectedChars = 0;
+      _rebuildBlocks();
+      // 原文全部拆完时回到输入态，方便继续粘贴新文本。
+      if (next.trim().isEmpty) _rawEditing = true;
     });
     HapticFeedback.selectionClick();
   }
@@ -195,7 +255,7 @@ class _GuidePastePageState extends State<GuidePastePage> {
     setState(() => _draft[index] = section);
   }
 
-  /// 从系统剪贴板读取文字，插入到光标处（没有光标则追加到末尾）。
+  /// 从系统剪贴板读取文字，插入到光标处后立刻爆炸分段。
   Future<void> _pasteFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     if (!mounted) return;
@@ -211,9 +271,14 @@ class _GuidePastePageState extends State<GuidePastePage> {
     final next = cur.replaceRange(start, end, clip);
     _textCtrl.value = TextEditingValue(
       text: next,
-      selection: TextSelection.collapsed(offset: start + clip.length),
+      selection: TextSelection.collapsed(offset: next.length),
     );
-    _toast('已粘贴 ${clip.trim().length} 个字，长按划线即可拆节');
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _rebuildBlocks();
+      _rawEditing = false;
+    });
+    _toast('已粘贴并分段，点选或滑过想去的一段');
   }
 
   /// 清空原文，附带撤销，避免误点丢失粘贴好的长攻略。
@@ -224,7 +289,10 @@ class _GuidePastePageState extends State<GuidePastePage> {
       text: '',
       selection: TextSelection.collapsed(offset: 0),
     );
-    _lastSelection = null;
+    setState(() {
+      _rawEditing = true;
+      _rebuildBlocks();
+    });
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -239,6 +307,30 @@ class _GuidePastePageState extends State<GuidePastePage> {
                 text: oldText,
                 selection: const TextSelection.collapsed(offset: 0),
               );
+            },
+          ),
+        ),
+      );
+  }
+
+  void _removeDraft(int index) {
+    if (index < 0 || index >= _draft.length) return;
+    final removed = _draft.removeAt(index);
+    setState(() {});
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已移除「${removed.name}」'),
+          duration: const Duration(seconds: 3),
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () {
+              if (!mounted) return;
+              setState(() {
+                final at = index.clamp(0, _draft.length);
+                _draft.insert(at, removed);
+              });
             },
           ),
         ),
@@ -278,30 +370,6 @@ class _GuidePastePageState extends State<GuidePastePage> {
       ),
     );
     return ok == true;
-  }
-
-  void _removeDraft(int index) {
-    if (index < 0 || index >= _draft.length) return;
-    final removed = _draft.removeAt(index);
-    setState(() {});
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('已移除「${removed.name}」'),
-          duration: const Duration(seconds: 3),
-          action: SnackBarAction(
-            label: '撤销',
-            onPressed: () {
-              if (!mounted) return;
-              setState(() {
-                final at = index.clamp(0, _draft.length);
-                _draft.insert(at, removed);
-              });
-            },
-          ),
-        ),
-      );
   }
 
   Future<bool> _confirmDiscardRemaining(int remainingChars) async {
@@ -371,7 +439,18 @@ class _GuidePastePageState extends State<GuidePastePage> {
   @override
   Widget build(BuildContext context) {
     final appendGuide = _isAppend ? _store.guideById(widget.guideId!) : null;
-    final hasSelection = _selectedChars > 0;
+    final blockMode = !_rawEditing;
+    final hasSelection = blockMode && _selected.isNotEmpty;
+    final rawActive = _rawEditing && _hasText;
+    final bool actionActive = hasSelection || rawActive;
+    final String actionLabel;
+    if (_rawEditing) {
+      actionLabel = _hasText ? '分段选择，点选想去的一段' : '先粘贴攻略原文';
+    } else if (hasSelection) {
+      actionLabel = '拆成这一节（已选 $_selectedChars 字）';
+    } else {
+      actionLabel = '点选或左右滑过想拆出的文字';
+    }
     return WillPopScope(
       onWillPop: _handleWillPop,
       child: RzScaffold(
@@ -379,7 +458,7 @@ class _GuidePastePageState extends State<GuidePastePage> {
         title: _isAppend ? '继续添加地点' : '粘贴攻略文本',
         caption: _isAppend
             ? '已有 ${appendGuide?.sections.length ?? 0} 节 · 拆出的节会追加到「${appendGuide?.title ?? '攻略'}」末尾'
-            : '整段粘贴文字，划线选中想去的部分拆成一节节',
+            : '整段粘贴文字，点选想去的部分拆成一节节',
         body: Column(
           children: [
             Expanded(
@@ -405,48 +484,55 @@ class _GuidePastePageState extends State<GuidePastePage> {
                   const RzInfoNote(
                     tone: RzNoteTone.accent,
                     text:
-                        '整段粘贴攻略文字后，长按划线选中想去的一段，点下方「拆成这一节」；确认后这段文字会从原文移走，剩下的可以继续划线拆节。',
+                        '粘贴攻略原文后点下方「分段选择」，文字会分成一小段一小段；点一下选中想去的地方，按住左右滑过可以连选，再点「拆成这一节」确认名称和描述。',
                   ),
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: RzSectionTitle(
                           title: '攻略原文',
-                          subtitle: 'AI 生成的、网上找的攻略都可以直接整段粘贴',
+                          subtitle: _rawEditing
+                              ? 'AI 生成的、网上找的攻略都可以直接整段粘贴'
+                              : '分成了 ${_blocks.length} 段 · 点一下选中，按住左右滑过可连选',
                         ),
                       ),
-                      TextButton.icon(
-                        onPressed: _saving
-                            ? null
-                            : (_hasText ? _clearRawText : _pasteFromClipboard),
-                        icon: Icon(
-                          _hasText
-                              ? Icons.clear_all_rounded
-                              : Icons.content_paste_rounded,
-                          size: 17,
+                      if (_rawEditing)
+                        TextButton.icon(
+                          onPressed: _saving
+                              ? null
+                              : (_hasText
+                                  ? _clearRawText
+                                  : _pasteFromClipboard),
+                          icon: Icon(
+                            _hasText
+                                ? Icons.clear_all_rounded
+                                : Icons.content_paste_rounded,
+                            size: 17,
+                          ),
+                          label: Text(_hasText ? '清空' : '粘贴剪贴板'),
+                        )
+                      else
+                        TextButton.icon(
+                          onPressed: _saving ? null : _editRaw,
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: const Text('编辑原文'),
                         ),
-                        label: Text(_hasText ? '清空' : '粘贴剪贴板'),
-                      ),
                     ],
                   ),
-                  TextField(
-                    controller: _textCtrl,
-                    focusNode: _textFocus,
-                    onTap: () {
-                      // 单击重新放置光标时取消旧选区，底部按钮回到未选状态。
-                      if (_lastSelection != null) {
-                        _lastSelection = null;
-                        if (mounted) setState(() => _selectedChars = 0);
-                      }
-                    },
-                    minLines: 10,
-                    maxLines: null,
-                    keyboardType: TextInputType.multiline,
-                    decoration: const InputDecoration(
-                      hintText: '把攻略文字粘贴到这里，然后长按划线选择想去的一段…',
-                    ),
-                  ),
+                  if (_rawEditing)
+                    TextField(
+                      controller: _textCtrl,
+                      focusNode: _textFocus,
+                      minLines: 8,
+                      maxLines: null,
+                      keyboardType: TextInputType.multiline,
+                      decoration: const InputDecoration(
+                        hintText: '把攻略文字粘贴到这里，再点下方「分段选择」…',
+                      ),
+                    )
+                  else
+                    _buildBlocksArea(),
                   const SizedBox(height: 18),
                   Row(
                     children: [
@@ -468,18 +554,22 @@ class _GuidePastePageState extends State<GuidePastePage> {
                   if (_draft.isEmpty)
                     RzSheet(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 18),
+                        horizontal: 14,
+                        vertical: 18,
+                      ),
                       child: Row(
                         children: [
                           RzIconBadge(
-                            icon: Icons.content_cut_rounded,
+                            icon: Icons.auto_awesome_rounded,
                             size: 34,
                             color: AppTheme.faint,
                           ),
                           const SizedBox(width: 11),
                           Expanded(
                             child: Text(
-                              '还没有拆出内容。在上面的原文里长按划线选中一段文字试试。',
+                              _rawEditing
+                                  ? '还没有拆出内容。先在上面的原文框粘贴攻略文字，再点下方「分段选择」。'
+                                  : '还没有拆出内容。点选上面任一小块文字，再点下方「拆成这一节」。',
                               style: TextStyle(
                                 fontSize: 11.5,
                                 height: 1.5,
@@ -503,7 +593,7 @@ class _GuidePastePageState extends State<GuidePastePage> {
                 ],
               ),
             ),
-            // 操作区放在 body 内，键盘弹出时也会被顶在键盘上方，方便划选后直接拆节。
+            // 操作区放在 body 内，键盘弹出时也会被顶在键盘上方。
             Container(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
               decoration: BoxDecoration(
@@ -518,9 +608,9 @@ class _GuidePastePageState extends State<GuidePastePage> {
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size.fromHeight(46),
-                      primary: hasSelection ? AppTheme.primary : AppTheme.muted,
+                      primary: actionActive ? AppTheme.primary : AppTheme.muted,
                       side: BorderSide(
-                        color: hasSelection
+                        color: actionActive
                             ? AppTheme.primary.withOpacity(0.55)
                             : AppTheme.hairlineStrong,
                       ),
@@ -528,17 +618,17 @@ class _GuidePastePageState extends State<GuidePastePage> {
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    onPressed: _saving ? null : _splitSelection,
+                    onPressed: _saving
+                        ? null
+                        : (_rawEditing ? _startExplode : _splitSelected),
                     icon: Icon(
-                      Icons.content_cut_rounded,
+                      _rawEditing
+                          ? Icons.auto_awesome_rounded
+                          : Icons.content_cut_rounded,
                       size: 17,
-                      color: hasSelection ? AppTheme.primary : AppTheme.faint,
+                      color: actionActive ? AppTheme.primary : AppTheme.faint,
                     ),
-                    label: Text(
-                      hasSelection
-                          ? '拆成这一节（已选 $_selectedChars 字）'
-                          : '先在原文里划线选中一段文字',
-                    ),
+                    label: Text(actionLabel),
                   ),
                   const SizedBox(height: 8),
                   ElevatedButton.icon(
@@ -568,6 +658,137 @@ class _GuidePastePageState extends State<GuidePastePage> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 爆炸后的可选块区域：点一下选中/取消，按住左右滑过可连续选一段。
+  Widget _buildBlocksArea() {
+    if (_blocks.isEmpty) {
+      return RzSheet(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const RzIconBadge(
+                  icon: Icons.auto_awesome_rounded,
+                  size: 34,
+                  color: AppTheme.success,
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    '原文已经全部拆完。可以保存这 ${_draft.length} 节，或继续粘贴新的攻略文本。',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.5,
+                      color: AppTheme.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _saving ? null : _editRaw,
+              icon: const Icon(Icons.content_paste_rounded, size: 17),
+              label: const Text('粘贴 / 编辑原文'),
+            ),
+          ],
+        ),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 9, 12, 12),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _selected.isEmpty
+                      ? '点一下小块即可选中，按住左右滑过可连选多块'
+                      : '已选 ${_selected.length} 段 · $_selectedChars 字',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.4,
+                    fontWeight:
+                        _selected.isEmpty ? FontWeight.w400 : FontWeight.w600,
+                    color: _selected.isEmpty
+                        ? AppTheme.muted
+                        : AppTheme.primaryDeep,
+                  ),
+                ),
+              ),
+              if (_selected.isNotEmpty)
+                TextButton(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 30),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => setState(_selected.clear),
+                  child: const Text('取消选择'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          // 所有小块像「大爆炸」一样按阅读顺序流式排列，点选或左右滑过连选。
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            dragStartBehavior: DragStartBehavior.down,
+            onHorizontalDragStart: _onDragStart,
+            onHorizontalDragUpdate: _onDragUpdate,
+            onHorizontalDragEnd: (_) => _onDragEnd(),
+            onHorizontalDragCancel: _onDragEnd,
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var i = 0; i < _blocks.length; i++) _buildBlockChip(i),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBlockChip(int index) {
+    final block = _blocks[index];
+    final selected = _selected.contains(index);
+    return GestureDetector(
+      key: _blockKeys[index],
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _toggleBlock(index),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? AppTheme.primary : AppTheme.surfaceAlt,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? AppTheme.primary : AppTheme.hairline,
+            width: 1,
+          ),
+        ),
+        child: Text(
+          block.text,
+          style: TextStyle(
+            fontSize: 13,
+            height: 1.35,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            color: selected ? Colors.white : AppTheme.ink,
+          ),
         ),
       ),
     );

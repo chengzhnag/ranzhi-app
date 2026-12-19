@@ -409,7 +409,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     final count = store.loaded ? store.guides.length : 0;
     final subtitle = count > 0
         ? '$count 份攻略 · 把想去的地方拼成自己的行程'
-        : '粘贴攻略文字，划线挑出想去的地方';
+        : '粘贴攻略文字，点选想去的地方';
     return RzSheet(
       padding: EdgeInsets.zero,
       child: Material(

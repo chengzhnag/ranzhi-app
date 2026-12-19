@@ -194,7 +194,7 @@ class _GuideHomePageState extends State<GuideHomePage> {
           RzEmptyState(
             icon: Icons.map_outlined,
             title: '还没有攻略',
-            hint: '把 AI 生成或网上的攻略整段粘贴进来，\n划线挑出想去的地方，拼成自己的行程。',
+            hint: '把 AI 生成或网上的攻略整段粘贴进来，\n点选想去的地方，拼成自己的行程。',
           ),
           SizedBox(height: 18),
           Padding(

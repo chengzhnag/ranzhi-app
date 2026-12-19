@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ranzhi_app/features/travel_guides/data/guide_models.dart';
 import 'package:ranzhi_app/features/travel_guides/data/guide_store.dart';
+import 'package:ranzhi_app/features/travel_guides/data/guide_text_exploder.dart';
 import 'package:ranzhi_app/features/travel_guides/ui/guide_detail_page.dart';
 import 'package:ranzhi_app/features/travel_guides/ui/guide_home_page.dart';
 import 'package:ranzhi_app/features/travel_guides/ui/guide_image_preview_page.dart';
@@ -21,6 +22,34 @@ void main() {
     );
     expect(singleLong['name']!.length, 24);
     expect(singleLong['description'], startsWith('这是一个特别特别长的地点名称'));
+  });
+
+  test('原文爆炸分段：按行与句末标点切块，并支持移走选中块', () {
+    const raw = '第一天：西湖\n西湖断桥\n早上人少，适合拍照，走一圈约 1 小时。\n\n灵隐寺\n安静，适合慢慢走。';
+    final blocks = explodeGuideText(raw);
+    expect(blocks.map((b) => b.text).toList(), [
+      '第一天：西湖',
+      '西湖断桥',
+      '早上人少，适合拍照，走一圈约 1 小时。',
+      '灵隐寺',
+      '安静，适合慢慢走。',
+    ]);
+
+    final removed = removeGuideBlocks(raw, blocks.take(2));
+    expect(removed.contains('西湖断桥'), isFalse);
+    expect(removed, contains('早上人少，适合拍照，走一圈约 1 小时。'));
+    expect(removed, contains('灵隐寺'));
+
+    final two = explodeGuideText('第一天去西湖。第二天去灵隐寺！');
+    expect(two.map((b) => b.text).toList(), ['第一天去西湖。', '第二天去灵隐寺！']);
+
+    const longLine =
+        '上午先到断桥残雪拍照，然后沿着白堤慢慢走到孤山，中午在楼外楼附近吃饭，下午去灵隐寺和飞来峰，傍晚回湖滨看日落，晚上逛河坊街吃小吃。';
+    final longBlocks = explodeGuideText(longLine);
+    expect(longBlocks.length, greaterThan(1));
+    for (final b in longBlocks) {
+      expect(b.text.length, lessThanOrEqualTo(40));
+    }
   });
 
   test('备份合并：补齐缺失攻略，较新版本覆盖，较旧版本忽略', () async {
@@ -96,25 +125,31 @@ void main() {
     // 定位原文输入框（第二个 TextField：第一个是攻略名称）。
     final textFields = find.byType(TextField);
     expect(textFields, findsNWidgets(2));
-    final rawField = tester.widget<TextField>(textFields.at(1));
     const raw = '西湖断桥\n早上人少，适合拍照。\n\n灵隐寺\n安静，适合慢慢走。';
     await tester.enterText(textFields.at(1), raw);
     await tester.pump();
 
-    // 模拟长按划线选中第一段（「西湖断桥」+ 描述）。
-    final selectedEnd = raw.indexOf('\n\n灵隐寺');
-    rawField.controller!.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: selectedEnd,
-    );
-    await tester.pump();
+    // 点「分段选择」后原文爆炸成小块，不再依赖长按划线。
+    await tester.tap(find.text('分段选择，点选想去的一段'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget); // 只剩攻略名称输入框
+    expect(find.text('西湖断桥'), findsOneWidget);
+    expect(find.text('早上人少，适合拍照。'), findsOneWidget);
+    expect(find.text('灵隐寺'), findsOneWidget);
+    expect(find.textContaining('分成了 4 段'), findsOneWidget);
 
+    // 点选两块文字（地点名 + 描述）。
+    await tester.tap(find.text('西湖断桥'));
+    await tester.pump();
+    await tester.tap(find.text('早上人少，适合拍照。'));
+    await tester.pump();
+    expect(find.textContaining('已选 2 段'), findsOneWidget);
     final splitLabel = find.textContaining('拆成这一节（已选');
     expect(splitLabel, findsOneWidget);
     await tester.tap(splitLabel);
     await tester.pumpAndSettle();
 
-    // 底部弹出拆节面板（不用离开粘贴页）：默认名称与描述已按选区带出。
+    // 底部弹出拆节面板（不用离开粘贴页）：默认名称与描述已按所选小块带出。
     expect(find.text('拆出一节'), findsOneWidget);
     final sheetFields = find.descendant(
       of: find.byType(BottomSheet),
@@ -130,15 +165,15 @@ void main() {
       contains('早上人少'),
     );
 
-    // 确认拆出 -> 面板关闭回到粘贴页：草稿里有 1 节，原文里该段已被移走。
+    // 确认拆出 -> 面板关闭回到粘贴页：草稿里有 1 节，剩余文字仍以小块展示。
     await tester.tap(find.text('拆出此节'));
     await tester.pumpAndSettle();
     expect(find.byType(BottomSheet), findsNothing);
     expect(find.textContaining('已拆出的节（1）'), findsOneWidget);
-    expect(find.text('西湖断桥'), findsWidgets);
-    final remainField = tester.widget<TextField>(find.byType(TextField).at(1));
-    expect(remainField.controller!.text, contains('灵隐寺'));
-    expect(remainField.controller!.text.contains('西湖断桥'), isFalse);
+    expect(find.text('西湖断桥'), findsOneWidget); // 只剩草稿卡片里的名称
+    expect(find.text('灵隐寺'), findsOneWidget);
+    expect(find.textContaining('分成了 2 段'), findsOneWidget);
+    expect(find.text('安静，适合慢慢走。'), findsOneWidget);
 
     // 保存（原文还有剩余文字，确认后仍然保存）-> 进入攻略详情页。
     await tester.tap(find.textContaining('保存攻略'));
