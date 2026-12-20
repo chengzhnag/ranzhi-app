@@ -37,6 +37,7 @@ import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
 import java.util.Collections
+import java.util.LinkedHashSet
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -401,6 +402,12 @@ object CastSsdp {
             val dev = fetchDevice(loc) ?: continue
             val ctrl = (dev["controlUrl"] as? String).orEmpty()
             if (ctrl.isEmpty() || !seen.add(ctrl)) continue
+            // 把发现阶段读到的真实 serviceType 与全部候选控制端点交给 SOAP 层，
+            // 投屏时据此自适应选择电视真正支持的服务版本与端点，避免 Invalid Action。
+            val st = (dev["serviceType"] as? String).orEmpty()
+            val cands = (dev["controlUrls"] as? List<*>).orEmpty()
+                .mapNotNull { it as? String }
+            CastSoap.rememberDevice(ctrl, st, cands)
             out.add(dev)
         }
         return out
@@ -460,13 +467,18 @@ object CastSsdp {
                 val model = childText(dev, "modelName")?.trim().orEmpty()
                 if (name.isEmpty() && model.isEmpty()) continue
                 // 电视的 controlURL 常不规范（urn/uuid 等），历史上会让 URL() 抛 "no protocol"。
-                // 这里不因此丢弃设备，而是按优先级推导一个可用的 http(s) 控制地址，保证设备能被搜到。
-                val controlUrl = deriveControlUrl(location, base, service) ?: continue
+                // 这里不因此丢弃设备，而是推导一组候选 http(s) 控制地址，并读取电视声明的
+                // 真实 serviceType，投屏时逐个尝试，兼容 AVTransport:1/:2 与私有端点。
+                val serviceType = childText(service, "serviceType")?.trim().orEmpty()
+                val controlUrls = deriveControlUrls(location, base, service)
+                val controlUrl = controlUrls.firstOrNull() ?: continue
                 val map = mapOf(
                     "id" to udn.ifEmpty { controlUrl },
                     "name" to name.ifEmpty { model.ifEmpty { "电视" } },
                     "model" to model,
                     "controlUrl" to controlUrl,
+                    "serviceType" to serviceType,
+                    "controlUrls" to controlUrls,
                 )
                 val type = childText(dev, "deviceType").orEmpty()
                 if (type.contains("MediaRenderer", ignoreCase = true)) return map
@@ -520,15 +532,17 @@ object CastSsdp {
      *  3) 仍失败则用设备描述文档 location 的 origin + 常见默认路径兜底。
      * 只有连 location 都不是 http(s) 时才返回 null。
      */
-    private fun deriveControlUrl(
+    private fun deriveControlUrls(
         location: String,
         base: String,
         service: Element,
-    ): String? {
-        val raw = childText(service, "controlURL")?.trim().orEmpty()
+    ): List<String> {
+        val out = LinkedHashSet<String>()
+
         // 1) 标准解析（http(s) 绝对地址或以 base 拼接的相对路径）。
+        val raw = childText(service, "controlURL")?.trim().orEmpty()
         if (raw.isNotEmpty()) {
-            resolveUrl(base, raw)?.let { return it }
+            resolveUrl(base, raw)?.let { out.add(it) }
         }
         // 2) 借助同服务的其它 URL 推导：controlURL 填错，但 eventSubURL / SCPDURL 往往正常。
         val eventSub = childText(service, "eventSubURL")?.trim().orEmpty()
@@ -540,7 +554,7 @@ object CastSsdp {
                     "/control/",
                 )
                 if (!replaced.equals(ev, ignoreCase = true) && isHttpUrl(replaced)) {
-                    return replaced
+                    out.add(replaced)
                 }
             }
         }
@@ -551,13 +565,22 @@ object CastSsdp {
                 val withoutExt = scpdUrl.substringBeforeLast('.')
                 val dir = withoutExt.substringBeforeLast('/')
                 val leaf = withoutExt.substringAfterLast('/')
-                val candidate = "$dir/control/$leaf"
-                if (isHttpUrl(candidate)) return candidate
+                out.add("$dir/control/$leaf")
+                // 部分固件 SCPDURL 直接就是 /upnp/control/xxx 的同类目录。
+                out.add(scpdUrl)
             }
         }
-        // 3) 兜底：location 的 origin + 常见默认控制路径，保证设备至少能被搜到。
-        val origin = originOf(location) ?: return null
-        return "$origin/upnp/control/AVTransport1"
+        // 3) location 的 origin + 各家常见控制路径兜底，覆盖不规范描述。
+        originOf(location)?.let { origin ->
+            listOf(
+                "$origin/upnp/control/AVTransport1",
+                "$origin/upnp/control/AVTransport",
+                "$origin/AVTransport/control",
+                "$origin/upnp/AVTransport/control",
+                "$origin/upnp/control/avtransport",
+            ).forEach { out.add(it) }
+        }
+        return out.filter { isHttpUrl(it) }.toList()
     }
 
     private fun isHttpUrl(url: String): Boolean =
@@ -614,34 +637,117 @@ object CastSsdp {
 
 /** UPnP AVTransport 的 SOAP 指令封装。 */
 object CastSoap {
-    private const val SERVICE_TYPE = "urn:schemas-upnp-org:service:AVTransport:1"
+    private const val SERVICE_TYPE_V1 = "urn:schemas-upnp-org:service:AVTransport:1"
+    private const val SERVICE_TYPE_V2 = "urn:schemas-upnp-org:service:AVTransport:2"
+
+    /** 设备发现阶段登记的元信息：真实 serviceType + 候选控制端点。 */
+    private data class DeviceProfile(
+        val serviceTypes: List<String>,
+        val controlUrls: List<String>,
+    )
+
+    // 发现阶段缓存每台设备的元信息；key 为传给 Dart 的主 controlUrl。
+    private val profiles = ConcurrentHashMap<String, DeviceProfile>()
+
+    // 已验证成功的组合：controlUrl -> (可用端点, 可用 serviceType)，后续指令直接复用。
+    private val working = ConcurrentHashMap<String, Pair<String, String>>()
+
+    /** 电视声明的 serviceType 可能不规范；这里生成候选：真实值优先，再补 V1/V2。 */
+    private fun serviceTypeCandidates(real: String): List<String> {
+        val out = LinkedHashSet<String>()
+        if (real.isNotBlank()) out.add(real.trim())
+        out.add(SERVICE_TYPE_V1)
+        out.add(SERVICE_TYPE_V2)
+        return out.toList()
+    }
+
+    /** 登记设备元信息（发现阶段调用）。 */
+    fun rememberDevice(controlUrl: String, serviceType: String, controlUrls: List<String>) {
+        if (controlUrl.isBlank()) return
+        val urls = LinkedHashSet<String>()
+        urls.add(controlUrl)
+        controlUrls.forEach { if (isHttp(it)) urls.add(it) }
+        profiles[controlUrl] = DeviceProfile(
+            serviceTypeCandidates(serviceType),
+            urls.toList(),
+        )
+    }
+
+    private fun isHttp(url: String): Boolean =
+        url.startsWith("http://", true) || url.startsWith("https://", true)
 
     /** 校验控制地址必须是 http(s) 绝对地址，否则抛中文友好错误。 */
     private fun requireHttpUrl(controlUrl: String) {
-        val ok = controlUrl.startsWith("http://", ignoreCase = true) ||
-            controlUrl.startsWith("https://", ignoreCase = true)
-        if (!ok) {
+        if (!isHttp(controlUrl)) {
             throw IllegalStateException("电视的投屏地址无效，请重新搜索设备后重试")
         }
     }
 
+    /**
+     * 发送 SOAP 指令。优先复用已验证成功的 (端点, serviceType) 组合；
+     * 否则按候选端点 × 候选 serviceType 逐个尝试，直到某个返回成功且不含 SOAP fault。
+     * 这样即使电视声明 AVTransport:2 或端点推导有偏差，也能自动适配。
+     */
     @Throws(Exception::class)
     fun invoke(controlUrl: String, action: String, bodyInner: String): String {
-        // 防御：即使 UI 传入了异常地址，也在此拦截，避免底层抛 "no protocol"。
         requireHttpUrl(controlUrl)
+
+        working[controlUrl]?.let { pair ->
+            try {
+                return invokeOnce(pair.first, pair.second, action, bodyInner)
+            } catch (_: Exception) {
+                // 设备可能已重启/状态变化，缓存失效，下面重新探测。
+                working.remove(controlUrl)
+            }
+        }
+
+        val profile = profiles[controlUrl]
+        val urls = profile?.controlUrls?.let { listOf(controlUrl) + it.filter { u -> u != controlUrl } }
+            ?: listOf(controlUrl)
+        val types = profile?.serviceTypes ?: serviceTypeCandidates("")
+
+        var lastError: Exception? = null
+        var sawInvalidAction = false
+        for (url in urls) {
+            if (!isHttp(url)) continue
+            for (type in types) {
+                try {
+                    val result = invokeOnce(url, type, action, bodyInner)
+                    working[controlUrl] = Pair(url, type)
+                    return result
+                } catch (e: SoapInvalidAction) {
+                    sawInvalidAction = true
+                    lastError = e
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+        }
+        if (sawInvalidAction) {
+            throw IllegalStateException("电视不接受这个播放指令，请重新搜索设备后重试")
+        }
+        throw lastError ?: IllegalStateException("连接电视失败，请确认电视已开启投屏服务")
+    }
+
+    /** SOAP fault（UPnPError）时抛出，区分于网络错误，便于汇总提示。 */
+    private class SoapInvalidAction(message: String) : Exception(message)
+
+    /** 单次 SOAP 请求；返回正文，非 2xx 或含 UPnPError 时抛 SoapInvalidAction。 */
+    @Throws(Exception::class)
+    private fun invokeOnce(url: String, serviceType: String, action: String, bodyInner: String): String {
         val envelope = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
             "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
             "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +
-            "<s:Body><u:$action xmlns:u=\"$SERVICE_TYPE\">$bodyInner</u:$action></s:Body></s:Envelope>"
+            "<s:Body><u:$action xmlns:u=\"$serviceType\">$bodyInner</u:$action></s:Body></s:Envelope>"
         val bytes = envelope.toByteArray(Charsets.UTF_8)
-        val conn = URL(controlUrl).openConnection() as HttpURLConnection
+        val conn = URL(url).openConnection() as HttpURLConnection
         try {
-            conn.connectTimeout = 5000
-            conn.readTimeout = 6000
+            conn.connectTimeout = 3500
+            conn.readTimeout = 4500
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
-            conn.setRequestProperty("SOAPACTION", "\"$SERVICE_TYPE#$action\"")
+            conn.setRequestProperty("SOAPACTION", "\"$serviceType#$action\"")
             conn.setRequestProperty("Connection", "close")
             conn.setFixedLengthStreamingMode(bytes.size)
             conn.outputStream.use { it.write(bytes) }
@@ -649,8 +755,17 @@ object CastSoap {
             val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
+                val errCode = tagValue(text, "errorCode")
                 val desc = tagValue(text, "errorDescription") ?: "电视返回错误（$code）"
+                // 401 = Invalid Action，400/404/500 等也按 SOAP fault 处理，换下一个组合。
+                if (errCode != null || text.contains("UPnPError", ignoreCase = true)) {
+                    throw SoapInvalidAction(desc)
+                }
                 throw IllegalStateException(desc)
+            }
+            if (text.contains("UPnPError", ignoreCase = true)) {
+                val desc = tagValue(text, "errorDescription") ?: "电视拒绝了这个操作"
+                throw SoapInvalidAction(desc)
             }
             return text
         } finally {
