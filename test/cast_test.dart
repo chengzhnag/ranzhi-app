@@ -788,15 +788,43 @@ void main() {
       expect(r.ended, isFalse);
     });
 
-    test('电视上报滞后画面几秒时用本地计时补偿，App 不慢于画面', () {
+    test('电视上报为真相源：本地计时超前 2 秒也不让 App 抢跑（不再快 2 秒）', () {
       final r = resolveCastProgress(
-        tvPositionMs: 25000, // 电视上报滞后
+        tvPositionMs: 25000, // 电视上报的真实位置
         tvState: 'PLAYING',
         durationMs: 60000,
-        localElapsedMs: 28000, // 本地仅领先 3 秒，在容差内
+        localElapsedMs: 27000, // 本地计时因起播基准偏早而超前 2 秒
         justStarted: false,
       );
-      expect(r.positionMs, 28000); // 用本地计时补偿滞后
+      // 回归：旧策略会在容差内用本地计时 27000，导致 App 快 2 秒。
+      // 新策略只认电视上报，本地时钟只做有界平滑（此处 0），绝不再抢跑。
+      expect(r.positionMs, 25000);
+      expect(r.ended, isFalse);
+    });
+
+    test('有界平滑只在两次上报之间补间隙，且不超上限', () {
+      final r = resolveCastProgress(
+        tvPositionMs: 25000,
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 99000, // 本地计时严重失真，完全不能采信
+        justStarted: false,
+        smoothLeadMs: 800, // 距上次上报 800ms，本地时钟补的间隙
+      );
+      expect(r.positionMs, 25800); // 上报 + 有界平滑，与本地计时无关
+      expect(r.ended, isFalse);
+    });
+
+    test('起播保护窗内不叠加平滑增量，避免加载期抢跑', () {
+      final r = resolveCastProgress(
+        tvPositionMs: 0,
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 8000,
+        justStarted: true,
+        smoothLeadMs: 900,
+      );
+      expect(r.positionMs, 0); // 起播期报 0 就停在 0
       expect(r.ended, isFalse);
     });
 
@@ -941,6 +969,42 @@ void main() {
       // 点增大：乐观更新音量显示 42 -> 47。
       await tester.tap(find.text('增大'));
       await _pumpUntilIdle(tester);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
+    testWidgets('音量按钮可连续点击，连点不丢、按钮不禁用', (tester) async {
+      _mockNative(tester);
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1500);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const CastPlayerPage(
+            device: CastDevice(
+              id: 'dev-repeat',
+              name: '客厅电视',
+              controlUrl: 'http://192.168.1.2:49152/upnp/control/AVTransport1',
+              renderingControlUrl:
+                  'http://192.168.1.2:49152/upnp/control/RenderingControl1',
+            ),
+          ),
+        ),
+      );
+      await _pumpUntilIdle(tester);
+      // mock 初始音量 42，连点 3 次「增大」应累加到 57（42+5*3），
+      // 证明按钮在请求进行中仍可点、每次点击都不被丢弃。
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.text('增大'));
+        await tester.pump();
+      }
+      await _pumpUntilIdle(tester);
+      expect(find.text('57'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox());

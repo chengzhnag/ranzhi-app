@@ -56,11 +56,20 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
   int _tvVolume = 0; // 0-100
   bool _tvMuted = false;
   bool _volumeSupported = false; // 发现阶段是否解析到音量服务
-  bool _volumeBusy = false; // 音量调节中，避免连点
   String? _volumeError; // 音量不可用时的降级提示
+
+  // 音量请求串行：连点时按顺序把"每一次"调节都送到电视，既不丢也不乱序；
+  // UI 立即乐观反馈，按钮不再因请求中而变灰禁用。
+  Future<void> _volumeQueue = Future.value();
 
   // 进度拖动：拖动中显示临时进度，松手才真正 seek
   double? _scrubValue; // 非 null 表示正在拖动（0-1）
+
+  // 进度锚点：电视上报是位置真相源，本地时钟只做"两次上报之间"的有界平滑。
+  // 上报一变（或切源/seek）就重置锚点，本地时钟因此永远不会累积成固定偏差。
+  int _tvPosAnchorMs = -1; // 上次上报的位置锚点
+  int _tvPosAnchorAtMs = 0; // 锚点设定的本地时刻
+  int _tvAnchorSegmentMs = -1; // 锚点对应的片段基准（切源/seek 后自动重置）
 
   // 插播调度
   int _nextAdDueMs = 0; // 下次插播广告的时刻；0 表示还没开始计时
@@ -371,14 +380,28 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
       final elapsed = _segmentStartPosMs + (now - _segmentStartMs);
       final justStarted = now - _segmentStartMs < 1800;
 
-      // 电视上报的进度是真相源：加载期电视报 0 时 App 也停在 0，
-      // 不用本地计时覆盖，避免进度明显快于电视画面。
+      // 电视上报值一变（或切源/seek 让片段基准变化）就重置锚点：
+      // 本地时钟只负责填"两次上报之间"的空隙，上限 1 秒，绝不累积。
+      if (tvPositionMs >= 0 &&
+          (tvPositionMs != _tvPosAnchorMs ||
+              _segmentStartMs != _tvAnchorSegmentMs)) {
+        _tvPosAnchorMs = tvPositionMs;
+        _tvPosAnchorAtMs = now;
+        _tvAnchorSegmentMs = _segmentStartMs;
+      }
+      final smoothLeadMs = (!justStarted &&
+              tvPositionMs >= 0 &&
+              _tvPosAnchorAtMs > 0)
+          ? (now - _tvPosAnchorAtMs).clamp(0, 1000)
+          : 0;
+
       final resolved = resolveCastProgress(
         tvPositionMs: tvPositionMs,
         tvState: tvState,
         durationMs: dur,
         localElapsedMs: elapsed,
         justStarted: justStarted,
+        smoothLeadMs: smoothLeadMs,
       );
 
       setState(() {
@@ -440,48 +463,49 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
   }
 
   /// 音量加减（±step）；静音状态下按加减先解除静音。
-  Future<void> _adjustVolume(int step) async {
-    if (_volumeBusy || !_volumeSupported || _finished) return;
-    _volumeBusy = true;
+  ///
+  /// 每次点击立即乐观更新 UI（target 基于当前 _tvVolume 累加，连点不丢），
+  /// 真正的 SOAP 调用排队串行执行，避免并发乱序。按钮不再因请求中而变灰，
+  /// 用户可连续点「增大/减小」快速调到目标音量。
+  void _adjustVolume(int step) {
+    if (!_volumeSupported || _finished) return;
     final target = (_tvVolume + step).clamp(0, 100);
     final wasMuted = _tvMuted;
-    // 乐观更新，电视响应慢时 UI 即时反馈。
     setState(() {
       _tvVolume = target;
       if (wasMuted && step > 0) _tvMuted = false;
     });
-    try {
-      if (wasMuted) {
-        await CastNative.upnpSetMute(_controlUrl, false);
+    _volumeQueue = _volumeQueue.catchError((_) {}).then((_) async {
+      try {
+        if (wasMuted) {
+          await CastNative.upnpSetMute(_controlUrl, false);
+        }
+        await CastNative.upnpSetVolume(_controlUrl, target);
+      } on CastNativeException catch (e) {
+        _toast(e.message);
+        await _refreshVolume();
+      } catch (_) {
+        _toast('调节音量失败，请重试');
       }
-      await CastNative.upnpSetVolume(_controlUrl, target);
-    } on CastNativeException catch (e) {
-      _toast(e.message);
-      await _refreshVolume();
-    } catch (_) {
-      _toast('调节音量失败，请重试');
-    } finally {
-      _volumeBusy = false;
-    }
+    });
   }
 
-  /// 切换静音。
-  Future<void> _toggleMute() async {
-    if (_volumeBusy || !_volumeSupported || _finished) return;
-    _volumeBusy = true;
+  /// 切换静音（连点同样排队串行，UI 立即乐观反馈）。
+  void _toggleMute() {
+    if (!_volumeSupported || _finished) return;
     final next = !_tvMuted;
     setState(() => _tvMuted = next);
-    try {
-      await CastNative.upnpSetMute(_controlUrl, next);
-    } on CastNativeException catch (e) {
-      _toast(e.message);
-      setState(() => _tvMuted = !next);
-    } catch (_) {
-      _toast('设置静音失败，请重试');
-      setState(() => _tvMuted = !next);
-    } finally {
-      _volumeBusy = false;
-    }
+    _volumeQueue = _volumeQueue.catchError((_) {}).then((_) async {
+      try {
+        await CastNative.upnpSetMute(_controlUrl, next);
+      } on CastNativeException catch (e) {
+        _toast(e.message);
+        if (mounted) setState(() => _tvMuted = !next);
+      } catch (_) {
+        _toast('设置静音失败，请重试');
+        if (mounted) setState(() => _tvMuted = !next);
+      }
+    });
   }
 
   /// 进度拖动：松手时把电视 seek 到目标进度，并重置本地计时基准，
@@ -997,20 +1021,20 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
                           ? Icons.volume_off_rounded
                           : Icons.volume_mute_rounded,
                       label: _tvMuted ? '取消静音' : '静音',
-                      onTap: _volumeBusy ? null : _toggleMute,
+                      onTap: _finished ? null : _toggleMute,
                     ),
                     const SizedBox(width: 10),
                     _volumeButton(
                       icon: Icons.remove_rounded,
                       label: '减小',
-                      onTap: _volumeBusy ? null : () => _adjustVolume(-5),
+                      onTap: _finished ? null : () => _adjustVolume(-5),
                     ),
                     const SizedBox(width: 10),
                     _volumeButton(
                       icon: Icons.add_rounded,
                       label: '增大',
                       primary: true,
-                      onTap: _volumeBusy ? null : () => _adjustVolume(5),
+                      onTap: _finished ? null : () => _adjustVolume(5),
                     ),
                   ],
                 ),

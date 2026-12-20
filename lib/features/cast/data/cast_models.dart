@@ -306,49 +306,52 @@ class CastProgressResolution {
   });
 }
 
-/// 解析投屏进度：融合电视上报与本地计时，兼顾"抢跑"与"上报滞后"。
+/// 解析投屏进度：电视上报是位置的唯一真相源，本地时钟只做"两次上报之间"
+/// 的有界平滑，绝不拿本地绝对计时覆盖电视上报。
 ///
-/// - 起播保护窗（[justStarted]）内：电视可能仍在缓冲，信电视上报（含 0），
-///   防止 App 用本地时间覆盖加载期的 0 而快于画面；
-/// - 播放中且电视上报与本地计时差距在容差内：用本地计时，补偿部分国产电视
-///   GetPositionInfo 上报滞后画面数秒的问题，让 App 贴近真实画面；
-/// - 差距过大（本地抢跑，或电视暂停/跳变）：信电视上报，避免进度失真。
-/// - 电视完全未上报（[tvPositionMs] < 0）：用本地计时兜底。
+/// 背景（避免历史问题反复）：
+/// - 只信电视上报时，部分国产电视上报滞后画面，用户看到"电视快几秒"；
+/// - 改用本地计时补偿后，本地起播基准与画面起点对不齐，握手早一点就一直
+///   "快 2 秒"，且会随播放不断累积。
+/// 两者都没有稳定的绝对精度。因此这里不再让本地计时决定位置，而是：
+/// - 位置始终锚在电视上报 [tvPositionMs] 上；
+/// - 本地时钟仅提供 [smoothLeadMs]（距上次上报变化的有界增量，上限 1 秒），
+///   让进度条在两次上报之间平滑走动；上报值一变，调用方就把该增量清零重置。
+///   这样本地时钟永远无法累积成相对画面的固定偏差（不会快 2 秒），
+///   同时又能部分补偿电视上报的滞后（不会像纯上报那样慢几秒）。
+/// - 起播保护窗（[justStarted]）内不加平滑增量，加载期报 0 就停在 0 防抢跑。
+/// - 电视完全未上报（[tvPositionMs] < 0）：用本地计时兜底，避免进度条不动。
 ///
-/// 结束判断以电视为准（STOPPED 或进度到末尾），避免提前切断。
+/// 结束判断以电视上报为准（STOPPED 或上报进度到末尾），避免本地平滑提前切断。
 ///
-/// [localElapsedMs] 本地从起播基准算起的经过时长。
-/// [justStarted] 起播保护窗口。
+/// [localElapsedMs] 本地从起播基准算起的经过时长（仅电视不上报时兜底）。
+/// [smoothLeadMs] 距上次上报变化的有界本地增量（0-1000ms）。
 CastProgressResolution resolveCastProgress({
   required int tvPositionMs,
   required String tvState,
   required int durationMs,
   required int localElapsedMs,
   required bool justStarted,
+  int smoothLeadMs = 0,
 }) {
   late final int pos;
-  if (justStarted) {
-    // 起播保护窗内：电视可能仍在缓冲，信电视上报（含 0），防止加载期抢跑。
-    pos = tvPositionMs >= 0 ? tvPositionMs : 0;
-  } else if (tvPositionMs < 0) {
+  if (tvPositionMs >= 0) {
+    // 电视上报是真相源；本地时钟只提供有界平滑增量，起播保护窗内不加，
+    // 防止加载期报 0 时抢跑。
+    pos = justStarted ? tvPositionMs : tvPositionMs + (smoothLeadMs > 0 ? smoothLeadMs : 0);
+  } else {
     // 电视完全没上报进度：用本地计时兜底。
     pos = localElapsedMs;
-  } else {
-    // 播放中：部分国产电视的 GetPositionInfo 上报滞后画面数秒。
-    // 差距在容差内 → 用本地计时补偿上报滞后，让 App 贴近电视画面；
-    // 差距过大 → 本地抢跑或电视暂停/跳变，信电视上报，避免进度失真。
-    const toleranceMs = 5000;
-    final diff = localElapsedMs - tvPositionMs;
-    pos = diff.abs() <= toleranceMs ? localElapsedMs : tvPositionMs;
   }
   final clamped = durationMs > 0 && pos > durationMs ? durationMs : pos;
 
+  // 结束判断以电视上报为准（上报为 -1 时用 clamped 即本地兜底）。
+  final endBasis = tvPositionMs >= 0 ? tvPositionMs : clamped;
   var ended = false;
   if (!justStarted) {
     if (tvState == 'STOPPED' || tvState == 'NO_MEDIA_PRESENT') {
       ended = true;
-    } else if (durationMs > 0 && clamped >= durationMs - 1200) {
-      // clamped 在电视不报进度时就是本地计时，故本地兜底也能判结束。
+    } else if (durationMs > 0 && endBasis >= durationMs - 1200) {
       ended = true;
     }
   } else if (durationMs > 0 && localElapsedMs >= durationMs + 4000) {
