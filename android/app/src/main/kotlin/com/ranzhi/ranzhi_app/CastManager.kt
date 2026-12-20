@@ -563,15 +563,17 @@ object CastSsdp {
     private fun isHttpUrl(url: String): Boolean =
         url.startsWith("http://", true) || url.startsWith("https://", true)
 
-    private fun originOf(url: String): String? = try {
-        val u = URI(url)
-        val scheme = u.scheme?.lowercase(Locale.US) ?: return null
-        if (scheme != "http" && scheme != "https") return null
-        val host = u.host ?: return null
-        val port = u.port
-        if (port > 0) "$scheme://$host:$port" else "$scheme://$host"
-    } catch (_: Exception) {
-        null
+    private fun originOf(url: String): String? {
+        return try {
+            val u = URI(url)
+            val scheme = u.scheme?.lowercase(Locale.US) ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            val host = u.host ?: return null
+            val port = u.port
+            if (port > 0) "$scheme://$host:$port" else "$scheme://$host"
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**
