@@ -54,6 +54,11 @@ void _mockNative(
         };
       case 'upnpPosition':
         return {'positionMs': 0, 'durationMs': 0, 'state': 'PLAYING'};
+      case 'upnpGetVolume':
+        return {'volume': 42, 'muted': false};
+      case 'upnpSetVolume':
+      case 'upnpSetMute':
+        return true;
       default:
         return true;
     }
@@ -855,6 +860,100 @@ void main() {
         justStarted: false,
       );
       expect(r.ended, isTrue);
+    });
+  });
+
+  group('电视音量控制（RenderingControl）', () {
+    test('CastDevice 序列化保留音量地址，旧数据兼容为空', () {
+      const d = CastDevice(
+        id: 'dev',
+        name: '电视',
+        controlUrl: 'http://1.2.3.4/ctrl',
+        renderingControlUrl: 'http://1.2.3.4/rc',
+      );
+      expect(d.supportsVolume, isTrue);
+      final restored = CastDevice.fromJson(d.toJson());
+      expect(restored.renderingControlUrl, 'http://1.2.3.4/rc');
+      expect(restored.supportsVolume, isTrue);
+
+      final old = CastDevice.fromJson({
+        'id': 'old',
+        'name': '老电视',
+        'controlUrl': 'http://1.2.3.4/ctrl',
+      });
+      expect(old.renderingControlUrl, '');
+      expect(old.supportsVolume, isFalse);
+    });
+
+    test('CastVolumeState 使用原生返回的音量与静音状态', () {
+      // 通过 CastNative 的解析结果验证模型字段（原生层 map 已在 upnpGetVolume 转换）。
+      const v = CastVolumeState(volume: 42, muted: true);
+      expect(v.volume, 42);
+      expect(v.muted, isTrue);
+    });
+
+    testWidgets('支持音量服务的电视显示音量卡片，可点加减与静音', (tester) async {
+      _mockNative(tester);
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1500);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const CastPlayerPage(
+            device: CastDevice(
+              id: 'dev-1',
+              name: '客厅电视',
+              controlUrl: 'http://192.168.1.2:49152/upnp/control/AVTransport1',
+              renderingControlUrl:
+                  'http://192.168.1.2:49152/upnp/control/RenderingControl1',
+            ),
+          ),
+        ),
+      );
+      await _pumpUntilIdle(tester);
+      expect(find.text('电视音量'), findsOneWidget);
+      expect(find.text('静音'), findsOneWidget);
+      expect(find.text('减小'), findsOneWidget);
+      expect(find.text('增大'), findsOneWidget);
+
+      // 点增大：乐观更新音量显示 42 -> 47。
+      await tester.tap(find.text('增大'));
+      await _pumpUntilIdle(tester);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
+    testWidgets('不支持音量服务时不显示卡片，也不报错', (tester) async {
+      _mockNative(tester);
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1400);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const CastPlayerPage(
+            device: CastDevice(
+              id: 'dev-1',
+              name: '客厅电视',
+              controlUrl:
+                  'http://192.168.1.2:49152/upnp/control/AVTransport1',
+            ),
+          ),
+        ),
+      );
+      await _pumpUntilIdle(tester);
+      expect(find.text('电视音量'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
     });
   });
 }

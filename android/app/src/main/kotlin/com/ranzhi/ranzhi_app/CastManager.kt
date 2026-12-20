@@ -408,6 +408,14 @@ object CastSsdp {
             val cands = (dev["controlUrls"] as? List<*>).orEmpty()
                 .mapNotNull { it as? String }
             CastSoap.rememberDevice(ctrl, st, cands)
+            // 音量服务的控制地址与 AVTransport 不同，单独登记（key 用主控制地址）。
+            val rcUrl = (dev["renderingControlUrl"] as? String).orEmpty()
+            val rcType = (dev["renderingControlServiceType"] as? String).orEmpty()
+            val rcCands = (dev["renderingControlUrls"] as? List<*>).orEmpty()
+                .mapNotNull { it as? String }
+            if (rcUrl.isNotEmpty()) {
+                CastSoap.rememberRenderingControl(ctrl, rcUrl, rcType, rcCands)
+            }
             out.add(dev)
         }
         return out
@@ -472,14 +480,30 @@ object CastSsdp {
                 val serviceType = childText(service, "serviceType")?.trim().orEmpty()
                 val controlUrls = deriveControlUrls(location, base, service)
                 val controlUrl = controlUrls.firstOrNull() ?: continue
-                val map = mapOf(
-                    "id" to udn.ifEmpty { controlUrl },
-                    "name" to name.ifEmpty { model.ifEmpty { "电视" } },
-                    "model" to model,
-                    "controlUrl" to controlUrl,
-                    "serviceType" to serviceType,
-                    "controlUrls" to controlUrls,
-                )
+
+                // 音量控制属于独立的 RenderingControl 服务。能解析到就带上其地址，
+                // 解析不到（老电视/不规范固件）则不带，UI 层据此降级隐藏音量入口。
+                val rcService = findServiceByType(dev, "RenderingControl")
+                val rcUrls = rcService?.let {
+                    deriveControlUrls(location, base, it, "RenderingControl")
+                }.orEmpty()
+                val rcUrl = rcUrls.firstOrNull().orEmpty()
+                val rcType = rcService?.let {
+                    childText(it, "serviceType")?.trim().orEmpty()
+                }.orEmpty()
+
+                val map = HashMap<String, Any>()
+                map["id"] = udn.ifEmpty { controlUrl }
+                map["name"] = name.ifEmpty { model.ifEmpty { "电视" } }
+                map["model"] = model
+                map["controlUrl"] = controlUrl
+                map["serviceType"] = serviceType
+                map["controlUrls"] = controlUrls
+                if (rcUrl.isNotEmpty()) {
+                    map["renderingControlUrl"] = rcUrl
+                    map["renderingControlServiceType"] = rcType
+                    map["renderingControlUrls"] = rcUrls
+                }
                 val type = childText(dev, "deviceType").orEmpty()
                 if (type.contains("MediaRenderer", ignoreCase = true)) return map
                 if (fallback == null) fallback = map
@@ -502,7 +526,11 @@ object CastSsdp {
     }
 
     /** 找到设备里第一个 AVTransport 服务节点。 */
-    private fun findAvTransportService(dev: Element): Element? {
+    private fun findAvTransportService(dev: Element): Element? =
+        findServiceByType(dev, "AVTransport")
+
+    /** 找到设备里第一个 serviceType 含 [keyword] 的服务节点（如 AVTransport / RenderingControl）。 */
+    private fun findServiceByType(dev: Element, keyword: String): Element? {
         val children = dev.childNodes
         for (i in 0 until children.length) {
             val n = children.item(i)
@@ -516,7 +544,7 @@ object CastSsdp {
                 val s = sn as Element
                 if (s.localName != "service" && s.nodeName != "service") continue
                 val type = childText(s, "serviceType").orEmpty()
-                if (type.contains("AVTransport", ignoreCase = true)) return s
+                if (type.contains(keyword, ignoreCase = true)) return s
             }
         }
         return null
@@ -536,6 +564,7 @@ object CastSsdp {
         location: String,
         base: String,
         service: Element,
+        serviceName: String = "AVTransport",
     ): List<String> {
         val out = LinkedHashSet<String>()
 
@@ -580,11 +609,11 @@ object CastSsdp {
         // 3) location 的 origin + 各家常见控制路径兜底，覆盖不规范描述。
         originOf(location)?.let { origin ->
             listOf(
-                "$origin/upnp/control/AVTransport1",
-                "$origin/upnp/control/AVTransport",
-                "$origin/AVTransport/control",
-                "$origin/upnp/AVTransport/control",
-                "$origin/upnp/control/avtransport",
+                "$origin/upnp/control/${serviceName}1",
+                "$origin/upnp/control/$serviceName",
+                "$origin/$serviceName/control",
+                "$origin/upnp/$serviceName/control",
+                "$origin/upnp/control/${serviceName.lowercase(Locale.US)}",
             ).forEach { out.add(it) }
         }
         return out.filter { isHttpUrl(it) }.toList()
@@ -684,6 +713,8 @@ object CastSsdp {
 object CastSoap {
     private const val SERVICE_TYPE_V1 = "urn:schemas-upnp-org:service:AVTransport:1"
     private const val SERVICE_TYPE_V2 = "urn:schemas-upnp-org:service:AVTransport:2"
+    private const val RC_TYPE_V1 = "urn:schemas-upnp-org:service:RenderingControl:1"
+    private const val RC_TYPE_V2 = "urn:schemas-upnp-org:service:RenderingControl:2"
 
     /** 设备发现阶段登记的元信息：真实 serviceType + 候选控制端点。 */
     private data class DeviceProfile(
@@ -697,6 +728,11 @@ object CastSoap {
     // 已验证成功的组合：controlUrl -> (可用端点, 可用 serviceType)，后续指令直接复用。
     private val working = ConcurrentHashMap<String, Pair<String, String>>()
 
+    // 音量（RenderingControl）是独立服务，端点/服务类型都与 AVTransport 不同，
+    // 单独缓存，避免与播放指令的 working 串味。key 用 AVTransport 主 controlUrl。
+    private val rcProfiles = ConcurrentHashMap<String, DeviceProfile>()
+    private val rcWorking = ConcurrentHashMap<String, Pair<String, String>>()
+
     /** 电视声明的 serviceType 可能不规范；这里生成候选：真实值优先，再补 V1/V2。 */
     private fun serviceTypeCandidates(real: String): List<String> {
         val out = LinkedHashSet<String>()
@@ -704,6 +740,32 @@ object CastSoap {
         out.add(SERVICE_TYPE_V1)
         out.add(SERVICE_TYPE_V2)
         return out.toList()
+    }
+
+    /** 音量服务类型候选：真实值优先，再补 RenderingControl V1/V2。 */
+    private fun rcServiceTypeCandidates(real: String): List<String> {
+        val out = LinkedHashSet<String>()
+        if (real.isNotBlank()) out.add(real.trim())
+        out.add(RC_TYPE_V1)
+        out.add(RC_TYPE_V2)
+        return out.toList()
+    }
+
+    /** 登记音量服务元信息（发现阶段调用，key 用 AVTransport 主控制地址）。 */
+    fun rememberRenderingControl(
+        avControlUrl: String,
+        rcUrl: String,
+        serviceType: String,
+        controlUrls: List<String>,
+    ) {
+        if (avControlUrl.isBlank() || rcUrl.isBlank()) return
+        val urls = LinkedHashSet<String>()
+        urls.add(rcUrl)
+        controlUrls.forEach { if (isHttp(it)) urls.add(it) }
+        rcProfiles[avControlUrl] = DeviceProfile(
+            rcServiceTypeCandidates(serviceType),
+            urls.toList(),
+        )
     }
 
     /** 登记设备元信息（发现阶段调用）。 */
@@ -772,6 +834,103 @@ object CastSoap {
             throw IllegalStateException("电视不接受这个播放指令，请重新搜索设备后重试")
         }
         throw lastError ?: IllegalStateException("连接电视失败，请确认电视已开启投屏服务")
+    }
+
+    /**
+     * 音量服务（RenderingControl）的 SOAP 调用。与 AVTransport 用独立的 profile/working
+     * 缓存，避免端点串味。若发现阶段没登记过该设备，则尝试按 AVTransport 主地址推导
+     * RenderingControl 端点；仍失败则抛出异常，让 UI 层降级。
+     */
+    @Throws(Exception::class)
+    private fun invokeRendering(avControlUrl: String, action: String, bodyInner: String): String {
+        requireHttpUrl(avControlUrl)
+
+        rcWorking[avControlUrl]?.let { pair ->
+            try {
+                return invokeOnce(pair.first, pair.second, action, bodyInner)
+            } catch (_: Exception) {
+                rcWorking.remove(avControlUrl)
+            }
+        }
+
+        val profile = rcProfiles[avControlUrl]
+        val urls = profile?.controlUrls?.toList()
+            ?: deriveRenderingUrlsFallback(avControlUrl)
+        val types = profile?.serviceTypes ?: rcServiceTypeCandidates("")
+
+        var lastError: Exception? = null
+        for (url in urls) {
+            if (!isHttp(url)) continue
+            for (type in types) {
+                try {
+                    val result = invokeOnce(url, type, action, bodyInner)
+                    rcWorking[avControlUrl] = Pair(url, type)
+                    return result
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("这台电视不支持音量调节")
+    }
+
+    /** 未登记时按 AVTransport 主地址推导 RenderingControl 常见端点。 */
+    private fun deriveRenderingUrlsFallback(avControlUrl: String): List<String> {
+        val origin = try {
+            val u = URI(avControlUrl)
+            val port = if (u.port > 0) ":${u.port}" else ""
+            "${u.scheme}://${u.host}$port"
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return listOf(
+            "$origin/upnp/control/RenderingControl1",
+            "$origin/upnp/control/RenderingControl",
+            "$origin/RenderingControl/control",
+            "$origin/upnp/RenderingControl/control",
+        )
+    }
+
+    /** 读取电视音量：返回 0-100 的当前音量与是否静音。 */
+    fun getVolume(avControlUrl: String, out: MutableMap<String, Any>) {
+        val xml = invokeRendering(
+            avControlUrl,
+            "GetVolume",
+            "<InstanceID>0</InstanceID><Channel>Master</Channel>",
+        )
+        val vol = tagValue(xml, "CurrentVolume")?.toIntOrNull()
+        out["volume"] = (vol ?: 0).coerceIn(0, 100)
+        var muted = false
+        try {
+            val muteXml = invokeRendering(
+                avControlUrl,
+                "GetMute",
+                "<InstanceID>0</InstanceID><Channel>Master</Channel>",
+            )
+            muted = tagValue(muteXml, "CurrentMute") == "1"
+        } catch (_: Exception) {
+        }
+        out["muted"] = muted
+    }
+
+    /** 设置电视音量（0-100）。 */
+    fun setVolume(avControlUrl: String, volume: Int) {
+        val v = volume.coerceIn(0, 100)
+        invokeRendering(
+            avControlUrl,
+            "SetVolume",
+            "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>$v</DesiredVolume>",
+        )
+    }
+
+    /** 设置电视静音。 */
+    fun setMute(avControlUrl: String, mute: Boolean) {
+        val m = if (mute) "1" else "0"
+        invokeRendering(
+            avControlUrl,
+            "SetMute",
+            "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredMute>$m</DesiredMute>",
+        )
     }
 
     /** SOAP fault（UPnPError）时抛出，区分于网络错误，便于汇总提示。 */
@@ -1187,6 +1346,35 @@ object CastManager {
                 val m = HashMap<String, Any>()
                 CastSoap.getPosition(c, m)
                 m
+            }
+            "upnpGetVolume" -> withControl(call, result) { c ->
+                val m = HashMap<String, Any>()
+                CastSoap.getVolume(c, m)
+                m
+            }
+            "upnpSetVolume" -> {
+                val control = call.argument<String>("controlUrl") ?: ""
+                val volume = (call.argument<Number>("volume") ?: 0).toInt()
+                if (control.isBlank()) {
+                    result.error("BAD_ARGS", "缺少电视控制地址", null)
+                    return
+                }
+                runAsync(result) {
+                    CastSoap.setVolume(control, volume)
+                    true
+                }
+            }
+            "upnpSetMute" -> {
+                val control = call.argument<String>("controlUrl") ?: ""
+                val mute = call.argument<Boolean>("mute") ?: false
+                if (control.isBlank()) {
+                    result.error("BAD_ARGS", "缺少电视控制地址", null)
+                    return
+                }
+                runAsync(result) {
+                    CastSoap.setMute(control, mute)
+                    true
+                }
             }
             "probeVideo" -> {
                 val source = call.argument<String>("source") ?: ""

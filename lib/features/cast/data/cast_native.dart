@@ -230,6 +230,53 @@ class CastNative {
     }
   }
 
+  /// 读取电视音量（0-100）与静音状态。电视不支持时抛异常，由 UI 降级。
+  static Future<CastVolumeState> upnpGetVolume(String controlUrl) async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+        'upnpGetVolume',
+        {'controlUrl': controlUrl},
+      );
+      if (res == null) return const CastVolumeState();
+      return CastVolumeState(
+        volume: _asInt(res['volume']).clamp(0, 100),
+        muted: res['muted'] == true,
+      );
+    } on PlatformException catch (e) {
+      throw CastNativeException(_describe(e, '这台电视不支持音量调节'));
+    } on MissingPluginException {
+      throw const CastNativeException('当前设备不支持投屏');
+    }
+  }
+
+  /// 设置电视音量（0-100）。
+  static Future<void> upnpSetVolume(String controlUrl, int volume) async {
+    try {
+      await _channel.invokeMethod<bool>('upnpSetVolume', {
+        'controlUrl': controlUrl,
+        'volume': volume.clamp(0, 100),
+      });
+    } on PlatformException catch (e) {
+      throw CastNativeException(_describe(e, '调节电视音量失败'));
+    } on MissingPluginException {
+      throw const CastNativeException('当前设备不支持投屏');
+    }
+  }
+
+  /// 设置电视静音。
+  static Future<void> upnpSetMute(String controlUrl, bool mute) async {
+    try {
+      await _channel.invokeMethod<bool>('upnpSetMute', {
+        'controlUrl': controlUrl,
+        'mute': mute,
+      });
+    } on PlatformException catch (e) {
+      throw CastNativeException(_describe(e, '设置电视静音失败'));
+    } on MissingPluginException {
+      throw const CastNativeException('当前设备不支持投屏');
+    }
+  }
+
   static int _asInt(dynamic v) {
     if (v is num) return v.toInt();
     if (v is String) return int.tryParse(v) ?? 0;

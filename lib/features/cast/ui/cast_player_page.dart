@@ -52,6 +52,16 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
   bool _dimmed = false;
   String? _note; // 本次投屏中的提示（如不支持续播）
 
+  // 电视音量（RenderingControl）
+  int _tvVolume = 0; // 0-100
+  bool _tvMuted = false;
+  bool _volumeSupported = false; // 发现阶段是否解析到音量服务
+  bool _volumeBusy = false; // 音量调节中，避免连点
+  String? _volumeError; // 音量不可用时的降级提示
+
+  // 进度拖动：拖动中显示临时进度，松手才真正 seek
+  double? _scrubValue; // 非 null 表示正在拖动（0-1）
+
   // 插播调度
   int _nextAdDueMs = 0; // 下次插播广告的时刻；0 表示还没开始计时
   int? _resumeVideoIndex;
@@ -104,6 +114,9 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
       setState(() => _starting = false);
       _ticker?.cancel();
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
+      // 音量是独立服务：发现阶段有 RC 地址才尝试读取；读取失败则降级隐藏入口。
+      _volumeSupported = widget.device.supportsVolume;
+      if (_volumeSupported) await _refreshVolume();
     } catch (e) {
       if (_disposed) return;
       await _teardown();
@@ -397,6 +410,103 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
     }
   }
 
+  /// 读取电视音量；失败则隐藏入口并给出降级提示，不影响投屏。
+  Future<void> _refreshVolume() async {
+    try {
+      final v = await CastNative.upnpGetVolume(_controlUrl);
+      if (_disposed || !mounted) return;
+      setState(() {
+        _tvVolume = v.volume;
+        _tvMuted = v.muted;
+        _volumeError = null;
+      });
+    } on CastNativeException catch (e) {
+      if (_disposed || !mounted) return;
+      setState(() {
+        _volumeSupported = false;
+        _volumeError = e.message;
+      });
+    } catch (_) {
+      if (_disposed || !mounted) return;
+      setState(() {
+        _volumeSupported = false;
+        _volumeError = '这台电视不支持音量调节，请用电视遥控器';
+      });
+    }
+  }
+
+  /// 音量加减（±step）；静音状态下按加减先解除静音。
+  Future<void> _adjustVolume(int step) async {
+    if (_volumeBusy || !_volumeSupported || _finished) return;
+    _volumeBusy = true;
+    final target = (_tvVolume + step).clamp(0, 100);
+    final wasMuted = _tvMuted;
+    // 乐观更新，电视响应慢时 UI 即时反馈。
+    setState(() {
+      _tvVolume = target;
+      if (wasMuted && step > 0) _tvMuted = false;
+    });
+    try {
+      if (wasMuted) {
+        await CastNative.upnpSetMute(_controlUrl, false);
+      }
+      await CastNative.upnpSetVolume(_controlUrl, target);
+    } on CastNativeException catch (e) {
+      _toast(e.message);
+      await _refreshVolume();
+    } catch (_) {
+      _toast('调节音量失败，请重试');
+    } finally {
+      _volumeBusy = false;
+    }
+  }
+
+  /// 切换静音。
+  Future<void> _toggleMute() async {
+    if (_volumeBusy || !_volumeSupported || _finished) return;
+    _volumeBusy = true;
+    final next = !_tvMuted;
+    setState(() => _tvMuted = next);
+    try {
+      await CastNative.upnpSetMute(_controlUrl, next);
+    } on CastNativeException catch (e) {
+      _toast(e.message);
+      setState(() => _tvMuted = !next);
+    } catch (_) {
+      _toast('设置静音失败，请重试');
+      setState(() => _tvMuted = !next);
+    } finally {
+      _volumeBusy = false;
+    }
+  }
+
+  /// 进度拖动：松手时把电视 seek 到目标进度，并重置本地计时基准，
+  /// 保持进度与电视对齐（与 v1.13.9 的对齐逻辑一致）。
+  Future<void> _commitScrub(double value) async {
+    if (_busy || _finished || _durationMs <= 0) {
+      setState(() => _scrubValue = null);
+      return;
+    }
+    final targetMs = (value * _durationMs).round().clamp(0, _durationMs);
+    setState(() => _scrubValue = null);
+    _busy = true;
+    try {
+      await CastNative.upnpSeek(_controlUrl, targetMs);
+      if (_disposed || !mounted) return;
+      setState(() {
+        _positionMs = targetMs;
+        _segmentStartPosMs = targetMs;
+        _segmentStartMs = _now();
+      });
+    } on CastNativeException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast('跳转进度失败，请重试');
+    } finally {
+      _busy = false;
+    }
+  }
+
   Future<void> _togglePause() async {
     if (_busy || _finished || _starting) return;
     final wantPause = !_paused;
@@ -669,6 +779,11 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
     final progress = _durationMs > 0
         ? (_positionMs / _durationMs).clamp(0.0, 1.0).toDouble()
         : 0.0;
+    // 拖动时显示临时进度，松手后回到电视真实进度。
+    final shownProgress = _scrubValue ?? progress;
+    final shownPositionMs = _scrubValue != null && _durationMs > 0
+        ? (_scrubValue! * _durationMs).round()
+        : _positionMs;
     final themeColor = _isAd ? AppTheme.warn : AppTheme.primary;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
@@ -710,21 +825,37 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
                   letterSpacing: -0.1,
                 ),
               ),
-              const SizedBox(height: 14),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 6,
-                  backgroundColor: AppTheme.hairline,
-                  valueColor: AlwaysStoppedAnimation<Color>(themeColor),
+              const SizedBox(height: 12),
+              // 可拖动进度条：拖动中显示临时位置，松手才让电视 seek。
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  activeTrackColor: themeColor,
+                  inactiveTrackColor: AppTheme.hairline,
+                  thumbColor: themeColor,
+                  overlayColor: themeColor.withOpacity(0.16),
+                  trackHeight: 4,
+                  thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 8, pressedElevation: 4),
+                  overlayShape:
+                      const RoundSliderOverlayShape(overlayRadius: 18),
+                ),
+                child: Slider(
+                  value: shownProgress,
+                  min: 0,
+                  max: 1,
+                  divisions: _durationMs > 0 ? 100 : null,
+                  onChanged: (_busy || _durationMs <= 0 || _finished)
+                      ? null
+                      : (v) => setState(() => _scrubValue = v),
+                  onChangeEnd: (_busy || _durationMs <= 0 || _finished)
+                      ? null
+                      : _commitScrub,
                 ),
               ),
-              const SizedBox(height: 6),
               Row(
                 children: [
                   Text(
-                    formatCastDuration(_positionMs),
+                    formatCastDuration(shownPositionMs),
                     style: TextStyle(
                       fontSize: 11,
                       color: AppTheme.muted,
@@ -822,6 +953,71 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
         ),
         const SizedBox(height: 14),
 
+        // ── 电视音量（RenderingControl）──
+        if (_volumeSupported)
+          RzSheet(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.volume_up_rounded,
+                        size: 16, color: AppTheme.primary),
+                    const SizedBox(width: 6),
+                    Text(
+                      '电视音量',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.ink,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      _tvMuted ? '已静音' : '$_tvVolume',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.muted,
+                        fontFeatures: AppTheme.tabular,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    _volumeButton(
+                      icon: _tvMuted
+                          ? Icons.volume_off_rounded
+                          : Icons.volume_mute_rounded,
+                      label: _tvMuted ? '取消静音' : '静音',
+                      onTap: _volumeBusy ? null : _toggleMute,
+                    ),
+                    const SizedBox(width: 10),
+                    _volumeButton(
+                      icon: Icons.remove_rounded,
+                      label: '减小',
+                      onTap: _volumeBusy ? null : () => _adjustVolume(-5),
+                    ),
+                    const SizedBox(width: 10),
+                    _volumeButton(
+                      icon: Icons.add_rounded,
+                      label: '增大',
+                      primary: true,
+                      onTap: _volumeBusy ? null : () => _adjustVolume(5),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else if (_volumeError != null)
+          RzInfoNote(tone: RzNoteTone.neutral, text: _volumeError!),
+
+        const SizedBox(height: 14),
+
         // ── 息屏播放 ──
         RzSheet(
           padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
@@ -915,6 +1111,49 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 音量按钮：最小 44px 触控高度，主按钮用主题色填充。
+  Widget _volumeButton({
+    required IconData icon,
+    required String label,
+    VoidCallback? onTap,
+    bool primary = false,
+  }) {
+    final enabled = onTap != null;
+    final fg = primary
+        ? Colors.white
+        : (enabled ? AppTheme.ink : AppTheme.faint);
+    return Expanded(
+      child: SizedBox(
+        height: 46,
+        child: Material(
+          color: primary
+              ? (enabled ? AppTheme.primary : AppTheme.primary.withOpacity(0.4))
+              : AppTheme.surfaceAlt,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 18, color: fg),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                  ),
+                ),
+              ],
             ),
           ),
         ),

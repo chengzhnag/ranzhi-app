@@ -229,18 +229,27 @@ class CastDevice {
   final String model;
   final String controlUrl;
 
+  /// 电视 RenderingControl 服务的控制地址；为空表示这台电视未声明音量服务。
+  /// 音量指令仍走 controlUrl（原生层据此查 RC 端点），此字段仅用于 UI 判断是否显示音量入口。
+  final String renderingControlUrl;
+
   const CastDevice({
     required this.id,
     required this.name,
     this.model = '',
     required this.controlUrl,
+    this.renderingControlUrl = '',
   });
+
+  /// 是否支持调节电视音量（发现阶段是否解析到 RenderingControl 服务）。
+  bool get supportsVolume => renderingControlUrl.isNotEmpty;
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'model': model,
         'controlUrl': controlUrl,
+        'renderingControlUrl': renderingControlUrl,
       };
 
   factory CastDevice.fromJson(Map<String, dynamic> json) {
@@ -249,6 +258,8 @@ class CastDevice {
       name: (json['name'] ?? '').toString(),
       model: (json['model'] ?? '').toString(),
       controlUrl: (json['controlUrl'] ?? '').toString(),
+      // 兼容旧数据：没有该字段时为空，UI 会隐藏音量入口。
+      renderingControlUrl: (json['renderingControlUrl'] ?? '').toString(),
     );
   }
 }
@@ -275,6 +286,14 @@ class CastPlaybackPosition {
     this.durationMs = 0,
     this.state = '',
   });
+}
+
+/// 电视当前音量状态（UPnP RenderingControl GetVolume / GetMute）。
+class CastVolumeState {
+  final int volume; // 0-100
+  final bool muted;
+
+  const CastVolumeState({this.volume = 0, this.muted = false});
 }
 
 /// 进度解析结果：本轮应展示的位置 + 当前片段是否已播完。
