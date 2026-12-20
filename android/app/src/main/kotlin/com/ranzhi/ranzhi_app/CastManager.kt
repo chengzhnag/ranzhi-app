@@ -454,12 +454,14 @@ object CastSsdp {
             var fallback: Map<String, Any>? = null
             for (i in 0 until devices.length) {
                 val dev = devices.item(i) as? Element ?: continue
-                val control = findAvTransportControl(dev) ?: continue
+                val service = findAvTransportService(dev) ?: continue
                 val name = childText(dev, "friendlyName")?.trim().orEmpty()
                 val udn = childText(dev, "UDN")?.trim().orEmpty()
                 val model = childText(dev, "modelName")?.trim().orEmpty()
                 if (name.isEmpty() && model.isEmpty()) continue
-                val controlUrl = resolveUrl(base, control) ?: continue
+                // 电视的 controlURL 常不规范（urn/uuid 等），历史上会让 URL() 抛 "no protocol"。
+                // 这里不因此丢弃设备，而是按优先级推导一个可用的 http(s) 控制地址，保证设备能被搜到。
+                val controlUrl = deriveControlUrl(location, base, service) ?: continue
                 val map = mapOf(
                     "id" to udn.ifEmpty { controlUrl },
                     "name" to name.ifEmpty { model.ifEmpty { "电视" } },
@@ -487,7 +489,8 @@ object CastSsdp {
         return null
     }
 
-    private fun findAvTransportControl(dev: Element): String? {
+    /** 找到设备里第一个 AVTransport 服务节点。 */
+    private fun findAvTransportService(dev: Element): Element? {
         val children = dev.childNodes
         for (i in 0 until children.length) {
             val n = children.item(i)
@@ -501,18 +504,74 @@ object CastSsdp {
                 val s = sn as Element
                 if (s.localName != "service" && s.nodeName != "service") continue
                 val type = childText(s, "serviceType").orEmpty()
-                if (type.contains("AVTransport", ignoreCase = true)) {
-                    val ctrl = childText(s, "controlURL")?.trim()
-                    // 过滤非标准值：正常 controlURL 是 http(s) 或以 / 开头的相对路径。
-                    // urn:... 之类不是有效控制端点，跳过以免后续 URL() 抛 no protocol。
-                    if (!ctrl.isNullOrEmpty() &&
-                        !ctrl.startsWith("urn:", ignoreCase = true) &&
-                        !ctrl.startsWith("uuid:", ignoreCase = true)
-                    ) return ctrl
-                }
+                if (type.contains("AVTransport", ignoreCase = true)) return s
             }
         }
         return null
+    }
+
+    /**
+     * 推导 AVTransport 控制地址。
+     *
+     * 部分电视固件不规范，controlURL 可能是 urn:/uuid: 之类非 http 值（历史上
+     * 让 URL() 抛 "no protocol"）。这里绝不因控制地址不规范而丢弃设备，而是：
+     *  1) 先用标准规则解析 controlURL；
+     *  2) 失败时借助同服务的 SCPDURL / eventSubURL（通常仍合法）推导控制路径；
+     *  3) 仍失败则用设备描述文档 location 的 origin + 常见默认路径兜底。
+     * 只有连 location 都不是 http(s) 时才返回 null。
+     */
+    private fun deriveControlUrl(
+        location: String,
+        base: String,
+        service: Element,
+    ): String? {
+        val raw = childText(service, "controlURL")?.trim().orEmpty()
+        // 1) 标准解析（http(s) 绝对地址或以 base 拼接的相对路径）。
+        if (raw.isNotEmpty()) {
+            resolveUrl(base, raw)?.let { return it }
+        }
+        // 2) 借助同服务的其它 URL 推导：controlURL 填错，但 eventSubURL / SCPDURL 往往正常。
+        val eventSub = childText(service, "eventSubURL")?.trim().orEmpty()
+        if (eventSub.isNotEmpty()) {
+            resolveUrl(base, eventSub)?.let { ev ->
+                // 常见约定：/upnp/event/AVTransport1 -> /upnp/control/AVTransport1
+                val replaced = ev.replace(
+                    Regex("/event/", RegexOption.IGNORE_CASE),
+                    "/control/",
+                )
+                if (!replaced.equals(ev, ignoreCase = true) && isHttpUrl(replaced)) {
+                    return replaced
+                }
+            }
+        }
+        val scpd = childText(service, "SCPDURL")?.trim().orEmpty()
+        if (scpd.isNotEmpty()) {
+            resolveUrl(base, scpd)?.let { scpdUrl ->
+                // 常见约定：/upnp/AVTransport1.xml -> /upnp/control/AVTransport1
+                val withoutExt = scpdUrl.substringBeforeLast('.')
+                val dir = withoutExt.substringBeforeLast('/')
+                val leaf = withoutExt.substringAfterLast('/')
+                val candidate = "$dir/control/$leaf"
+                if (isHttpUrl(candidate)) return candidate
+            }
+        }
+        // 3) 兜底：location 的 origin + 常见默认控制路径，保证设备至少能被搜到。
+        val origin = originOf(location) ?: return null
+        return "$origin/upnp/control/AVTransport1"
+    }
+
+    private fun isHttpUrl(url: String): Boolean =
+        url.startsWith("http://", true) || url.startsWith("https://", true)
+
+    private fun originOf(url: String): String? = try {
+        val u = URI(url)
+        val scheme = u.scheme?.lowercase(Locale.US) ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = u.host ?: return null
+        val port = u.port
+        if (port > 0) "$scheme://$host:$port" else "$scheme://$host"
+    } catch (_: Exception) {
+        null
     }
 
     /**
