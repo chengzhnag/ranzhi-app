@@ -306,17 +306,19 @@ class CastProgressResolution {
   });
 }
 
-/// 解析投屏进度：电视上报的进度是唯一真相源。
+/// 解析投屏进度：融合电视上报与本地计时，兼顾"抢跑"与"上报滞后"。
 ///
-/// 关键：电视收到 Play 后常有数秒加载，期间 GetPositionInfo 仍返回 0。
-/// 若用本地时间覆盖这个 0，App 进度会明显快于电视画面。因此：
-/// - 电视上报正进度（tvPositionMs > 0）→ 完全信任电视；
-/// - 电视未上报（tvPositionMs < 0，或加载期报 0）→ 才用本地计时兜底；
-/// - 结束判断同理，只有电视不报进度时才用本地时间兜底，避免提前切断。
+/// - 起播保护窗（[justStarted]）内：电视可能仍在缓冲，信电视上报（含 0），
+///   防止 App 用本地时间覆盖加载期的 0 而快于画面；
+/// - 播放中且电视上报与本地计时差距在容差内：用本地计时，补偿部分国产电视
+///   GetPositionInfo 上报滞后画面数秒的问题，让 App 贴近真实画面；
+/// - 差距过大（本地抢跑，或电视暂停/跳变）：信电视上报，避免进度失真。
+/// - 电视完全未上报（[tvPositionMs] < 0）：用本地计时兜底。
 ///
-/// [tvPositionMs] < 0 表示电视本轮未返回有效位置。
-/// [localElapsedMs] 本地从起播基准算起的经过时长（仅兜底用）。
-/// [justStarted] 起播保护窗口内，不做"已播完"判定。
+/// 结束判断以电视为准（STOPPED 或进度到末尾），避免提前切断。
+///
+/// [localElapsedMs] 本地从起播基准算起的经过时长。
+/// [justStarted] 起播保护窗口。
 CastProgressResolution resolveCastProgress({
   required int tvPositionMs,
   required String tvState,
@@ -324,9 +326,21 @@ CastProgressResolution resolveCastProgress({
   required int localElapsedMs,
   required bool justStarted,
 }) {
-  // tvPositionMs >= 0 表示电视明确上报了位置（含加载期的 0）→ 完全信任；
-  // 只有 -1（电视未上报）才用本地计时兜底。
-  final pos = tvPositionMs >= 0 ? tvPositionMs : localElapsedMs;
+  late final int pos;
+  if (justStarted) {
+    // 起播保护窗内：电视可能仍在缓冲，信电视上报（含 0），防止加载期抢跑。
+    pos = tvPositionMs >= 0 ? tvPositionMs : 0;
+  } else if (tvPositionMs < 0) {
+    // 电视完全没上报进度：用本地计时兜底。
+    pos = localElapsedMs;
+  } else {
+    // 播放中：部分国产电视的 GetPositionInfo 上报滞后画面数秒。
+    // 差距在容差内 → 用本地计时补偿上报滞后，让 App 贴近电视画面；
+    // 差距过大 → 本地抢跑或电视暂停/跳变，信电视上报，避免进度失真。
+    const toleranceMs = 5000;
+    final diff = localElapsedMs - tvPositionMs;
+    pos = diff.abs() <= toleranceMs ? localElapsedMs : tvPositionMs;
+  }
   final clamped = durationMs > 0 && pos > durationMs ? durationMs : pos;
 
   var ended = false;

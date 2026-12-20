@@ -776,15 +776,27 @@ void main() {
   });
 
   group('投屏进度与电视对齐（不抢跑回归保护）', () {
-    test('电视上报进度时以电视为准，本地计时再快也不覆盖', () {
+    test('本地计时远超电视上报（抢跑）时信电视，避免进度失真', () {
       final r = resolveCastProgress(
         tvPositionMs: 5000,
         tvState: 'PLAYING',
         durationMs: 60000,
-        localElapsedMs: 20000, // 本地已跑 20 秒（加载期抢跑）
+        localElapsedMs: 20000, // 本地抢跑 15 秒，远超容差
         justStarted: false,
       );
-      expect(r.positionMs, 5000); // 只认电视的 5 秒
+      expect(r.positionMs, 5000); // 差距过大，只认电视的 5 秒
+      expect(r.ended, isFalse);
+    });
+
+    test('电视上报滞后画面几秒时用本地计时补偿，App 不慢于画面', () {
+      final r = resolveCastProgress(
+        tvPositionMs: 25000, // 电视上报滞后
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 28000, // 本地仅领先 3 秒，在容差内
+        justStarted: false,
+      );
+      expect(r.positionMs, 28000); // 用本地计时补偿滞后
       expect(r.ended, isFalse);
     });
 
