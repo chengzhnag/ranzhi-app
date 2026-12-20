@@ -340,26 +340,35 @@ object CastSsdp {
                 lock?.acquire()
             } catch (_: Exception) {
             }
-            val request = (
-                "M-SEARCH * HTTP/1.1\r\n" +
+            // 交替发两种 ST：优先 MediaRenderer:1，兜底 ssdp:all。
+            // 部分电视/盒子只响应 ssdp:all，单发 MediaRenderer 会漏掉设备；
+            // 后续 parseDeviceDescription 只保留带 AVTransport 的设备，兜底不会混入无关设备。
+            val requests = listOf(
+                "urn:schemas-upnp-org:device:MediaRenderer:1",
+                "ssdp:all",
+            ).map { st ->
+                ("M-SEARCH * HTTP/1.1\r\n" +
                     "HOST: 239.255.255.250:1900\r\n" +
                     "MAN: \"ssdp:discover\"\r\n" +
                     "MX: 2\r\n" +
-                    "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n"
-                ).toByteArray(Charsets.UTF_8)
+                    "ST: $st\r\n\r\n").toByteArray(Charsets.UTF_8)
+            }
             val addr = InetAddress.getByName(SSDP_ADDR)
             val ds = DatagramSocket()
             socket = ds
             ds.soTimeout = 350
             val deadline = System.currentTimeMillis() + timeoutMs
             var lastSend = 0L
+            var sendRound = 0
             val buf = ByteArray(4096)
             while (System.currentTimeMillis() < deadline) {
                 val now = System.currentTimeMillis()
                 if (now - lastSend > 1200) {
                     lastSend = now
+                    val packet = requests[sendRound % requests.size]
+                    sendRound += 1
                     try {
-                        ds.send(DatagramPacket(request, request.size, addr, SSDP_PORT))
+                        ds.send(DatagramPacket(packet, packet.size, addr, SSDP_PORT))
                     } catch (_: Exception) {
                     }
                 }
@@ -437,6 +446,10 @@ object CastSsdp {
             } catch (_: Exception) {
             }
             val doc = factory.newDocumentBuilder().parse(xml.byteInputStream())
+            // UPnP 规范：相对 controlURL 以 <URLBase> 为基准；没有时才用描述文档的 location。
+            // 两者路径不一致的设备若统一用 location 会拼错地址，这里优先取 URLBase。
+            val urlBase = childText(doc.documentElement, "URLBase")?.trim().orEmpty()
+            val base = resolveUrl(location, urlBase) ?: location
             val devices = doc.getElementsByTagName("device")
             var fallback: Map<String, Any>? = null
             for (i in 0 until devices.length) {
@@ -446,7 +459,7 @@ object CastSsdp {
                 val udn = childText(dev, "UDN")?.trim().orEmpty()
                 val model = childText(dev, "modelName")?.trim().orEmpty()
                 if (name.isEmpty() && model.isEmpty()) continue
-                val controlUrl = resolveUrl(location, control) ?: continue
+                val controlUrl = resolveUrl(base, control) ?: continue
                 val map = mapOf(
                     "id" to udn.ifEmpty { controlUrl },
                     "name" to name.ifEmpty { model.ifEmpty { "电视" } },

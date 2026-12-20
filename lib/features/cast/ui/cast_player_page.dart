@@ -92,8 +92,9 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
   Future<void> _boot() async {
     try {
       await _store.ensureLoaded();
-      // 通知权限用于显示「正在投屏」常驻通知（拒绝也不影响播放）。
-      CastNative.requestNotificationPermission();
+      // 先请求通知权限再启动前台服务：Android 13+ 若未授权，「正在投屏」常驻通知
+      // （含通知栏「停止投屏」按钮）不会显示，导致息屏后无法从通知栏停止。
+      await CastNative.requestNotificationPermission();
       await CastNative.startCastService(widget.device.name);
       _nextAdDueMs = _now() + _store.intervalMinutes * 60 * 1000;
       if (_disposed) return;
@@ -117,6 +118,7 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
     setState(() {
       _fatalError = null;
       _starting = true;
+      _note = null;
     });
     await _boot();
   }
@@ -292,6 +294,7 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
     setState(() {
       _finished = false;
       _starting = true;
+      _note = null;
     });
     await _boot();
   }
@@ -574,6 +577,19 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
             onPressed: _retry,
             icon: const Icon(Icons.refresh_rounded, size: 18),
             label: const Text('重试连接'),
+          ),
+          const SizedBox(height: 10),
+          // 电视 IP 变化或设备失效时，允许直接重新搜索，而不是只能用旧地址重试。
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.tv_rounded, size: 18),
+            label: const Text('重新选择电视'),
           ),
           const SizedBox(height: 10),
           OutlinedButton(

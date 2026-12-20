@@ -389,6 +389,65 @@ void main() {
     await tester.pump();
   });
 
+  testWidgets('投屏启动失败页提供「重新选择电视」入口', (tester) async {
+    // 预置一个视频，否则 _playVideoAt 会因列表为空直接返回，不走 publishMedia。
+    final store = CastStore.instance;
+    await _clearTestVideos(store);
+    addTearDown(() => _clearTestVideos(store));
+    await store.addVideos(const [
+      CastVideoItem(
+        id: 'tv-fatal',
+        uri: 'content://cast-test/fatal',
+        name: '测试视频',
+        durationMs: 60000,
+      ),
+    ]);
+
+    _mockNative(tester);
+    // 覆盖 publishMedia 抛错，走 _boot 的 fatal 分支。
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      _castChannel,
+      (call) async {
+        switch (call.method) {
+          case 'publishMedia':
+            throw PlatformException(code: 'FAIL', message: '模拟发布失败');
+          default:
+            return true;
+        }
+      },
+    );
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1400);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const CastPlayerPage(
+          device: CastDevice(
+            id: 'd',
+            name: '客厅电视',
+            controlUrl: 'http://192.168.1.2:49152/upnp/control/AVTransport',
+          ),
+        ),
+      ),
+    );
+    // _boot 串行 await 多个原生调用，先让真实异步（microtask/timer）彻底跑完，
+    // 再 pump 帧把 setState 渲染出来。
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('投屏启动失败'), findsOneWidget);
+    expect(find.text('重新选择电视'), findsOneWidget);
+    expect(find.text('重试连接'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
   test('内部广告库：本地添加去重、勾选后按库中信息播放、移除同步取消勾选', () async {
     final store = CastStore.instance;
     await store.ensureLoaded();

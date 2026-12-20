@@ -208,10 +208,16 @@ class _CastHomePageState extends State<CastHomePage> {
       _toast('请先选择要播放的视频');
       return;
     }
-    await Navigator.of(context).push(
+    final reselect = await Navigator.of(context).push<bool>(
       MaterialPageRoute(builder: (_) => CastPlayerPage(device: device)),
     );
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (reselect == true) {
+      // 投屏失败页点了「重新选择电视」：重新走设备搜索，选中后留在首页由用户再次发起。
+      await _openDevices();
+    } else {
+      setState(() {});
+    }
   }
 
   @override
