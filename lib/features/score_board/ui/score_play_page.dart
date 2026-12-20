@@ -165,11 +165,20 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 
+  /// 计分进行中，系统返回键不能让房主直接离开控制页（服务仍在后台运行）。
+  /// 与右上角「结束本局」一致：先弹确认框，确认后走正常结算流程。
+  Future<bool> _onWillPop() async {
+    await _end();
+    return false; // _end 内部已自行 push/pop，避免重复出栈。
+  }
+
   @override
   Widget build(BuildContext context) {
     final sorted = _room.players.toList()
       ..sort((a, b) => b.score.compareTo(a.score));
-    return Scaffold(
+    return WillPopScope(
+      onWillPop: _onWillPop,
+      child: Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         title: const Text('计分中'),
@@ -192,6 +201,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           const SizedBox(height: 14),
           _recordsCard(),
         ],
+      ),
       ),
     );
   }

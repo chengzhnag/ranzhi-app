@@ -93,7 +93,8 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
     }
   }
 
-  Future<void> _endSession() async {
+  /// 结束并关闭服务。确认后返回 true（调用方据此决定是否退出）。
+  Future<bool> _endSession() async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -111,16 +112,27 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
         ],
       ),
     );
-    if (confirm != true) return;
+    if (confirm != true) return false;
     try {
       await ScoreNative.stopServer();
     } catch (_) {}
     if (mounted) Navigator.of(context).pop(true);
+    return true;
+  }
+
+  /// 系统返回键拦截：计分服务仍在后台运行，直接退出会让房主失去控制页，
+  /// 因此与右上角关闭按钮一致，先弹确认框再决定是否结束并关闭服务。
+  /// _endSession 内部已自行 pop，这里始终返回 false 避免重复出栈。
+  Future<bool> _onWillPop() async {
+    await _endSession();
+    return false;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return WillPopScope(
+      onWillPop: _onWillPop,
+      child: Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         title: const Text('等待玩家加入'),
@@ -130,7 +142,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
           IconButton(
             icon: const Icon(Icons.close_rounded),
             tooltip: '结束并退出',
-            onPressed: _endSession,
+            onPressed: () => _endSession(),
           ),
         ],
       ),
@@ -180,6 +192,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
             style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.5),
           ),
         ],
+      ),
       ),
     );
   }

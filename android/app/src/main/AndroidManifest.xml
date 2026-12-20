@@ -12,6 +12,9 @@
     <uses-feature android:name="android.hardware.camera.front" android:required="false"/>
     <!-- 时光记 V2：拍照提醒（本地通知）、自动备份（判断是否连着 Wi-Fi）、重启后恢复提醒 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- 娱乐计分：引导用户把本 App 加入电池优化白名单，避免切后台/息屏后进程被冻结，
+         导致局域网计分服务被切断、扫码玩家访问不到页面 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <!-- App 内检查更新：下载新版本 APK 并调起系统安装器 -->

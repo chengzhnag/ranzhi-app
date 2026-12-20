@@ -199,6 +199,27 @@ class ScoreNative {
     }
   }
 
+  /// 本机是否仍对本 App 施加电池优化（true = 切后台可能被冻结）。
+  static Future<bool> isBatteryOptimized() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('isBatteryOptimized');
+      return ok ?? false;
+    } on PlatformException catch (_) {
+      return false;
+    } on MissingPluginException catch (_) {
+      return false;
+    }
+  }
+
+  /// 拉起系统「忽略电池优化」白名单授权页。
+  static Future<void> requestBatteryWhitelist() async {
+    try {
+      await _channel.invokeMethod('requestBatteryWhitelist');
+    } on PlatformException catch (_) {
+    } on MissingPluginException catch (_) {
+    }
+  }
+
   /// 获取局域网状态（是否连着 Wi-Fi、本机 IP）。复用文件快传通道的查询能力。
   static const MethodChannel _lanChannel = MethodChannel('com.ranzhi.app/fileshare');
 

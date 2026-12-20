@@ -573,6 +573,12 @@ class ScoreServer(
                 output.write(head.toByteArray(Charsets.UTF_8))
                 output.flush()
                 upgraded = true
+                // 关键：WebSocket 升级后必须取消 HTTP 阶段的读超时。
+                // 否则 wsLoop 的 readFrame 会在 15 秒无客户端数据时抛 SocketTimeoutException，
+                // 而心跳是 30 秒才 ping 一次——连接每 15 秒就被误判掉线，玩家反复重连，
+                // App 端看到的状态就会闪烁（加入了又显示未加入），也无法正常开局。
+                // 改为 0（无限等待）后，掉线检测完全交给心跳线程（60 秒无 pong 才断开）。
+                socket.soTimeout = 0
                 val client = WsClient(socket, input, output)
                 clients.add(client)
                 wsLoop(client)
@@ -1368,18 +1374,49 @@ class ScoreService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val url = intent?.getStringExtra(EXTRA_URL) ?: ""
-        val count = intent?.getIntExtra(EXTRA_COUNT, 0) ?: 0
-        try {
+        // 进程被杀后系统按 START_STICKY 重建服务，但 socket/房间状态随进程丢失，
+        // 此时若强行保留前台通知只会显示一个点进去却无法计分的「僵尸通知」。
+        // 正常开服务时 ScoreBoard.start 会先建 socket 再启动本服务，所以服务真正启动时
+        // 房间一定在运行；据此可安全区分「被杀重建」并干净退出。
+        val status = ScoreBoard.status()
+        if (status["running"] != true) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        // START_STICKY 重建但进程内状态仍在时（少见），恢复通知内容避免空地址。
+        val url = intent?.getStringExtra(EXTRA_URL)
+            ?: (status["url"] as? String ?: "")
+        val count = if (intent?.hasExtra(EXTRA_COUNT) == true) {
+            intent.getIntExtra(EXTRA_COUNT, 0)
+        } else {
+            (status["playerCount"] as? Number)?.toInt() ?: 0
+        }
+        // startForeground 必须真正成功，否则服务只是普通后台服务，切后台很快被系统杀掉，
+        // 玩家就访问不到计分页面。失败时不再静默吞：记日志并重试一次。
+        // 电池优化/通知权限的引导由 setup 页负责。
+        var foregroundOk = try {
             startForeground(NOTIF_ID, buildNotification(url, count))
-        } catch (_: Exception) {
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("ScoreService", "startForeground 失败: ${e.message}")
+            false
+        }
+        if (!foregroundOk) {
+            foregroundOk = try {
+                startForeground(NOTIF_ID, buildNotification(url, count))
+                true
+            } catch (e: Exception) {
+                android.util.Log.w("ScoreService", "startForeground 重试失败: ${e.message}")
+                false
+            }
         }
         try {
             if (wakeLock?.isHeld != true) wakeLock?.acquire()
             if (wifiLock?.isHeld != true) wifiLock?.acquire()
         } catch (_: Exception) {
         }
-        return START_NOT_STICKY
+        // 前台服务被系统仍意外杀掉时尽量拉起（START_STICKY），提升后台存活率。
+        return START_STICKY
     }
 
     override fun onDestroy() {

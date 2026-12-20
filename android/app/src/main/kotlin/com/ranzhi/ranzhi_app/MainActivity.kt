@@ -22,6 +22,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -294,7 +295,46 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
             "requestNotificationPermission" -> requestNotificationPermission(result)
+            "isBatteryOptimized" -> result.success(isBatteryOptimized())
+            "requestBatteryWhitelist" -> requestBatteryWhitelist(result)
             else -> result.notImplemented()
+        }
+    }
+
+    /**
+     * 计分服务切后台保活：判断本机是否对本 App 施加了电池优化。
+     * 国产 ROM 上电池优化会在切后台/息屏后冻结进程、切断局域网 Socket，
+     * 导致扫码玩家访问不到页面。返回 true 表示仍被优化，需要引导加白名单。
+     */
+    private fun isBatteryOptimized(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        return try {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            !pm.isIgnoringBatteryOptimizations(packageName)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 拉起系统「忽略电池优化」白名单授权页（需 REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 权限）。 */
+    private fun requestBatteryWhitelist(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            result.success(true)
+            return
+        }
+        try {
+            if (!isBatteryOptimized()) {
+                result.success(true)
+                return
+            }
+            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                data = Uri.parse("package:$packageName")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            result.success(true)
+        } catch (_: Exception) {
+            result.success(false)
         }
     }
 

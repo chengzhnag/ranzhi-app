@@ -23,11 +23,25 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
   final _nameController = TextEditingController(text: '房主');
   bool _starting = false;
   String? _error;
+  bool _batteryOptimized = false;
 
   @override
   void dispose() {
     _nameController.dispose();
     super.dispose();
+  }
+
+  /// 检测电池优化：国产 ROM 上开启后，切后台/息屏会冻结进程、切断局域网 Socket，
+  /// 导致扫码玩家访问不到页面。这里只提示并引导，不阻断开服务。
+  Future<void> _checkBatteryOptimization() async {
+    final optimized = await ScoreNative.isBatteryOptimized();
+    if (mounted) setState(() => _batteryOptimized = optimized);
+  }
+
+  Future<void> _requestBatteryWhitelist() async {
+    await ScoreNative.requestBatteryWhitelist();
+    // 从系统设置返回后重新检测状态。
+    _checkBatteryOptimization();
   }
 
   Future<void> _start() async {
@@ -39,7 +53,16 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
     try {
       // 先请求通知权限再开启前台服务：Android 13+ 若未授权，计分常驻通知不显示，
       // 服务会退化成普通后台服务，切到其它 App 后被系统杀掉，玩家就无法访问。
-      await ScoreNative.requestNotificationPermission();
+      // 这里记录结果，若被拒给出明确提示（仍允许开服务，但保活会变差）。
+      final notifGranted = await ScoreNative.requestNotificationPermission();
+      if (!notifGranted && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('未获得通知权限，切到后台后服务可能被系统关闭；建议到设置里允许通知'),
+            duration: Duration(seconds: 4),
+          ),
+        );
+      }
       final session = await ScoreNative.startServer(
         playerCount: _playerCount,
         hostIsPlayer: _hostIsPlayer,
@@ -78,6 +101,7 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
   void initState() {
     super.initState();
     _checkWifi();
+    _checkBatteryOptimization();
   }
 
   @override
@@ -136,11 +160,74 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
               ),
             ),
           ),
+          if (_batteryOptimized) ...[
+            const SizedBox(height: 12),
+            _batteryHintCard(),
+          ],
           const SizedBox(height: 12),
           Text(
             '服务仅在同一 Wi-Fi 局域网内运行，不经过互联网。请只在信任的网络（家里、牌桌）使用。',
             style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.5),
             textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 电池优化提示卡：国产 ROM 上电池优化会冻结后台进程，导致切后台后玩家访问不到页面。
+  Widget _batteryHintCard() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.battery_saver_rounded, size: 20, color: AppTheme.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '建议关闭本应用的电池优化',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '否则切到其它 App 或息屏后，系统可能冻结计分服务，导致扫码的朋友访问不到页面。',
+                  style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.45),
+                ),
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: _requestBatteryWhitelist,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: AppTheme.primaryWash,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      '去设置 · 加入白名单',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.primary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

@@ -262,5 +262,61 @@ group('娱乐计分原生契约', () {
     expect(kt, contains('renderWait(r)'));
     expect(kt, contains('openRename(\'waitRenameInput\',\'waitRenameBox\')'));
   });
+
+  test('WebSocket 升级后取消读超时，避免 15 秒误断线导致玩家反复重连', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    // 升级成功后必须把 soTimeout 归零，掉线交给心跳线程，而不是 15 秒读超时。
+    expect(kt, contains('socket.soTimeout = 0'));
+    // 归零语句必须出现在 WS 升级分支内（upgraded = true 之后）。
+    final upgradeAt = kt.indexOf('upgraded = true');
+    final resetAt = kt.indexOf('socket.soTimeout = 0');
+    expect(upgradeAt, greaterThan(0));
+    expect(resetAt, greaterThan(upgradeAt));
+  });
+
+  test('等待页与计分页拦截系统返回，服务运行时不直接退出', () {
+    final wait = File(
+      'lib/features/score_board/ui/score_waiting_page.dart',
+    ).readAsStringSync();
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(wait, contains('WillPopScope'));
+    expect(wait, contains('onWillPop: _onWillPop'));
+    expect(play, contains('WillPopScope'));
+    expect(play, contains('onWillPop: _onWillPop'));
+  });
+
+  test('切后台保活：电池优化白名单引导与前台服务加固', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    final act = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/MainActivity.kt',
+    ).readAsStringSync();
+    final manifest = File(
+      'android/app/src/main/AndroidManifest.xml',
+    ).readAsStringSync();
+    final native = File(
+      'lib/features/score_board/data/score_native.dart',
+    ).readAsStringSync();
+    final setup = File(
+      'lib/features/score_board/ui/score_setup_page.dart',
+    ).readAsStringSync();
+    // 白名单权限 + 原生查询/申请 + Dart 封装 + setup 页引导。
+    expect(manifest, contains('REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'));
+    expect(act, contains('ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'));
+    expect(act, contains('"isBatteryOptimized"'));
+    expect(act, contains('"requestBatteryWhitelist"'));
+    expect(native, contains('isBatteryOptimized()'));
+    expect(native, contains('requestBatteryWhitelist()'));
+    expect(setup, contains('_batteryHintCard'));
+    expect(setup, contains('未获得通知权限'));
+    // 前台服务失败重试 + START_STICKY 保活。
+    expect(kt, contains('startForeground 重试失败'));
+    expect(kt, contains('return START_STICKY'));
+  });
   });
 }
