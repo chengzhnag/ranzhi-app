@@ -48,6 +48,7 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
   bool _paused = false;
   bool _busy = false; // 正在切换视频/广告
   bool _finished = false;
+  bool _tvReportsPosition = false; // 电视是否上报过有效进度（决定信任电视还是本地计时）
   bool _dimmed = false;
   String? _note; // 本次投屏中的提示（如不支持续播）
 
@@ -146,6 +147,27 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
     return 0;
   }
 
+  /// 起播握手：发出 Play 后，电视常需数秒加载缓冲，期间位置仍是 0。
+  /// 这里轮询直到电视真正上报进度或进入 PLAYING，才把此刻作为本地计时基准，
+  /// 避免 App 从"发命令那一刻"就开始计时、导致进度快于电视画面。
+  /// 最多等 6 秒；超时则兜底（这台电视可能不上报进度，后续用本地计时）。
+  Future<void> _waitForPlaybackStart() async {
+    const maxWaitMs = 6000;
+    const stepMs = 300;
+    final deadline = _now() + maxWaitMs;
+    while (!_disposed && _now() < deadline) {
+      await Future<void>.delayed(const Duration(milliseconds: stepMs));
+      if (_disposed) return;
+      try {
+        final p = await CastNative.upnpPosition(_controlUrl);
+        if (p.positionMs > 0) _tvReportsPosition = true;
+        if (p.positionMs > 0 || p.state == 'PLAYING') return;
+      } catch (_) {
+        // 电视还没就绪，继续等。
+      }
+    }
+  }
+
   Future<void> _playVideoAt(int index, {int seekMs = 0}) async {
     final videos = _store.videos;
     if (videos.isEmpty) return;
@@ -175,6 +197,9 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
           _note = '这台电视不支持跳回原进度，视频已从头继续播放';
         }
       }
+      // 等电视真正起播（加载完成）后再开始本地计时基准，避免进度抢跑。
+      _tvReportsPosition = false;
+      await _waitForPlaybackStart();
       if (_disposed) return;
       setState(() {
         _isAd = false;
@@ -234,6 +259,9 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
         mimeType: castMimeForName(ad.title.isEmpty ? ad.uri : ad.title),
       );
       await CastNative.upnpPlay(_controlUrl);
+      // 广告同样要等电视加载完成后再起算，避免广告进度抢跑。
+      _tvReportsPosition = false;
+      await _waitForPlaybackStart();
       if (_disposed) return;
       setState(() {
         _isAd = true;
@@ -305,16 +333,21 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
     }
     _polling = true;
     try {
-      var pos = _positionMs;
       var dur = _durationMs;
       var tvState = '';
+      var tvPositionMs = -1; // -1 表示电视完全没响应，需本地计时兜底
       try {
         final p = await CastNative.upnpPosition(_controlUrl);
         tvState = p.state;
-        if (p.positionMs >= 0) pos = p.positionMs;
+        if (p.positionMs > 0) _tvReportsPosition = true;
+        // 电视上报过进度才信任它的值（加载期报 0 就停在 0，不抢跑）；
+        // 从未上报过（老电视）则用本地计时兜底，避免进度条一直停在 0。
+        tvPositionMs = _tvReportsPosition
+            ? (p.positionMs >= 0 ? p.positionMs : 0)
+            : -1;
         if (p.durationMs > 0) dur = p.durationMs;
       } catch (_) {
-        // 电视暂时没响应时用本地时间估算，避免整个调度卡住。
+        // 电视暂时没响应：若它此前上报过进度就沿用最后位置，否则本地兜底。
       }
       if (_disposed || !mounted || _busy || _paused || _finished) return;
       final now = _now();
@@ -322,32 +355,23 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
       if (dur <= 0) dur = fallback;
       final elapsed = _segmentStartPosMs + (now - _segmentStartMs);
       final justStarted = now - _segmentStartMs < 1800;
-      // 电视上报位置无效（0）时，用本地计时估算。
-      if (pos <= 0 && elapsed > 1500) {
-        pos = dur > 0 ? elapsed.clamp(0, dur) : elapsed;
-      }
-      if (dur > 0 && pos > dur + 2000) pos = dur;
 
-      var ended = false;
-      if (!justStarted) {
-        if (tvState == 'STOPPED' || tvState == 'NO_MEDIA_PRESENT') {
-          ended = true;
-        } else if (dur > 0 && pos >= dur - 1200) {
-          ended = true;
-        } else if (dur > 0 && elapsed >= dur - 600) {
-          ended = true;
-        }
-      } else if (dur > 0 && elapsed >= dur + 4000) {
-        // 起播即结束的极短片段（<2 秒）兜底。
-        ended = true;
-      }
+      // 电视上报的进度是真相源：加载期电视报 0 时 App 也停在 0，
+      // 不用本地计时覆盖，避免进度明显快于电视画面。
+      final resolved = resolveCastProgress(
+        tvPositionMs: tvPositionMs,
+        tvState: tvState,
+        durationMs: dur,
+        localElapsedMs: elapsed,
+        justStarted: justStarted,
+      );
 
       setState(() {
-        _positionMs = pos;
+        _positionMs = resolved.positionMs;
         _durationMs = dur;
       });
 
-      if (ended) {
+      if (resolved.ended) {
         if (_isAd) {
           await _finishAd();
         } else {
@@ -362,7 +386,7 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
           _store.adsEnabled &&
           _nextAdDueMs > 0 &&
           now >= _nextAdDueMs &&
-          (dur <= 0 || dur - pos > 2500) &&
+          (dur <= 0 || dur - resolved.positionMs > 2500) &&
           _store.playableAds().isNotEmpty) {
         await _startAdBreak();
       }

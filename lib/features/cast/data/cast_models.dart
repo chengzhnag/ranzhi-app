@@ -276,3 +276,51 @@ class CastPlaybackPosition {
     this.state = '',
   });
 }
+
+/// 进度解析结果：本轮应展示的位置 + 当前片段是否已播完。
+class CastProgressResolution {
+  final int positionMs;
+  final bool ended;
+  const CastProgressResolution({
+    required this.positionMs,
+    required this.ended,
+  });
+}
+
+/// 解析投屏进度：电视上报的进度是唯一真相源。
+///
+/// 关键：电视收到 Play 后常有数秒加载，期间 GetPositionInfo 仍返回 0。
+/// 若用本地时间覆盖这个 0，App 进度会明显快于电视画面。因此：
+/// - 电视上报正进度（tvPositionMs > 0）→ 完全信任电视；
+/// - 电视未上报（tvPositionMs < 0，或加载期报 0）→ 才用本地计时兜底；
+/// - 结束判断同理，只有电视不报进度时才用本地时间兜底，避免提前切断。
+///
+/// [tvPositionMs] < 0 表示电视本轮未返回有效位置。
+/// [localElapsedMs] 本地从起播基准算起的经过时长（仅兜底用）。
+/// [justStarted] 起播保护窗口内，不做"已播完"判定。
+CastProgressResolution resolveCastProgress({
+  required int tvPositionMs,
+  required String tvState,
+  required int durationMs,
+  required int localElapsedMs,
+  required bool justStarted,
+}) {
+  // tvPositionMs >= 0 表示电视明确上报了位置（含加载期的 0）→ 完全信任；
+  // 只有 -1（电视未上报）才用本地计时兜底。
+  final pos = tvPositionMs >= 0 ? tvPositionMs : localElapsedMs;
+  final clamped = durationMs > 0 && pos > durationMs ? durationMs : pos;
+
+  var ended = false;
+  if (!justStarted) {
+    if (tvState == 'STOPPED' || tvState == 'NO_MEDIA_PRESENT') {
+      ended = true;
+    } else if (durationMs > 0 && clamped >= durationMs - 1200) {
+      // clamped 在电视不报进度时就是本地计时，故本地兜底也能判结束。
+      ended = true;
+    }
+  } else if (durationMs > 0 && localElapsedMs >= durationMs + 4000) {
+    // 起播即结束的极短片段（<2 秒）兜底。
+    ended = true;
+  }
+  return CastProgressResolution(positionMs: clamped, ended: ended);
+}

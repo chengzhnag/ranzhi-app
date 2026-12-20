@@ -762,6 +762,101 @@ void main() {
     expect(find.text('没有发现电视'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  group('投屏进度与电视对齐（不抢跑回归保护）', () {
+    test('电视上报进度时以电视为准，本地计时再快也不覆盖', () {
+      final r = resolveCastProgress(
+        tvPositionMs: 5000,
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 20000, // 本地已跑 20 秒（加载期抢跑）
+        justStarted: false,
+      );
+      expect(r.positionMs, 5000); // 只认电视的 5 秒
+      expect(r.ended, isFalse);
+    });
+
+    test('电视加载期报 0 时 App 停在 0，不用本地时间顶上', () {
+      final r = resolveCastProgress(
+        tvPositionMs: 0,
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 8000,
+        justStarted: false,
+      );
+      expect(r.positionMs, 0);
+      expect(r.ended, isFalse);
+    });
+
+    test('电视完全不上报进度时才用本地计时兜底', () {
+      final r = resolveCastProgress(
+        tvPositionMs: -1,
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 12000,
+        justStarted: false,
+      );
+      expect(r.positionMs, 12000);
+      expect(r.ended, isFalse);
+    });
+
+    test('电视上报临近结尾才判结束，本地跑满不提前切', () {
+      final r = resolveCastProgress(
+        tvPositionMs: 30000,
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 59500, // 本地以为快结束了
+        justStarted: false,
+      );
+      expect(r.positionMs, 30000);
+      expect(r.ended, isFalse); // 电视才播一半，不切
+    });
+
+    test('电视上报播放结束立即判结束', () {
+      final r = resolveCastProgress(
+        tvPositionMs: 59500,
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 59500,
+        justStarted: false,
+      );
+      expect(r.ended, isTrue);
+    });
+
+    test('电视报 STOPPED 时结束，起播保护窗内不误判', () {
+      expect(
+        resolveCastProgress(
+          tvPositionMs: 0,
+          tvState: 'STOPPED',
+          durationMs: 60000,
+          localElapsedMs: 500,
+          justStarted: true,
+        ).ended,
+        isFalse,
+      );
+      expect(
+        resolveCastProgress(
+          tvPositionMs: 0,
+          tvState: 'STOPPED',
+          durationMs: 60000,
+          localElapsedMs: 5000,
+          justStarted: false,
+        ).ended,
+        isTrue,
+      );
+    });
+
+    test('电视不上报时本地计时仍可兜底判结束', () {
+      final r = resolveCastProgress(
+        tvPositionMs: -1,
+        tvState: 'PLAYING',
+        durationMs: 60000,
+        localElapsedMs: 59600,
+        justStarted: false,
+      );
+      expect(r.ended, isTrue);
+    });
+  });
 }
 
 Future<void> _clearTestVideos(CastStore store) async {
