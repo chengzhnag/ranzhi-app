@@ -135,11 +135,11 @@ class _ScoreHomePageState extends State<ScoreHomePage> {
 
   Widget _howItWorks() {
     final steps = [
-      '1. 设置人数、房主是否参与、结算方式',
-      '2. 开启服务，让别人扫二维码加入网页',
-      '3. 大家改好名字，房主点「开始计分」',
-      '4. 实时同步分数，每人只能改自己',
-      '5. 结束可存档、导出分享结算图片',
+      const _HowStep(Icons.tune_rounded, '设置牌局', '人数、房主是否参与、结算方式'),
+      const _HowStep(Icons.qr_code_rounded, '扫码加入', '别人扫码进网页，改好自己的名字'),
+      const _HowStep(Icons.play_circle_outline_rounded, '开始计分', '房主点开始，所有人分数归零'),
+      const _HowStep(Icons.swap_vert_rounded, '实时同步', '一人改分，全员立刻看到'),
+      const _HowStep(Icons.ios_share_rounded, '结算分享', '结束存档，导出结算图片'),
     ];
     return Container(
       padding: const EdgeInsets.all(16),
@@ -151,35 +151,116 @@ class _ScoreHomePageState extends State<ScoreHomePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '怎么用',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.ink,
-            ),
-          ),
-          const SizedBox(height: 10),
-          ...steps.map(
-            (s) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Text(
-                s,
+          Row(
+            children: [
+              Icon(Icons.auto_awesome_rounded, size: 15, color: AppTheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                '怎么用',
                 style: TextStyle(
-                  fontSize: 12.5,
-                  color: AppTheme.inkSoft,
-                  height: 1.4,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.ink,
                 ),
               ),
-            ),
+            ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            '提示：所有人需连同一个 Wi-Fi。服务仅在本地局域网运行，不经过互联网。',
-            style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.5),
+          const SizedBox(height: 6),
+          ...steps.asMap().entries.map((e) {
+            final i = e.key;
+            final step = e.value;
+            final last = i == steps.length - 1;
+            return IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 时间轴：图标 + 连接线
+                  SizedBox(
+                    width: 30,
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: AppTheme.primaryWash,
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(step.icon, size: 15, color: AppTheme.primary),
+                        ),
+                        if (!last)
+                          Expanded(
+                            child: Container(
+                              width: 1.5,
+                              color: AppTheme.hairline,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: last ? 0 : 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            step.title,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: AppTheme.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            step.desc,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.muted,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceAlt,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 14, color: AppTheme.muted),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    '所有人需连同一个 Wi-Fi。服务仅在本地局域网运行，不经过互联网。',
+                    style: TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.5),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
+}
+
+/// 「怎么用」步骤卡的数据项。
+class _HowStep {
+  final IconData icon;
+  final String title;
+  final String desc;
+  const _HowStep(this.icon, this.title, this.desc);
 }

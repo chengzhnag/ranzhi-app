@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../../../shared/theme.dart';
 import 'score_models.dart';
 
 /// 手机当前局域网状态。
@@ -73,6 +74,27 @@ class ScoreNative {
     return fallback;
   }
 
+  /// 把当前 App 主题色拼进访问地址，让扫码打开的网页配色与 App 一致。
+  /// 参数顺序与网页端一致：主色、渐变起、渐变止、浅底、页面底。
+  static ScoreSession _withTheme(ScoreSession s) {
+    final p = AppTheme.palette;
+    String hex(int argb) => (argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0');
+    final t = [
+      hex(p.primary.value),
+      hex(p.brandStart.value),
+      hex(p.brandEnd.value),
+      hex(p.primaryWash.value),
+      hex(p.background.value),
+    ].join(',');
+    final sep = s.url.contains('?') ? '&' : '?';
+    return ScoreSession(
+      url: '${s.url}${sep}t=$t',
+      ip: s.ip,
+      port: s.port,
+      room: s.room,
+    );
+  }
+
   /// 开启计分服务。
   static Future<ScoreSession> startServer({
     required int playerCount,
@@ -88,7 +110,7 @@ class ScoreNative {
         'settleTemplate': settleTemplate.value,
       });
       if (res == null) throw const ScoreException('开启失败，请重试');
-      return ScoreSession.fromJson(Map<String, dynamic>.from(res));
+      return _withTheme(ScoreSession.fromJson(Map<String, dynamic>.from(res)));
     } on PlatformException catch (e) {
       throw ScoreException(_describe(e, '开启计分服务失败'));
     }
@@ -101,7 +123,7 @@ class ScoreNative {
       if (res == null) return null;
       final map = Map<String, dynamic>.from(res);
       if (map['running'] != true) return null;
-      return ScoreSession.fromJson(map);
+      return _withTheme(ScoreSession.fromJson(map));
     } on PlatformException catch (e) {
       throw ScoreException(_describe(e, '查询状态失败'));
     }

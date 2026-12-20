@@ -268,9 +268,9 @@ class ScoreArchiveDetailPage extends StatelessWidget {
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w800,
-              color: p.score > 0
-                  ? Colors.redAccent
-                  : (p.score < 0 ? const Color(0xFF17845A) : AppTheme.ink),
+                  color: p.score > 0
+                      ? AppTheme.error
+                      : (p.score < 0 ? AppTheme.success : AppTheme.ink),
             ),
           ),
         ],

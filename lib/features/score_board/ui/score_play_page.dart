@@ -272,30 +272,26 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
 
   Widget _playerRow(int rank, ScorePlayer p) {
     final color = p.score > 0
-        ? Colors.redAccent
-        : (p.score < 0 ? const Color(0xFF17845A) : AppTheme.ink);
+        ? AppTheme.error
+        : (p.score < 0 ? AppTheme.success : AppTheme.ink);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Row(
         children: [
-          Container(
-            width: 26,
-            height: 26,
-            decoration: BoxDecoration(
-              color: rank == 1 ? AppTheme.primaryWash : AppTheme.surfaceAlt,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Center(
-              child: Text(
-                '$rank',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: rank == 1 ? AppTheme.primary : AppTheme.muted,
-                ),
+          SizedBox(
+            width: 16,
+            child: Text(
+              '$rank',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: rank <= 3 ? AppTheme.primary : AppTheme.faint,
               ),
             ),
           ),
+          const SizedBox(width: 8),
+          _avatar(p, rank),
           const SizedBox(width: 10),
           Expanded(
             child: GestureDetector(
@@ -313,9 +309,33 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (p.isHost) const SizedBox(width: 4),
-                  if (p.isHost)
-                    const Icon(Icons.edit_outlined, size: 12, color: Colors.grey),
+                  if (p.isHost) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryWash,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                      child: Text(
+                        '房主',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          color: AppTheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 5),
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: p.connected ? AppTheme.success : AppTheme.hairlineStrong,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -334,6 +354,37 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           const SizedBox(width: 6),
           _miniButton(Icons.add_rounded, () => _adjust(p, 1)),
         ],
+      ),
+    );
+  }
+
+  /// 名字首字彩色圆头像，前三名用金银铜渐变，其余用主题色板轮换。
+  Widget _avatar(ScorePlayer p, int rank) {
+    final palette = AppTheme.chartPalette;
+    final bg = rank == 1
+        ? const Color(0xFFC9962B)
+        : rank == 2
+            ? const Color(0xFF8C9BA8)
+            : rank == 3
+                ? const Color(0xFFB0753E)
+                : palette[(p.id.hashCode.abs()) % palette.length];
+    final trimmed = p.name.trim();
+    final first = trimmed.isEmpty ? '?' : trimmed.substring(0, 1);
+    return Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        first,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 14,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
   }
@@ -407,7 +458,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                   TextSpan(
                     text: ' ${plus ? '+' : ''}${r.delta}',
                     style: TextStyle(
-                      color: plus ? Colors.redAccent : const Color(0xFF17845A),
+                      color: plus ? AppTheme.error : AppTheme.success,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

@@ -209,7 +209,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
           ),
           const SizedBox(height: 14),
           SelectableText(
-            widget.session.url,
+            widget.session.url.split('?').first,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 12.5,
@@ -272,6 +272,12 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
   }
 
   Widget _playerRow(ScorePlayer p) {
+    final trimmed = p.name.trim();
+    final first = trimmed.isEmpty ? '?' : trimmed.substring(0, 1);
+    final palette = AppTheme.chartPalette;
+    final bg = p.connected
+        ? palette[(p.id.hashCode.abs()) % palette.length]
+        : AppTheme.hairlineStrong;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -280,13 +286,17 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: p.connected ? AppTheme.primaryWash : AppTheme.surfaceSunken,
+              color: bg,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(
-              p.connected ? Icons.person_rounded : Icons.person_outline_rounded,
-              size: 18,
-              color: p.connected ? AppTheme.primary : AppTheme.faint,
+            alignment: Alignment.center,
+            child: Text(
+              first,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
           const SizedBox(width: 10),

@@ -873,135 +873,369 @@ class ScoreServer(
     }
 
     private fun buildPageHtml(): String = """
-<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F766E">
 <title>然之 · 多人计分</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#f3f6f5;color:#101917;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;padding-bottom:32px}
-.wrap{max-width:520px;margin:0 auto;padding:18px 14px}
-.brand{font-size:12px;font-weight:700;letter-spacing:1px;color:#0f766e;margin-bottom:8px}
-h1{font-size:22px;margin:0 0 4px}
-.sub{font-size:12px;color:#5f6f6b;margin:0 0 16px;line-height:1.5}
-.card{background:#fff;border:1px solid #e1e8e6;border-radius:16px;padding:16px;margin-bottom:12px}
-.mine{background:linear-gradient(135deg,#16998c,#0b5a54);color:#fff;border:none}
-.mine .lbl{color:#bfe6df}
-.big{font-size:44px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
-.lbl{font-size:12px;color:#6f7d79}
-.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #edf2f0}
-.row:last-child{border-bottom:none}
-.avatar{width:34px;height:34px;border-radius:50%;background:#e3f1ee;color:#0f766e;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
-.name{font-size:14px;font-weight:600;flex:1;min-width:0;word-break:break-all}
-.badge{font-size:10px;color:#0f766e;background:#e3f1ee;border-radius:8px;padding:2px 6px;margin-left:6px}
-.score{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
-.up{color:#c0392b}.down{color:#17845a}
-.ctrl{display:flex;gap:10px;margin-top:12px}
-.btn{flex:1;border:none;border-radius:12px;padding:14px;font-size:18px;font-weight:700;color:#fff;background:#0f766e}
-.btn.minus{background:#eef3f1;color:#0f766e}
-.btn:active{opacity:.8}
-.stepper{display:flex;gap:8px;margin-bottom:12px}
-.step{flex:1;border:1px solid #e1e8e6;background:#fff;border-radius:10px;padding:9px;font-size:13px;color:#33423f;font-weight:600}
-.step.on{background:#e3f1ee;border-color:#0f766e;color:#0f766e}
-input[type=text]{width:100%;border:1px solid #e1e8e6;border-radius:10px;padding:11px 12px;font-size:15px;outline:none}
-.empty{text-align:center;color:#7a8884;font-size:13px;padding:18px}
-.rec{display:flex;gap:8px;padding:8px 0;border-bottom:1px solid #f0f4f2;font-size:13px}
-.rec:last-child{border-bottom:none}
-.rec .t{color:#7a8884;font-size:11px;flex:none;width:42px}
-.tag{display:inline-block;font-size:11px;padding:2px 7px;border-radius:8px;background:#eef3f1;color:#5f6f6b}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#3e8e68;margin-right:5px}
-.dot.off{background:#cbd9d5}
-.wait{text-align:center;padding:26px 10px;color:#5f6f6b;font-size:14px;line-height:1.7}
-.spin{width:30px;height:30px;border:3px solid #e3f1ee;border-top-color:#0f766e;border-radius:50%;margin:0 auto 14px;animation:sp 1s linear infinite}
-@keyframes sp{to{transform:rotate(360deg)}}
-.hidden{display:none!important}
-</style></head><body><div class="wrap">
-<div class="brand">然之 · 多人计分</div>
-<div id="joinBox" class="card">
-<h1>加入计分</h1>
-<p class="sub">输入你的名字，进入牌桌。只能修改自己的分数。</p>
-<input id="nameInput" type="text" maxlength="16" placeholder="你的名字">
-<div class="ctrl"><button class="btn" onclick="doJoin()">进入牌桌</button></div>
-</div>
-<div id="waitBox" class="hidden">
-<div class="card"><div class="wait"><div class="spin"></div>已加入，等待房主开始…<br><span class="lbl">房主开始后会自动进入计分</span></div></div>
-</div>
-<div id="gameBox" class="hidden">
-<div class="card mine"><div class="lbl">我的分数</div><div class="big" id="myScore">0</div><div class="lbl" id="myName"></div></div>
-<div class="card">
-<div class="lbl" style="margin-bottom:8px;font-weight:700;color:#101917">分数变更</div>
-<div class="stepper" id="stepper"></div>
-<div class="ctrl"><button class="btn minus" onclick="adjust(-1)">− 减少</button><button class="btn" onclick="adjust(1)">＋ 增加</button></div>
-</div>
-<div class="card"><div class="lbl" style="margin-bottom:6px;font-weight:700;color:#101917">所有人 <span id="conn" style="font-weight:400"></span></div><div id="players"></div></div>
-<div class="card"><div class="lbl" style="margin-bottom:6px;font-weight:700;color:#101917">变更记录</div><div id="records"></div></div>
-</div>
-<div id="endBox" class="hidden"><div class="card"><div class="wait">本局已结束，可在房主手机上查看结算与存档。</div></div></div>
-</div>
 <script>
-var ws=null,myId='',step=5,room=null,timer=null,reconnectMs=800;
-var $=function(id){return document.getElementById(id)};
+/* 主题色：由房主 App 通过地址栏参数注入，格式 ?t=主色,渐变起,渐变止,浅底,页面底 (均为 6 位 hex，无 #) */
+(function(){
+  try{
+    var t=new URLSearchParams(location.search).get('t');
+    if(t){
+      var c=t.split(',');
+      if(c.length>=5){
+        var r=document.documentElement.style;
+        var ok=function(s){return s.length===6 && !/[^0-9a-fA-F]/.test(s)};
+        if(ok(c[0]))r.setProperty('--p','#'+c[0]);
+        if(ok(c[1]))r.setProperty('--bs','#'+c[1]);
+        if(ok(c[2]))r.setProperty('--be','#'+c[2]);
+        if(ok(c[3]))r.setProperty('--wash','#'+c[3]);
+        if(ok(c[4])){r.setProperty('--bg','#'+c[4]);document.querySelector('meta[name=theme-color]').setAttribute('content','#'+c[4])}
+      }
+    }
+  }catch(e){}
+})();
+</script>
+<style>
+:root{
+  --p:#0F766E; --bs:#16998C; --be:#0B5A54; --wash:#E3F1EE; --bg:#F3F6F5;
+  --surface:#FFFFFF; --alt:#F1F5F4; --ink:#101917; --inksoft:#33423F;
+  --muted:#5F6F6B; --faint:#7A8884; --line:#E1E8E6; --line2:#EDF2F0;
+  --up:#C0392B; --down:#17845A;
+  --gold:#C9962B; --silver:#8C9BA8; --bronze:#B0753E;
+  --r:16px; --sh:0 1px 2px rgba(16,25,23,.04),0 8px 24px rgba(16,25,23,.05);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;
+  padding-bottom:calc(28px + env(safe-area-inset-bottom));
+}
+.app{max-width:460px;margin:0 auto;padding:0 14px}
+
+/* 顶部品牌栏 */
+.top{display:flex;align-items:center;justify-content:space-between;padding:16px 4px 14px}
+.brand{display:flex;align-items:center;gap:9px}
+.logo{width:30px;height:30px;border-radius:10px;background:linear-gradient(135deg,var(--bs),var(--be));
+  display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px;
+  box-shadow:0 4px 12px rgba(11,90,84,.28);letter-spacing:-1px}
+.brand b{font-size:14px;letter-spacing:.3px}
+.net{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);
+  background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:5px 11px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--down);flex:none}
+.dot.off{background:#C7D3CF;animation:pulse 1.3s infinite}
+@keyframes pulse{50%{opacity:.35}}
+
+/* 卡片 */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
+  padding:16px;margin-bottom:12px;box-shadow:var(--sh);animation:rise .38s both}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
+.sub{font-size:12.5px;color:var(--muted);margin:0;line-height:1.65}
+.sec{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.sec b{font-size:13.5px;letter-spacing:.2px}
+.sec .hint{font-size:11px;color:var(--faint);font-weight:400}
+.lbl{font-size:11.5px;color:var(--faint)}
+
+/* 加入页 */
+.welcome{text-align:center;padding:30px 20px 24px}
+.welcome .big-ico{width:70px;height:70px;border-radius:22px;margin:2px auto 18px;
+  background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;display:flex;align-items:center;
+  justify-content:center;font-size:34px;box-shadow:0 12px 28px rgba(11,90,84,.3)}
+.field{margin-top:20px;text-align:left}
+.field input{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:13px 14px;
+  font-size:15px;outline:none;background:var(--alt);transition:.2s;font-family:inherit}
+.field input:focus{border-color:var(--p);background:#fff;box-shadow:0 0 0 4px var(--wash)}
+.btn{border:none;border-radius:13px;padding:14px;width:100%;font-size:15px;font-weight:700;color:#fff;
+  background:linear-gradient(135deg,var(--bs),var(--be));cursor:pointer;font-family:inherit;
+  box-shadow:0 6px 16px rgba(11,90,84,.22);transition:transform .12s,box-shadow .2s;margin-top:14px}
+.btn:active{transform:scale(.985);box-shadow:0 3px 8px rgba(11,90,84,.2)}
+.note{margin-top:14px;font-size:11px;color:var(--faint);line-height:1.6}
+
+/* 等待页 */
+.wait{text-align:center;padding:22px 8px 10px}
+.spin{width:42px;height:42px;border:4px solid var(--wash);border-top-color:var(--p);
+  border-radius:50%;margin:0 auto 16px;animation:sp .9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.bubbles{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;margin-top:18px}
+.bub{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:14px;font-weight:700;color:var(--p);background:var(--wash);border:2px solid #fff;
+  box-shadow:0 2px 10px rgba(16,25,23,.09);animation:rise .3s both}
+
+/* 我的分数 */
+.mine{background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;border:none;position:relative;overflow:hidden}
+.mine:after{content:'';position:absolute;right:-34px;top:-46px;width:150px;height:150px;border-radius:50%;
+  background:rgba(255,255,255,.09)}
+.mine:before{content:'';position:absolute;left:-20px;bottom:-50px;width:110px;height:110px;border-radius:50%;
+  background:rgba(255,255,255,.06)}
+.mine .lbl{color:rgba(255,255,255,.78);position:relative;z-index:1}
+.big{font-size:52px;font-weight:800;line-height:1.02;letter-spacing:-2px;font-variant-numeric:tabular-nums;
+  margin:8px 0 4px;position:relative;z-index:1}
+.big.pop{animation:pop .4s cubic-bezier(.2,1.4,.4,1)}
+@keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.14);color:#FFE6A8}100%{transform:scale(1)}}
+.mine .nm{font-size:12.5px;color:rgba(255,255,255,.9);font-weight:600;position:relative;z-index:1;
+  display:inline-flex;align-items:center;gap:5px;cursor:pointer;border-bottom:1px dashed rgba(255,255,255,.5)}
+.mine .nm svg{width:12px;height:12px;opacity:.85}
+
+/* 步长与操作 */
+.stepper{display:flex;gap:7px;margin-bottom:12px}
+.step{flex:1;border:1px solid var(--line);background:var(--alt);border-radius:10px;padding:9px 0;
+  font-size:13px;color:var(--inksoft);font-weight:700;cursor:pointer;font-family:inherit;transition:.15s}
+.step.on{background:var(--p);border-color:var(--p);color:#fff;box-shadow:0 4px 10px rgba(15,118,110,.25)}
+.ctrl{display:flex;gap:10px}
+.ctrl .btn{margin-top:0;flex:1;font-size:16px;padding:15px}
+.btn.minus{background:var(--alt);color:var(--p);box-shadow:none;border:1px solid var(--line)}
+.btn.minus:active{background:var(--wash)}
+
+/* 排行 */
+.row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line2)}
+.row:last-child{border-bottom:none}
+.row.me{background:var(--wash);border-radius:10px;padding-left:8px;padding-right:8px;border-bottom-color:transparent}
+.avatar{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+  font-weight:800;font-size:14px;flex:none;color:#fff;background:var(--rankc,var(--p))}
+.avatar.r1{background:linear-gradient(135deg,#E8C15A,var(--gold))}
+.avatar.r2{background:linear-gradient(135deg,#AEBCC8,var(--silver))}
+.avatar.r3{background:linear-gradient(135deg,#C99A6A,var(--bronze))}
+.rk{width:16px;text-align:center;font-size:11px;color:var(--faint);font-weight:700;flex:none}
+.name{font-size:13.5px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.badge{font-size:9.5px;color:var(--p);background:var(--wash);border-radius:6px;padding:2px 6px;margin-left:6px;font-weight:700;vertical-align:1px}
+.badge.me{background:#FBE9CF;color:#B9761B}
+.badge.off{background:var(--alt);color:var(--faint)}
+.score{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--ink)}
+
+/* 记录 */
+.rec{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:baseline}
+.rec:last-child{border-bottom:none}
+.rec .t{color:var(--faint);font-size:11px;flex:none;width:37px;font-variant-numeric:tabular-nums}
+.rec .w{flex:1;color:var(--inksoft)}
+.rec .w b{color:var(--ink)}
+.empty{text-align:center;color:var(--faint);font-size:12.5px;padding:20px 0}
+
+/* 结束 */
+.end{text-align:center;padding:24px 12px}
+.end .ico{width:60px;height:60px;border-radius:50%;background:var(--wash);color:var(--p);display:flex;
+  align-items:center;justify-content:center;font-size:30px;margin:0 auto 14px}
+
+/* Toast 与改名输入 */
+.toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);
+  background:#1B1E26;color:#fff;padding:11px 18px;border-radius:12px;font-size:13px;opacity:0;
+  transition:.25s;z-index:99;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.24);max-width:86%;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.rename{display:none;gap:8px;align-items:center;margin-top:10px}
+.rename input{flex:1;border:1.5px solid var(--p);border-radius:10px;padding:10px 12px;font-size:14px;outline:none;font-family:inherit}
+.rename button{border:none;border-radius:10px;padding:10px 14px;background:var(--p);color:#fff;font-weight:700;font-family:inherit;cursor:pointer}
+.hidden{display:none!important}
+.demo-tag{display:inline-block;font-size:10px;color:var(--p);background:var(--wash);border-radius:8px;padding:3px 8px;margin-left:8px;vertical-align:2px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="brand"><span class="logo">然</span><b>多人计分</b><span id="demoTag" class="demo-tag hidden">演示</span></div>
+    <div class="net"><span class="dot off" id="netDot"></span><span id="netTxt">连接中</span></div>
+  </div>
+
+  <div id="joinView" class="card welcome">
+    <div class="big-ico">&#127183;</div>
+    <h1>加入牌桌</h1>
+    <p class="sub">输入你的名字，进入真人实时计分<br>每人只能修改自己的分数</p>
+    <div class="field"><input id="nameInput" type="text" maxlength="16" placeholder="你的名字" autocomplete="off"></div>
+    <button class="btn" id="joinBtn">进入牌桌</button>
+    <div class="note">需与房主连同一个 Wi-Fi &middot; 无需安装 App</div>
+  </div>
+
+  <div id="waitView" class="hidden">
+    <div class="card wait">
+      <div class="spin"></div>
+      <h1 style="font-size:17px">已加入，等待房主开始</h1>
+      <p class="sub">房主点「开始计分」后会自动进入</p>
+      <div class="bubbles" id="waitBubbles"></div>
+    </div>
+  </div>
+
+  <div id="gameView" class="hidden">
+    <div class="card mine">
+      <div class="lbl">我的分数</div>
+      <div class="big" id="myScore">0</div>
+      <div class="nm" id="myName">—</div>
+      <div class="rename" id="renameBox">
+        <input id="renameInput" type="text" maxlength="16" placeholder="新名字">
+        <button id="renameOk">保存</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="sec"><b>分数变更</b><span class="hint">选幅度后点按钮</span></div>
+      <div class="stepper" id="stepper"></div>
+      <div class="ctrl">
+        <button class="btn minus" id="minusBtn">&minus; 减少</button>
+        <button class="btn" id="plusBtn">&#43; 增加</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="sec"><b>实时排名</b><span class="hint" id="onlineHint"></span></div>
+      <div id="players"></div>
+    </div>
+    <div class="card">
+      <div class="sec"><b>变更记录</b><span class="hint">全员可见</span></div>
+      <div id="records"></div>
+    </div>
+  </div>
+
+  <div id="endView" class="hidden">
+    <div class="card end">
+      <div class="ico">&#127937;</div>
+      <h1 style="font-size:18px">本局已结束</h1>
+      <p class="sub">在房主手机上查看结算与存档</p>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+var DEMO=(location.protocol==='file:');
+var ws=null,myId='',step=5,room=null,timer=null,reconnectMs=800,lastMyScore=null;
+var views={join:'joinView',wait:'waitView',game:'gameView',end:'endView'};
+function byId(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function savedName(){try{return localStorage.getItem('rz_score_name')||''}catch(e){return ''}}
 function saveName(n){try{localStorage.setItem('rz_score_name',n)}catch(e){}}
 function savedId(){try{return localStorage.getItem('rz_score_id_'+location.host)||''}catch(e){return ''}}
 function saveId(id){try{localStorage.setItem('rz_score_id_'+location.host,id)}catch(e){}}
+var toastTimer=null;
+function toast(msg){var t=byId('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove('show')},1900)}
+function setNet(on){byId('netDot').classList.toggle('off',!on);byId('netTxt').textContent=on?'已连接':'连接中'}
+
 function connect(){
-var proto=location.protocol==='https:'?'wss://':'ws://';
-try{ws=new WebSocket(proto+location.host);}catch(e){schedule();return}
-ws.onopen=function(){
-reconnectMs=800;
-var sid=savedId();
-ws.send(JSON.stringify({action:'join',playerId:sid,name:savedName()||$('nameInput').value||''}));
-};
-ws.onmessage=function(ev){
-var d;try{d=JSON.parse(ev.data)}catch(e){return}
-if(d.type==='joined'){myId=d.playerId;saveId(myId);if(d.room)render(d.room)}
-else if(d.type==='state'){render(d.room)}
-else if(d.type==='error'){alert(d.message||'出错了')}
-};
-ws.onclose=function(){setStatus(false);schedule()};
-ws.onerror=function(){try{ws.close()}catch(e){}};
+  var proto=location.protocol==='https:'?'wss://':'ws://';
+  try{ws=new WebSocket(proto+location.host)}catch(e){schedule();return}
+  ws.onopen=function(){
+    reconnectMs=800;setNet(true);
+    ws.send(JSON.stringify({action:'join',playerId:savedId(),name:savedName()||byId('nameInput').value||''}));
+  };
+  ws.onmessage=function(ev){var d;try{d=JSON.parse(ev.data)}catch(e){return}
+    if(d.type==='joined'){myId=d.playerId;saveId(myId);if(d.room)render(d.room)}
+    else if(d.type==='state'){render(d.room)}
+    else if(d.type==='error'){toast(d.message||'出错了')}
+  };
+  ws.onclose=function(){setNet(false);schedule()};
+  ws.onerror=function(){try{ws.close()}catch(e){}};
 }
-function schedule(){if(timer)return;timer=setTimeout(function(){timer=null;connect()},reconnectMs);reconnectMs=Math.min(reconnectMs*1.6,8000)}
-function setStatus(on){var e=$('conn');if(e)e.innerHTML='<span class="dot'+(on?'':' off')+'"></span>'+(on?'已连接':'连接中…')}
+function schedule(){if(timer||DEMO)return;timer=setTimeout(function(){timer=null;connect()},reconnectMs);reconnectMs=Math.min(Math.round(reconnectMs*1.6),8000)}
+
 function doJoin(){
-var n=$('nameInput').value.trim();if(!n){alert('请输入名字');return}
-saveName(n);$('joinBox').classList.add('hidden');$('waitBox').classList.remove('hidden');
-connect();
+  var n=byId('nameInput').value.trim();
+  if(!n){toast('请输入名字');byId('nameInput').focus();return}
+  saveName(n);show('wait');connect();
 }
+function show(k){for(var key in views)byId(views[key]).classList.toggle('hidden',key!==k)}
+
 function render(r){
-if(!r)return;room=r;
-var me=null;for(var i=0;i<r.players.length;i++){if(r.players[i].id===myId)me=r.players[i]}
-if(r.phase==='ended'){show('end');return}
-if(r.phase==='waiting'){show('wait');renderPlayers(r);return}
-show('game');
-if(me){$('myScore').textContent=me.score;$('myName').textContent=me.name;
-var nm=$('myNameIn');if(nm)nm.value=me.name}
-renderPlayers(r);renderSteps();renderRecords(r);setStatus(true);
+  if(!r)return;room=r;
+  var me=null;for(var i=0;i<r.players.length;i++){if(r.players[i].id===myId)me=r.players[i]}
+  if(r.phase==='ended'){show('end');return}
+  if(r.phase==='waiting'){show('wait');renderBubbles(r);return}
+  show('game');
+  if(me){
+    var s=byId('myScore');s.textContent=me.score;
+    if(lastMyScore!==null&&me.score!==lastMyScore){s.classList.remove('pop');void s.offsetWidth;s.classList.add('pop')}
+    lastMyScore=me.score;
+    byId('myName').innerHTML=esc(me.name)+'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  }
+  renderSteps();renderPlayers(r);renderRecords(r);
+  byId('onlineHint').textContent=r.connectedCount+'/'+r.playerCount+' 在线';
 }
-function show(which){
-['join','wait','game','end'].forEach(function(k){$(({join:'joinBox',wait:'waitBox',game:'gameBox',end:'endBox'})[k]).classList.toggle('hidden',k!==which)});
+function renderBubbles(r){
+  var box=byId('waitBubbles');if(!box)return;var ps=r.players.slice(0,9);
+  box.innerHTML=ps.map(function(p,i){return '<div class="bub" style="animation-delay:'+(i*40)+'ms">'+esc((p.name||'?').slice(0,1))+'</div>'}).join('');
 }
 function renderPlayers(r){
-var box=$('players');if(!box)return;var self=r.players.find(function(p){return p.id===myId});
-var sorted=r.players.slice().sort(function(a,b){return (b.score||0)-(a.score||0)});
-box.innerHTML=sorted.map(function(p,i){var d=p.score>0?'up':(p.score<0?'down':'');
-return '<div class="row"><div class="avatar">'+(i+1)+'</div><div class="name">'+esc(p.name)+(p.isHost?'<span class="badge">房主</span>':'')+(p.id===myId?'<span class="badge">我</span>':'')+'</div><span class="score '+d+'">'+(p.score>0?'+':'')+p.score+'</span></div>'}).join('');
+  var box=byId('players');if(!box)return;
+  var sorted=r.players.slice().sort(function(a,b){return (b.score||0)-(a.score||0)});
+  var palette=['#0F766E','#3E8E68','#C2740A','#6D5BD0','#B4532A','#64748B','#A3BDB7','#825BB5'];
+  box.innerHTML=sorted.map(function(p,i){
+    var cls=p.score>0?'up':(p.score<0?'down':'flat');
+    var av=i<3?('r'+(i+1)):'';
+    var rc=i<3?'':('style="--rankc:'+palette[i%palette.length]+'"');
+    var badges=(p.isHost?'<span class="badge">房主</span>':'')+(p.id===myId?'<span class="badge me">我</span>':'')+(p.connected?'':'<span class="badge off">离线</span>');
+    var sign=p.score>0?'+':'';
+    return '<div class="row'+(p.id===myId?' me':'')+'"><span class="rk">'+(i+1)+'</span>'+
+      '<div class="avatar '+av+'" '+rc+'>'+esc((p.name||'?').slice(0,1))+'</div>'+
+      '<div class="name">'+esc(p.name)+badges+'</div>'+
+      '<span class="score '+cls+'">'+sign+p.score+'</span></div>';
+  }).join('');
 }
 function renderSteps(){
-var box=$('stepper');if(!box)return;box.innerHTML=[1,5,10,20].map(function(v){return '<button class="step'+(v===step?' on':'')+'" onclick="setStep('+v+')">'+v+'</button>'}).join('');
+  var box=byId('stepper');if(!box)return;
+  box.innerHTML=[1,5,10,20].map(function(v){return '<button class="step'+(v===step?' on':'')+'">'+v+'</button>'}).join('');
+  var bs=box.querySelectorAll('.step');
+  for(var i=0;i<bs.length;i++){(function(b,v){b.onclick=function(){step=v;renderSteps()}})(bs[i],[1,5,10,20][i])}
 }
-function setStep(v){step=v;renderSteps()}
-function adjust(sign){if(ws&&ws.readyState===1)ws.send(JSON.stringify({action:'adjust',delta:sign*step}))}
+function adjust(sign){
+  if(DEMO){if(!room)return;var me=null;for(var i=0;i<room.players.length;i++){if(room.players[i].id===myId)me=room.players[i]}
+    if(!me)return;me.score+=sign*step;render(room);return}
+  if(ws&&ws.readyState===1)ws.send(JSON.stringify({action:'adjust',delta:sign*step}));
+}
 function renderRecords(r){
-var box=$('records');if(!box)return;var list=(r.records||[]).slice(-30).reverse();
-if(!list.length){box.innerHTML='<div class="empty">还没有分数变更</div>';return}
-box.innerHTML=list.map(function(x){var d=new Date(x.at);var t=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
-var sign=x.delta>0?'+':'';return '<div class="rec"><span class="t">'+t+'</span><span>'+esc(x.actorName)+' 给 '+esc(x.targetName)+' <b class="'+(x.delta>0?'up':'down')+'">'+(sign+x.delta)+'</b> → '+x.score+'</span></div>'}).join('');
+  var box=byId('records');if(!box)return;var list=(r.records||[]).slice(-30).reverse();
+  if(!list.length){box.innerHTML='<div class="empty">还没有分数变更</div>';return}
+  box.innerHTML=list.map(function(x){var d=new Date(x.at);
+    var t=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+    var sign=x.delta>0?'+':'';var cls=x.delta>0?'up':'down';
+    return '<div class="rec"><span class="t">'+t+'</span><span class="w">'+esc(x.actorName)+' 给 <b>'+esc(x.targetName)+
+      '</b> <span class="'+cls+'">'+(sign+x.delta)+'</span> &rarr; '+x.score+'</span></div>';
+  }).join('');
 }
-if(savedName())$('nameInput').value=savedName();
-connect();
-</script></body></html>
+
+/* 改名 */
+function openRename(){
+  var me=null;for(var i=0;room&&i<room.players.length;i++){if(room.players[i].id===myId)me=room.players[i]}
+  if(!me)return;byId('renameInput').value=me.name;byId('renameBox').style.display='flex';byId('renameInput').focus();
+}
+function commitRename(){
+  var n=byId('renameInput').value.trim();byId('renameBox').style.display='none';
+  if(!n)return;saveName(n);
+  if(DEMO){if(room){var me=null;for(var i=0;i<room.players.length;i++){if(room.players[i].id===myId)me=room.players[i]}if(me)me.name=n}render(room);return}
+  if(ws&&ws.readyState===1)ws.send(JSON.stringify({action:'rename',name:n}));
+}
+
+/* 演示数据：本地双击 HTML 直接预览 */
+function startDemo(){
+  byId('demoTag').classList.remove('hidden');setNet(true);
+  var names=['我','阿明','小美','老王','阿珍','小林'];
+  var scores=[120,85,40,-15,0,65];
+  var hosts=[false,true,false,false,false,false];
+  var conn=[true,true,true,true,false,false];
+  var players=[];for(var i=0;i<names.length;i++){players.push({id:'p'+(i+1),name:names[i],score:scores[i],isHost:hosts[i],claimed:conn[i],connected:conn[i]})}
+  var now=Date.now();
+  var records=[
+    {actorName:'阿明',targetName:'我',delta:20,score:120,at:now-60000},
+    {actorName:'我',targetName:'小美',delta:-10,score:40,at:now-180000},
+    {actorName:'老王',targetName:'阿明',delta:-5,score:85,at:now-300000},
+    {actorName:'阿珍',targetName:'老王',delta:15,score:-15,at:now-420000}
+  ];
+  myId='p1';room={phase:'playing',players:players,records:records,connectedCount:4,playerCount:names.length};
+  render(room);
+}
+
+byId('joinBtn').onclick=doJoin;
+byId('nameInput').addEventListener('keydown',function(e){if(e.key==='Enter')doJoin()});
+byId('minusBtn').onclick=function(){adjust(-1)};
+byId('plusBtn').onclick=function(){adjust(1)};
+byId('myName').onclick=openRename;
+byId('renameOk').onclick=commitRename;
+byId('renameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename()});
+
+if(DEMO){startDemo()}
+else{if(savedName())byId('nameInput').value=savedName();connect()}
+</script>
+</body>
+</html>
 """.trimIndent()
 }
 
