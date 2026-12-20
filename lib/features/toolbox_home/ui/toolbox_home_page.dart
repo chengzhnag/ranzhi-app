@@ -23,7 +23,7 @@ import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部七个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、多人计分），等权重呈现，
+/// 全部七个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分），等权重呈现，
 /// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
 /// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
@@ -331,7 +331,143 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             ),
           ),
           const SizedBox(height: 10),
-          RzReveal(delayMs: 260, child: _buildScoreTile()),
+          RzReveal(
+            delayMs: 260,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _buildScoreTile()),
+                const SizedBox(width: 10),
+                Expanded(child: _buildScoreHowTile()),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 娱乐计分：局域网玩法提示卡，与模块卡同款，点击同样进入娱乐计分。
+  Widget _buildScoreHowTile() {
+    final accent = AppTheme.chartPalette[4];
+    return _PressTile(
+      height: 132,
+      onTap: _openScoreBoard,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppTheme.surface,
+            Color.alphaBlend(accent.withOpacity(0.12), AppTheme.surface),
+          ],
+        ),
+        border: Border.all(color: accent.withOpacity(0.20)),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -18,
+            bottom: -14,
+            child: Icon(Icons.wifi_rounded, size: 76, color: accent.withOpacity(0.05)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            accent.withOpacity(0.22),
+                            accent.withOpacity(0.09),
+                          ],
+                        ),
+                        border: Border.all(color: accent.withOpacity(0.20)),
+                      ),
+                      child: Icon(Icons.wifi_rounded, size: 18, color: accent),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(0.13),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'TIP',
+                        style: TextStyle(
+                          fontFamily: AppTheme.mono,
+                          fontSize: 7,
+                          fontWeight: FontWeight.w700,
+                          color: accent,
+                          height: 1.2,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Text(
+                  '同一 Wi-Fi 开玩',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ink,
+                    letterSpacing: 0.1,
+                    height: 1.15,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '房主开服务 · 大家扫码加入',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 8.5, color: AppTheme.muted, height: 1.4),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '免安装',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                        height: 1.0,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(0.13),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.arrow_forward_rounded, size: 12, color: accent),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -676,11 +812,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  /// 多人计分：第 7 个模块，独占一行做成横向宽卡。
+  /// 娱乐计分：与其它模块同款标准卡片（第 7 个，半宽网格对齐）。
   Widget _buildScoreTile() {
     final accent = AppTheme.chartPalette[3];
     return _PressTile(
-      height: 104,
+      height: 132,
       onTap: _openScoreBoard,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
@@ -697,51 +833,116 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       child: Stack(
         children: [
           Positioned(
-            right: -10,
-            bottom: -20,
-            child: Icon(Icons.scoreboard_rounded, size: 108, color: accent.withOpacity(0.05)),
+            right: -18,
+            bottom: -14,
+            child: Icon(Icons.scoreboard_rounded, size: 76, color: accent.withOpacity(0.05)),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: Row(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [accent.withOpacity(0.9), accent],
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            accent.withOpacity(0.22),
+                            accent.withOpacity(0.09),
+                          ],
+                        ),
+                        border: Border.all(color: accent.withOpacity(0.20)),
+                      ),
+                      child: Icon(Icons.scoreboard_rounded, size: 18, color: accent),
                     ),
-                  ),
-                  child: const Icon(Icons.scoreboard_rounded, color: Colors.white, size: 25),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        '多人计分',
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(0.13),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'LAN',
                         style: TextStyle(
-                          fontSize: 16,
+                          fontFamily: AppTheme.mono,
+                          fontSize: 7,
                           fontWeight: FontWeight.w700,
-                          color: AppTheme.ink,
+                          color: accent,
+                          height: 1.2,
+                          letterSpacing: 0.4,
                         ),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '扫码进网页 · 实时同步 · 存档导出',
-                        style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
-                      ),
-                    ],
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Text(
+                  '娱乐计分',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ink,
+                    letterSpacing: 0.1,
+                    height: 1.15,
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded, size: 22),
+                const SizedBox(height: 2),
+                Text(
+                  '扫码进网页 · 实时同步',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 8.5, color: AppTheme.muted, height: 1.4),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '实时',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: accent,
+                        height: 1.0,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                    const SizedBox(width: 3),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        '同步',
+                        style: TextStyle(
+                          fontSize: 7.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.muted,
+                          height: 1.2,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      width: 24,
+                      height: 24,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: accent.withOpacity(0.13),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.arrow_forward_rounded, size: 12, color: accent),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

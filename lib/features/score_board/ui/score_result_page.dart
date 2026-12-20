@@ -221,7 +221,7 @@ class _ResultCard extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '然之 · 多人计分',
+                '然之 · 娱乐计分',
                 style: TextStyle(
                   color: AppTheme.onDarkAccent,
                   fontSize: 12,

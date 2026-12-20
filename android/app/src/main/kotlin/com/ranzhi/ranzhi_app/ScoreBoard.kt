@@ -382,6 +382,7 @@ private class RoomState(config: ScoreConfig) {
                 "startedAt" to startedAt,
                 "endedAt" to endedAt,
                 "playerCount" to players.size,
+                "connectedCount" to players.values.count { it["connected"] == true },
                 "hostIsPlayer" to players.values.any { it["isHost"] == true },
             )
         }
@@ -914,7 +915,7 @@ class ScoreServer(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0F766E">
-<title>然之 · 多人计分</title>
+<title>然之 · 娱乐计分</title>
 <script>
 /* 主题色：由房主 App 通过地址栏参数注入，格式 ?t=主色,渐变起,渐变止,浅底,页面底 (均为 6 位 hex，无 #) */
 (function(){
@@ -1018,6 +1019,14 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
   display:inline-flex;align-items:center;gap:5px;cursor:pointer;border-bottom:1px dashed rgba(255,255,255,.5)}
 .mine .nm svg{width:12px;height:12px;opacity:.85}
 
+/* 自定义分数输入 */
+.amount{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.amount input{flex:1;min-width:0;text-align:center;border:1.5px solid var(--line);background:var(--alt);
+  border-radius:12px;padding:12px 8px;font-size:20px;font-weight:800;color:var(--p);font-family:inherit;outline:none}
+.amount input:focus{border-color:var(--p)}
+.amount-sign{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line);background:var(--alt);
+  border-radius:12px;font-size:22px;font-weight:700;color:var(--p);cursor:pointer;font-family:inherit}
+.amount-sign:active{background:var(--wash)}
 /* 步长与操作 */
 .stepper{display:flex;gap:7px;margin-bottom:12px}
 .step{flex:1;border:1px solid var(--line);background:var(--alt);border-radius:10px;padding:9px 0;
@@ -1073,7 +1082,7 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
 <body>
 <div class="app">
   <div class="top">
-    <div class="brand"><span class="logo">然</span><b>多人计分</b><span id="demoTag" class="demo-tag hidden">演示</span></div>
+    <div class="brand"><span class="logo">然</span><b>娱乐计分</b><span id="demoTag" class="demo-tag hidden">演示</span></div>
     <div class="net"><span class="dot off" id="netDot"></span><span id="netTxt">连接中</span></div>
   </div>
 
@@ -1106,7 +1115,12 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
       </div>
     </div>
     <div class="card">
-      <div class="sec"><b>分数变更</b><span class="hint">选幅度后点按钮</span></div>
+      <div class="sec"><b>分数变更</b><span class="hint">填任意数值后点按钮</span></div>
+      <div class="amount">
+        <button class="amount-sign" id="amtMinusBtn">&minus;</button>
+        <input id="amountInput" type="number" inputmode="numeric" min="1" max="999" value="5">
+        <button class="amount-sign" id="amtPlusBtn">&#43;</button>
+      </div>
       <div class="stepper" id="stepper"></div>
       <div class="ctrl">
         <button class="btn minus" id="minusBtn">&minus; 减少</button>
@@ -1207,16 +1221,24 @@ function renderPlayers(r){
       '<span class="score '+cls+'">'+sign+p.score+'</span></div>';
   }).join('');
 }
+function currentAmount(){
+  var v=parseInt(byId('amountInput').value,10);
+  if(isNaN(v)||v<1)v=1;if(v>999)v=999;
+  byId('amountInput').value=v;
+  step=v;
+  return v;
+}
 function renderSteps(){
   var box=byId('stepper');if(!box)return;
   box.innerHTML=[1,5,10,20].map(function(v){return '<button class="step'+(v===step?' on':'')+'">'+v+'</button>'}).join('');
   var bs=box.querySelectorAll('.step');
-  for(var i=0;i<bs.length;i++){(function(b,v){b.onclick=function(){step=v;renderSteps()}})(bs[i],[1,5,10,20][i])}
+  for(var i=0;i<bs.length;i++){(function(b,v){b.onclick=function(){byId('amountInput').value=v;step=v;renderSteps()}})(bs[i],[1,5,10,20][i])}
 }
 function adjust(sign){
+  var amount=currentAmount();
   if(DEMO){if(!room)return;var me=null;for(var i=0;i<room.players.length;i++){if(room.players[i].id===myId)me=room.players[i]}
-    if(!me)return;me.score+=sign*step;render(room);return}
-  if(ws&&ws.readyState===1)ws.send(JSON.stringify({action:'adjust',delta:sign*step}));
+    if(!me)return;me.score+=sign*amount;render(room);return}
+  if(ws&&ws.readyState===1)ws.send(JSON.stringify({action:'adjust',delta:sign*amount}));
 }
 function renderRecords(r){
   var box=byId('records');if(!box)return;var list=(r.records||[]).slice(-30).reverse();
@@ -1264,6 +1286,9 @@ byId('joinBtn').onclick=doJoin;
 byId('nameInput').addEventListener('keydown',function(e){if(e.key==='Enter')doJoin()});
 byId('minusBtn').onclick=function(){adjust(-1)};
 byId('plusBtn').onclick=function(){adjust(1)};
+byId('amtMinusBtn').onclick=function(){byId('amountInput').value=Math.max(1,currentAmount()-1);renderSteps()};
+byId('amtPlusBtn').onclick=function(){byId('amountInput').value=Math.min(999,currentAmount()+1);renderSteps()};
+byId('amountInput').addEventListener('input',function(){var v=parseInt(byId('amountInput').value,10);if(!isNaN(v)&&v>=1){step=v;renderSteps()}});
 byId('myName').onclick=openRename;
 byId('renameOk').onclick=commitRename;
 byId('renameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename()});
@@ -1344,7 +1369,7 @@ class ScoreService : Service() {
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                 val ch = NotificationChannel(
                     CHANNEL_ID,
-                    "多人计分",
+                    "娱乐计分",
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
                     description = "计分时的常驻通知（支持息屏与后台继续）"
@@ -1373,7 +1398,7 @@ class ScoreService : Service() {
         }
         @Suppress("DEPRECATION")
         builder.setSmallIcon(R.drawable.ic_stat_moment)
-            .setContentTitle("多人计分 · 正在进行")
+            .setContentTitle("娱乐计分 · 正在进行")
             .setContentText("同一 Wi-Fi 访问 $url 加入，息屏也会继续")
             .setStyle(
                 Notification.BigTextStyle().bigText(

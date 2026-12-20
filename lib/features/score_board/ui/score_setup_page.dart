@@ -37,6 +37,9 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
       _error = null;
     });
     try {
+      // 先请求通知权限再开启前台服务：Android 13+ 若未授权，计分常驻通知不显示，
+      // 服务会退化成普通后台服务，切到其它 App 后被系统杀掉，玩家就无法访问。
+      await ScoreNative.requestNotificationPermission();
       final session = await ScoreNative.startServer(
         playerCount: _playerCount,
         hostIsPlayer: _hostIsPlayer,

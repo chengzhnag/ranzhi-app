@@ -5,7 +5,7 @@ import '../data/score_store.dart';
 import 'score_archive_page.dart';
 import 'score_setup_page.dart';
 
-/// 「多人计分」入口页：一句话介绍 + 开始新对局 + 历史存档。
+/// 「娱乐计分」入口页：一句话介绍 + 开始新对局 + 历史存档。
 class ScoreHomePage extends StatefulWidget {
   const ScoreHomePage({Key? key}) : super(key: key);
 
@@ -41,7 +41,7 @@ class _ScoreHomePageState extends State<ScoreHomePage> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: const Text('多人计分'),
+        title: const Text('娱乐计分'),
         backgroundColor: AppTheme.surface,
         elevation: 0,
       ),

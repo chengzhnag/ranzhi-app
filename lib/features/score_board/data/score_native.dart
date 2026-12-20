@@ -186,6 +186,19 @@ class ScoreNative {
     }
   }
 
+  /// 请求通知权限（Android 13+）。必须在开启前台服务前调用，否则常驻通知
+  /// 不显示、服务退化成普通后台服务，切到其它 App 后 SYSTEM 会杀掉服务导致玩家访问不到。
+  static Future<bool> requestNotificationPermission() async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('requestNotificationPermission');
+      return ok ?? true;
+    } on PlatformException catch (_) {
+      return true; // 旧版本或不支持时放行，避免阻断开服务
+    } on MissingPluginException catch (_) {
+      return true;
+    }
+  }
+
   /// 获取局域网状态（是否连着 Wi-Fi、本机 IP）。复用文件快传通道的查询能力。
   static const MethodChannel _lanChannel = MethodChannel('com.ranzhi.app/fileshare');
 

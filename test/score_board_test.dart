@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ranzhi_app/features/score_board/data/score_models.dart';
@@ -192,5 +194,48 @@ void main() {
       expect(rec.delta, -20);
       expect(rec.score, -15);
     });
+  });
+
+  /// 娱乐计分原生层/网页的契约校验：这些逻辑在无 Android SDK 的环境无法编译，
+/// 用静态源码断言守住关键点，避免打包后才暴露（参考 v1.13.5 的教训）。
+group('娱乐计分原生契约', () {
+  test('FileProvider 声明了结算图共享目录，分享图片才不会失败', () {
+    final xml = File('android/app/src/main/res/xml/file_paths.xml').readAsStringSync();
+    expect(xml, contains('name="score_share"'));
+    expect(xml, contains('path="score_share/"'));
+  });
+
+  test('网页 raw string 不含 Kotlin 插值符与提前结束符', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    final start = kt.indexOf('private fun buildPageHtml(): String = """');
+    final bodyStart = start + 'private fun buildPageHtml(): String = """'.length;
+    final end = kt.indexOf('\n""".trimIndent()', bodyStart);
+    final html = kt.substring(bodyStart, end);
+    expect(html.contains(r'$'), isFalse);
+    expect(html.contains('"""'), isFalse);
+  });
+
+  test('网页支持自定义分数输入与在线人数展示', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('id="amountInput"'));
+    expect(kt, contains('currentAmount()'));
+    expect(kt, contains('connectedCount'));
+    expect(kt, contains('r.playerCount'));
+  });
+
+  test('开房前请求通知权限（切后台保活关键）', () {
+    final dart = File(
+      'lib/features/score_board/ui/score_setup_page.dart',
+    ).readAsStringSync();
+    expect(dart, contains('ScoreNative.requestNotificationPermission()'));
+    final native = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/MainActivity.kt',
+    ).readAsStringSync();
+    expect(native, contains('"requestNotificationPermission" -> requestNotificationPermission(result)'));
+  });
   });
 }

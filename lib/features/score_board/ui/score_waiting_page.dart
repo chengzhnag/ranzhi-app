@@ -165,7 +165,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
           ),
           const SizedBox(height: 10),
           Text(
-            '等玩家都进来并改好名字后再点开始。开始后所有人分数归零。',
+            '人没到齐也能开始，晚到的玩家可随时扫码加入。开始后所有人分数归零。',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.5),
           ),

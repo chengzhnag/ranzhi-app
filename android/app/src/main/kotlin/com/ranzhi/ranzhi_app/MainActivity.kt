@@ -293,6 +293,7 @@ class MainActivity : FlutterFragmentActivity() {
                     mainHandler.post { result.error("STOP_FAILED", e.message, null) }
                 }
             }
+            "requestNotificationPermission" -> requestNotificationPermission(result)
             else -> result.notImplemented()
         }
     }
