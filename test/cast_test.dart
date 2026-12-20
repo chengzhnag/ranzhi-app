@@ -70,6 +70,12 @@ void main() {
       expect(isCastableControlUrl('http://192.168.1.2:49152/upnp/ctrl'), isTrue);
       expect(isCastableControlUrl('https://tv.local/AVTransport'), isTrue);
       expect(isCastableControlUrl('  HTTP://192.168.1.2/ctrl  '), isTrue);
+      // 小米/探乐派等固件：controlURL 是 _urn:..._control，按 UPnP 规范拼到 URLBase
+      // 后得到含冒号的路径，仍是合法 http 地址，必须放行（曾因此报 Invalid Action）。
+      expect(
+          isCastableControlUrl(
+              'http://192.168.1.2:49152/_urn:schemas-upnp-org:service:AVTransport_control'),
+          isTrue);
       // 部分电视返回的非标准值，必须判为非法，避免原生层 no protocol。
       expect(isCastableControlUrl('urn:schemas-upnp-org:service:AVTransport:1'),
           isFalse);

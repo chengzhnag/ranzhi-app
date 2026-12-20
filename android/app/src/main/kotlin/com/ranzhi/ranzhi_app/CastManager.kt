@@ -543,6 +543,13 @@ object CastSsdp {
         val raw = childText(service, "controlURL")?.trim().orEmpty()
         if (raw.isNotEmpty()) {
             resolveUrl(base, raw)?.let { out.add(it) }
+            // 关键兼容：小米/探乐派等固件把 controlURL 写成 "_urn:..._control"（无前导斜杠）。
+            // java.net.URI.resolve 会把它当成带 scheme 的引用而拒绝，但按 UPnP 规范它其实是
+            // 相对路径，真实端点 = URLBase + "/" + controlURL（已实测于主流国产电视）。
+            // 因此这里额外按"纯相对路径"拼接一次，作为高优先级候选。
+            if (!raw.startsWith("http://", true) && !raw.startsWith("https://", true)) {
+                joinAsRelativePath(base, raw)?.let { out.add(it) }
+            }
         }
         // 2) 借助同服务的其它 URL 推导：controlURL 填错，但 eventSubURL / SCPDURL 往往正常。
         val eventSub = childText(service, "eventSubURL")?.trim().orEmpty()
@@ -585,6 +592,44 @@ object CastSsdp {
 
     private fun isHttpUrl(url: String): Boolean =
         url.startsWith("http://", true) || url.startsWith("https://", true)
+
+    /**
+     * 把 controlURL 当作相对路径硬拼到 base 后面，绕开 java.net.URI.resolve 对
+     * "_urn:" 之类伪 scheme 的拒绝。规则：
+     *  - base 规范化为以 "/" 结尾的目录（去掉查询串与片段，取其路径部分）；
+     *  - ref 去掉前导 "/" 后拼接，避免双斜杠；
+     *  - 结果必须是 http(s) 绝对地址。
+     * 例：base=http://1.2.3.4:49152/ + ref=_urn:..._control
+     *     -> http://1.2.3.4:49152/_urn:..._control
+     */
+    private fun joinAsRelativePath(base: String, ref: String): String? {
+        return try {
+            val u = URI(base)
+            val scheme = u.scheme?.lowercase(Locale.US) ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            val host = u.host ?: return null
+            val portPart = if (u.port > 0) ":${u.port}" else ""
+            val origin = "$scheme://$host$portPart"
+
+            // 取 base 的目录部分作为前缀：URLBase 常为 http://host:port/ 或带路径；
+            // 若回退到 location（如 .../description.xml），要取其父目录，否则会拼到文件名后面。
+            var dir = u.path ?: ""
+            if (dir.isBlank()) dir = "/"
+            val lastSeg = dir.substringAfterLast('/', "")
+            if (lastSeg.contains('.')) {
+                // 末段像文件名，去掉它。
+                dir = dir.substringBeforeLast('/')
+                if (dir.isBlank()) dir = "/"
+            }
+            if (!dir.endsWith("/")) dir = "$dir/"
+            // 去掉 ref 前导斜杠，统一拼接。
+            val tail = ref.trim().trimStart('/')
+            val result = origin + dir + tail
+            if (isHttpUrl(result)) result else null
+        } catch (_: Exception) {
+            null
+        }
+    }
 
     private fun originOf(url: String): String? {
         return try {
