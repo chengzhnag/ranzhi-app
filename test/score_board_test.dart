@@ -237,5 +237,30 @@ group('娱乐计分原生契约', () {
     ).readAsStringSync();
     expect(native, contains('"requestNotificationPermission" -> requestNotificationPermission(result)'));
   });
+
+  test('原生开始计分必须全员到齐（按已认领席位数）', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('"claimedCount" to players.values.count'));
+    // startGame 里用 claimed < total 拦截，防止绕过 UI 提前开始。
+    expect(kt, contains('if (claimed < total)'));
+    // 等待页按钮按 claimedCount 判断到齐。
+    final wait = File(
+      'lib/features/score_board/ui/score_waiting_page.dart',
+    ).readAsStringSync();
+    expect(wait, contains('_room.claimedCount >= _room.playerCount'));
+    expect(wait, contains('等待玩家到齐'));
+  });
+
+  test('网页等待页支持改名且不再干等（显示名字/在线/玩家列表）', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('id="waitMyName"'));
+    expect(kt, contains('id="waitRenameInput"'));
+    expect(kt, contains('renderWait(r)'));
+    expect(kt, contains('openRename(\'waitRenameInput\',\'waitRenameBox\')'));
+  });
   });
 }

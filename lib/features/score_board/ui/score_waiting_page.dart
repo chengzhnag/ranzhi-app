@@ -27,6 +27,12 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
 
   _ScoreWaitingPageState() : _room = ScoreRoom.empty();
 
+  /// 是否全员到齐（房主席位默认已认领，因此用 claimedCount 判断）。
+  bool get _allJoined =>
+      _room.playerCount > 0 && _room.claimedCount >= _room.playerCount;
+  int get _missingCount =>
+      (_room.playerCount - _room.claimedCount).clamp(0, 99);
+
   @override
   void initState() {
     super.initState();
@@ -143,12 +149,14 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
                 style: const TextStyle(color: Colors.redAccent, fontSize: 13),
               ),
             ),
+          _readyCard(),
+          const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: _starting ? null : _startGame,
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: const Text('开始计分'),
+              onPressed: (_starting || !_allJoined) ? null : _startGame,
+              icon: Icon(_allJoined ? Icons.play_arrow_rounded : Icons.hourglass_empty_rounded),
+              label: Text(_allJoined ? '开始计分' : '等待玩家到齐（还差 $_missingCount 人）'),
               style: ElevatedButton.styleFrom(
                 primary: AppTheme.primary,
                 onPrimary: Colors.white,
@@ -165,9 +173,80 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
           ),
           const SizedBox(height: 10),
           Text(
-            '人没到齐也能开始，晚到的玩家可随时扫码加入。开始后所有人分数归零。',
+            _allJoined
+                ? '所有人都到齐了，点「开始计分」后大家分数归零。'
+                : '需要所有玩家扫码加入后才能开始，开始后所有人分数归零。',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 到齐进度卡：一眼看清还差几人，到齐后转为就绪状态。
+  Widget _readyCard() {
+    final total = _room.playerCount;
+    final joined = _room.claimedCount;
+    final progress = total > 0 ? (joined / total).clamp(0.0, 1.0) : 0.0;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
+      decoration: BoxDecoration(
+        color: _allJoined ? AppTheme.primaryWash : AppTheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: _allJoined ? AppTheme.primary.withOpacity(0.35) : AppTheme.hairline,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                _allJoined ? Icons.check_circle_rounded : Icons.groups_rounded,
+                size: 18,
+                color: _allJoined ? AppTheme.primary : AppTheme.inkSoft,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _allJoined ? '全员到齐，可以开始' : '等待玩家加入',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: _allJoined ? AppTheme.primary : AppTheme.ink,
+                  ),
+                ),
+              ),
+              Text(
+                '$joined/$total',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: _allJoined ? AppTheme.primary : AppTheme.muted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 7,
+              backgroundColor: AppTheme.hairline,
+              valueColor: AlwaysStoppedAnimation<Color>(
+                _allJoined ? AppTheme.primary : AppTheme.primary.withOpacity(0.65),
+              ),
+            ),
+          ),
+          const SizedBox(height: 9),
+          Text(
+            _allJoined
+                ? '所有玩家都已进入，房主点下方按钮即可开始。'
+                : '还差 $_missingCount 人未加入，可把二维码或网址发给朋友。',
+            style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.4),
           ),
         ],
       ),

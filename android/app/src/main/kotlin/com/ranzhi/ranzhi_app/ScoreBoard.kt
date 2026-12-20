@@ -156,6 +156,13 @@ object ScoreBoard {
 
     fun startGame(): Map<String, Any> {
         val s = server ?: throw IllegalStateException("计分服务未开启")
+        // 必须全员到齐才能开始：以已认领席位数为准（房主席位默认已认领）。
+        val snap = s.snapshot()
+        val claimed = (snap["claimedCount"] as? Number)?.toInt() ?: 0
+        val total = (snap["playerCount"] as? Number)?.toInt() ?: 0
+        if (claimed < total) {
+            throw IllegalStateException("还有 " + (total - claimed) + " 位玩家未加入，请等大家扫码进来")
+        }
         s.startGame()
         return s.snapshot()
     }
@@ -383,6 +390,7 @@ private class RoomState(config: ScoreConfig) {
                 "endedAt" to endedAt,
                 "playerCount" to players.size,
                 "connectedCount" to players.values.count { it["connected"] == true },
+                "claimedCount" to players.values.count { it["claimed"] == true },
                 "hostIsPlayer" to players.values.any { it["isHost"] == true },
             )
         }
@@ -995,14 +1003,22 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
 .note{margin-top:14px;font-size:11px;color:var(--faint);line-height:1.6}
 
 /* 等待页 */
-.wait{text-align:center;padding:22px 8px 10px}
-.spin{width:42px;height:42px;border:4px solid var(--wash);border-top-color:var(--p);
-  border-radius:50%;margin:0 auto 16px;animation:sp .9s linear infinite}
-@keyframes sp{to{transform:rotate(360deg)}}
-.bubbles{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;margin-top:18px}
+.wait{text-align:center;padding:24px 12px 12px}
+.wait-ico{width:56px;height:56px;border-radius:18px;margin:0 auto 16px;
+  background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;display:flex;align-items:center;
+  justify-content:center;font-size:28px;box-shadow:0 10px 24px rgba(11,90,84,.24)}
+.me-name{display:inline-flex;align-items:center;gap:6px;margin-top:16px;padding:9px 16px;
+  border:1.5px dashed var(--p);border-radius:12px;color:var(--p);font-weight:700;font-size:14px;cursor:pointer;background:var(--wash)}
+.me-name:after{content:'✎';font-size:12px;opacity:.8}
+.wait-prog{display:inline-flex;align-items:center;gap:6px;margin-top:18px;font-size:11.5px;color:var(--muted)}
+.wait-prog .dot{width:7px;height:7px}
+.bubbles{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;margin-top:16px}
 .bub{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
-  font-size:14px;font-weight:700;color:var(--p);background:var(--wash);border:2px solid #fff;
+  font-size:14px;font-weight:700;color:#fff;background:var(--rankc,var(--p));border:2px solid #fff;
   box-shadow:0 2px 10px rgba(16,25,23,.09);animation:rise .3s both}
+.wait-names{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:12px}
+.wait-nm{font-size:11px;color:var(--inksoft);background:var(--alt);border-radius:8px;padding:4px 9px}
+.wait-nm.me{color:#B9761B;background:#FBE9CF;font-weight:700}
 
 /* 我的分数 */
 .mine{background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;border:none;position:relative;overflow:hidden}
@@ -1097,10 +1113,17 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
 
   <div id="waitView" class="hidden">
     <div class="card wait">
-      <div class="spin"></div>
+      <div class="wait-ico">&#9203;</div>
       <h1 style="font-size:17px">已加入，等待房主开始</h1>
-      <p class="sub">房主点「开始计分」后会自动进入</p>
+      <p class="sub">先确认下你的名字，或改个好记的昵称</p>
+      <div class="me-name" id="waitMyName" title="点击改名">—</div>
+      <div class="rename" id="waitRenameBox">
+        <input id="waitRenameInput" type="text" maxlength="16" placeholder="新名字">
+        <button id="waitRenameOk">保存</button>
+      </div>
+      <div class="wait-prog"><span class="dot" id="waitDot"></span><span id="waitOnline">连接中</span></div>
       <div class="bubbles" id="waitBubbles"></div>
+      <div class="wait-names" id="waitNames"></div>
     </div>
   </div>
 
@@ -1190,7 +1213,7 @@ function render(r){
   if(!r)return;room=r;
   var me=null;for(var i=0;i<r.players.length;i++){if(r.players[i].id===myId)me=r.players[i]}
   if(r.phase==='ended'){show('end');return}
-  if(r.phase==='waiting'){show('wait');renderBubbles(r);return}
+  if(r.phase==='waiting'){show('wait');renderWait(r);return}
   show('game');
   if(me){
     var s=byId('myScore');s.textContent=me.score;
@@ -1201,9 +1224,18 @@ function render(r){
   renderSteps();renderPlayers(r);renderRecords(r);
   byId('onlineHint').textContent=r.connectedCount+'/'+r.playerCount+' 在线';
 }
-function renderBubbles(r){
-  var box=byId('waitBubbles');if(!box)return;var ps=r.players.slice(0,9);
-  box.innerHTML=ps.map(function(p,i){return '<div class="bub" style="animation-delay:'+(i*40)+'ms">'+esc((p.name||'?').slice(0,1))+'</div>'}).join('');
+var waitPalette=['#0F766E','#3E8E68','#C2740A','#6D5BD0','#B4532A','#64748B','#A3BDB7','#825BB5'];
+function renderWait(r){
+  var me=null;for(var i=0;i<r.players.length;i++){if(r.players[i].id===myId)me=r.players[i]}
+  if(me){var nm=byId('waitMyName');nm.textContent=me.name||'我'}
+  var conn=r.connectedCount||0,total=r.playerCount||r.players.length;
+  byId('waitOnline').textContent='已加入 '+conn+'/'+total+' 人';
+  byId('waitDot').classList.toggle('off',conn<1);
+  var ps=r.players.slice(0,9);
+  var bub=byId('waitBubbles');
+  if(bub)bub.innerHTML=ps.map(function(p,i){return '<div class="bub" style="--rankc:'+waitPalette[i%waitPalette.length]+';animation-delay:'+(i*40)+'ms">'+esc((p.name||'?').slice(0,1))+'</div>'}).join('');
+  var nb=byId('waitNames');
+  if(nb)nb.innerHTML=ps.map(function(p){return '<span class="wait-nm'+(p.id===myId?' me':'')+'">'+esc(p.name||'?')+(p.id===myId?'（我）':'')+'</span>'}).join('');
 }
 function renderPlayers(r){
   var box=byId('players');if(!box)return;
@@ -1251,15 +1283,16 @@ function renderRecords(r){
   }).join('');
 }
 
-/* 改名 */
-function openRename(){
-  var me=null;for(var i=0;room&&i<room.players.length;i++){if(room.players[i].id===myId)me=room.players[i]}
-  if(!me)return;byId('renameInput').value=me.name;byId('renameBox').style.display='flex';byId('renameInput').focus();
+/* 改名：等待页与计分页共用，通过 inputId / boxId 区分入口 */
+function myPlayer(){var me=null;for(var i=0;room&&i<room.players.length;i++){if(room.players[i].id===myId)me=room.players[i]}return me}
+function openRename(inputId,boxId){
+  var me=myPlayer();if(!me)return;
+  byId(inputId).value=me.name;byId(boxId).style.display='flex';byId(inputId).focus();
 }
-function commitRename(){
-  var n=byId('renameInput').value.trim();byId('renameBox').style.display='none';
+function commitRename(inputId,boxId){
+  var n=byId(inputId).value.trim();byId(boxId).style.display='none';
   if(!n)return;saveName(n);
-  if(DEMO){if(room){var me=null;for(var i=0;i<room.players.length;i++){if(room.players[i].id===myId)me=room.players[i]}if(me)me.name=n}render(room);return}
+  if(DEMO){var me=myPlayer();if(me)me.name=n;render(room);return}
   if(ws&&ws.readyState===1)ws.send(JSON.stringify({action:'rename',name:n}));
 }
 
@@ -1289,9 +1322,12 @@ byId('plusBtn').onclick=function(){adjust(1)};
 byId('amtMinusBtn').onclick=function(){byId('amountInput').value=Math.max(1,currentAmount()-1);renderSteps()};
 byId('amtPlusBtn').onclick=function(){byId('amountInput').value=Math.min(999,currentAmount()+1);renderSteps()};
 byId('amountInput').addEventListener('input',function(){var v=parseInt(byId('amountInput').value,10);if(!isNaN(v)&&v>=1){step=v;renderSteps()}});
-byId('myName').onclick=openRename;
-byId('renameOk').onclick=commitRename;
-byId('renameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename()});
+byId('myName').onclick=function(){openRename('renameInput','renameBox')};
+byId('renameOk').onclick=function(){commitRename('renameInput','renameBox')};
+byId('renameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename('renameInput','renameBox')});
+byId('waitMyName').onclick=function(){openRename('waitRenameInput','waitRenameBox')};
+byId('waitRenameOk').onclick=function(){commitRename('waitRenameInput','waitRenameBox')};
+byId('waitRenameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename('waitRenameInput','waitRenameBox')});
 
 if(DEMO){startDemo()}
 else{if(savedName())byId('nameInput').value=savedName();connect()}
