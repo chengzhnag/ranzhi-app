@@ -114,9 +114,11 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
       setState(() => _starting = false);
       _ticker?.cancel();
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _onTick());
-      // 音量是独立服务：发现阶段有 RC 地址才尝试读取；读取失败则降级隐藏入口。
-      _volumeSupported = widget.device.supportsVolume;
-      if (_volumeSupported) await _refreshVolume();
+      // 音量是独立服务：不再依赖发现阶段是否解析到 RenderingControl 地址。
+      // 很多国产电视（如探乐派）的 UPnP 描述不规范、不声明该服务，但底层
+      // 端点其实存在。这里无条件尝试读取一次，让原生层有机会按 AVTransport
+      // 地址兜底推导 RC 端点；确实读不到才降级显示提示，而不是完全隐藏入口。
+      await _refreshVolume();
     } catch (e) {
       if (_disposed) return;
       await _teardown();
@@ -418,6 +420,8 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
       setState(() {
         _tvVolume = v.volume;
         _tvMuted = v.muted;
+        // 读取成功即证明电视支持音量服务（即使发现阶段没解析到 RC 地址），显示控制卡片。
+        _volumeSupported = true;
         _volumeError = null;
       });
     } on CastNativeException catch (e) {

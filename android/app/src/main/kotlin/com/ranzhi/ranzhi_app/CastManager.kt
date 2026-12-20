@@ -883,12 +883,25 @@ object CastSoap {
         } catch (_: Exception) {
             return emptyList()
         }
-        return listOf(
-            "$origin/upnp/control/RenderingControl1",
-            "$origin/upnp/control/RenderingControl",
-            "$origin/RenderingControl/control",
-            "$origin/upnp/RenderingControl/control",
-        )
+        val out = LinkedHashSet<String>()
+        // 最高优先级：把已验证可用的 AVTransport 端点里的服务名对称替换为 RenderingControl。
+        // 国产固件（小米/探乐派等）常把两个服务写成同构路径，例如：
+        //   /_urn:...:AVTransport_control -> /_urn:...:RenderingControl_control
+        //   /upnp/control/AVTransport1     -> /upnp/control/RenderingControl1
+        // 电视既然能投屏，AVTransport 端点一定真实可用，因此对称推导命中率最高。
+        if (avControlUrl.contains("AVTransport", ignoreCase = true)) {
+            val symmetric =
+                avControlUrl.replace("AVTransport", "RenderingControl", ignoreCase = true)
+            if (isHttp(symmetric)) out.add(symmetric)
+        }
+        // 各家标准/常见路径兜底。
+        out.add("$origin/upnp/control/RenderingControl1")
+        out.add("$origin/upnp/control/RenderingControl")
+        out.add("$origin/RenderingControl/control")
+        out.add("$origin/upnp/RenderingControl/control")
+        // 国产固件畸形端点兜底（与 AVTransport 的 _urn:..._control 同构）。
+        out.add("$origin/_urn:schemas-upnp-org:service:RenderingControl_control")
+        return out.toList()
     }
 
     /** 读取电视音量：返回 0-100 的当前音量与是否静音。 */

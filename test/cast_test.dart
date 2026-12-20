@@ -31,6 +31,7 @@ void _mockNative(
   WidgetTester tester, {
   List<CastDevice> devices = const [],
   bool wifiEnabled = true,
+  bool volumeAvailable = true,
 }) {
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(_pathProviderChannel, (call) async {
@@ -55,6 +56,12 @@ void _mockNative(
       case 'upnpPosition':
         return {'positionMs': 0, 'durationMs': 0, 'state': 'PLAYING'};
       case 'upnpGetVolume':
+        if (!volumeAvailable) {
+          throw PlatformException(
+            code: 'NO_RENDERING_CONTROL',
+            message: '这台电视不支持音量调节',
+          );
+        }
         return {'volume': 42, 'muted': false};
       case 'upnpSetVolume':
       case 'upnpSetMute':
@@ -928,8 +935,41 @@ void main() {
       await tester.pump();
     });
 
-    testWidgets('不支持音量服务时不显示卡片，也不报错', (tester) async {
-      _mockNative(tester);
+    testWidgets('发现阶段未解析到 RC 地址但电视实际支持音量时仍显示卡片', (tester) async {
+      // 回归：国产电视（如探乐派）UPnP 描述不声明 RenderingControl，
+      // 但原生层可按 AVTransport 地址兜底推导端点读到音量。此时必须显示卡片。
+      _mockNative(tester); // upnpGetVolume 默认返回 42
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1500);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: const CastPlayerPage(
+            device: CastDevice(
+              id: 'dev-fallback',
+              name: '探乐派',
+              // 关键：不传 renderingControlUrl，supportsVolume 为 false
+              controlUrl:
+                  'http://192.168.1.2:49152/_urn:schemas-upnp-org:service:AVTransport_control',
+            ),
+          ),
+        ),
+      );
+      await _pumpUntilIdle(tester);
+      // 即使发现阶段没有 RC 地址，读取成功也应显示音量卡片。
+      expect(find.text('电视音量'), findsOneWidget);
+      expect(find.text('增大'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
+    testWidgets('电视确实不支持音量时显示降级提示，不报错', (tester) async {
+      _mockNative(tester, volumeAvailable: false);
       tester.binding.window.physicalSizeTestValue = const Size(390, 1400);
       tester.binding.window.devicePixelRatioTestValue = 1.0;
       addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
@@ -949,12 +989,15 @@ void main() {
         ),
       );
       await _pumpUntilIdle(tester);
+      // 读取失败时显示降级提示，而不是完全空白。
       expect(find.text('电视音量'), findsNothing);
+      expect(find.text('这台电视不支持音量调节'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     });
+
   });
 }
 
