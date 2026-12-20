@@ -1,0 +1,158 @@
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:ranzhi_app/features/score_board/data/score_models.dart';
+
+/// 「多人计分」核心逻辑测试：模型序列化、结算模板、变更记录、存档往返。
+void main() {
+  ScorePlayer p(String id, String name, int score, {bool host = false}) {
+    return ScorePlayer(
+      id: id,
+      name: name,
+      score: score,
+      isHost: host,
+      claimed: true,
+      connected: true,
+    );
+  }
+
+  ScoreRecord r(String id, String actor, String target, int delta, int score) {
+    return ScoreRecord(
+      id: id,
+      actorId: actor,
+      actorName: actor,
+      targetId: target,
+      targetName: target,
+      delta: delta,
+      score: score,
+      at: 1700000000000,
+    );
+  }
+
+  ScoreRoom roomWith(List<ScorePlayer> players, {SettleTemplate tpl = SettleTemplate.rank}) {
+    return ScoreRoom(
+      phase: 'ended',
+      players: players,
+      records: [
+        r('r1', '张三', '张三', 10, 10),
+        r('r2', '李四', '李四', -5, -5),
+      ],
+      settleTemplate: tpl,
+      startedAt: 1700000000000,
+      endedAt: 1700000100000,
+      playerCount: players.length,
+      hostIsPlayer: players.any((p) => p.isHost),
+    );
+  }
+
+  group('结算模板', () {
+    final players = [p('p1', '张三', 30), p('p2', '李四', 50), p('p3', '王五', -10)];
+
+    test('rank 按分数从高到低排名', () {
+      final room = roomWith(players, tpl: SettleTemplate.rank);
+      final settled = room.settledPlayers();
+      expect(settled.map((e) => e.name).toList(), ['李四', '张三', '王五']);
+    });
+
+    test('winner 只保留正分玩家', () {
+      final room = roomWith(players, tpl: SettleTemplate.winner);
+      final settled = room.settledPlayers();
+      expect(settled.map((e) => e.name).toList(), ['李四', '张三']);
+      expect(settled.every((e) => e.score > 0), isTrue);
+    });
+
+    test('all 保持原始加入顺序', () {
+      final room = roomWith(players, tpl: SettleTemplate.all);
+      final settled = room.settledPlayers();
+      expect(settled.map((e) => e.name).toList(), ['张三', '李四', '王五']);
+    });
+
+    test('结算模板值往返解析', () {
+      for (final t in SettleTemplate.values) {
+        expect(SettleTemplate.fromValue(t.value), t);
+      }
+      // 未知值回退到 rank
+      expect(SettleTemplate.fromValue('unknown'), SettleTemplate.rank);
+    });
+  });
+
+  group('房间状态', () {
+    test('每人从 0 开始，分数独立', () {
+      final room = ScoreRoom.fromJson({
+        'phase': 'playing',
+        'players': [
+          {'id': 'p1', 'name': 'A', 'score': 0},
+          {'id': 'p2', 'name': 'B', 'score': 0},
+        ],
+        'records': [],
+      });
+      expect(room.players.length, 2);
+      expect(room.players.every((p) => p.score == 0), isTrue);
+    });
+
+    test('在线/认领人数统计正确', () {
+      final room = roomWith([
+        p('p1', 'A', 10),
+        p('p2', 'B', 0),
+        const ScorePlayer(id: 'p3', name: 'C', score: 0), // 未认领未在线
+      ]);
+      expect(room.connectedCount, 2);
+      expect(room.claimedCount, 2);
+    });
+  });
+
+  group('序列化往返', () {
+    test('ScoreRoom toJson -> fromJson 保留分数与记录', () {
+      final original = roomWith([p('p1', '张三', 10, host: true), p('p2', '李四', -5)]);
+      final decoded = ScoreRoom.fromJson(original.toJson());
+      expect(decoded.phase, 'ended');
+      expect(decoded.players.map((e) => e.score).toList(), [10, -5]);
+      expect(decoded.records.length, 2);
+      expect(decoded.records.first.delta, 10);
+      expect(decoded.settleTemplate, SettleTemplate.rank);
+      expect(decoded.hostIsPlayer, isTrue);
+    });
+
+    test('ScoreArchive 序列化往返', () {
+      final archive = ScoreArchive(
+        id: 'a1',
+        createdAt: 1700000200000,
+        title: '张三 · 10分',
+        room: roomWith([p('p1', '张三', 10), p('p2', '李四', -5)]),
+      );
+      final decoded = ScoreArchive.tryParse(archive.serialize());
+      expect(decoded, isNotNull);
+      expect(decoded!.id, 'a1');
+      expect(decoded.title, '张三 · 10分');
+      expect(decoded.room.players.length, 2);
+    });
+
+    test('非法 JSON 返回 null', () {
+      expect(ScoreArchive.tryParse('not json'), isNull);
+    });
+
+    test('兼容旧数据：缺失字段用默认值', () {
+      final room = ScoreRoom.fromJson({});
+      expect(room.phase, 'waiting');
+      expect(room.players, isEmpty);
+      expect(room.settleTemplate, SettleTemplate.rank);
+      expect(room.playerCount, 0);
+    });
+  });
+
+  group('变更记录', () {
+    test('记录保留操作人、对象与增减值', () {
+      final room = roomWith([p('p1', '张三', 10)]);
+      final rec = room.records.first;
+      expect(rec.actorName, '张三');
+      expect(rec.targetName, '张三');
+      expect(rec.delta, 10);
+      expect(rec.score, 10);
+    });
+
+    test('负数增减正确解析', () {
+      final rec = r('r1', 'A', 'B', -20, -15);
+      expect(rec.delta, -20);
+      expect(rec.score, -15);
+    });
+  });
+}

@@ -84,6 +84,11 @@
             android:name=".FileShareService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- 多人计分：计分中前台服务（常驻通知 + 唤醒锁，支持息屏 / 切后台继续计分） -->
+        <service
+            android:name=".ScoreService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- 分享成长拼图：FileProvider 只读授权临时图片 -->
         <provider
             android:name="androidx.core.content.FileProvider"

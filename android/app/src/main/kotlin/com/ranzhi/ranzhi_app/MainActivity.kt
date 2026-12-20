@@ -57,6 +57,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val CAST_CHANNEL = "com.ranzhi.app/cast"
     private val FILESHARE_CHANNEL = "com.ranzhi.app/fileshare"
     private val COLLAGE_CHANNEL = "com.ranzhi.app/collage"
+    private val SCORE_CHANNEL = "com.ranzhi.app/score"
 
     private val REQ_EXPORT = 4201
     private val REQ_IMPORT = 4202
@@ -94,6 +95,8 @@ class MainActivity : FlutterFragmentActivity() {
     // 文件快传：系统文件选择器结果与后台线程
     private var pendingFileSharePickResult: MethodChannel.Result? = null
     private val fileShareExecutor = Executors.newSingleThreadExecutor()
+    // 多人计分：后台线程（服务启停 / 状态查询，避免阻塞主线程）
+    private val scoreExecutor = Executors.newSingleThreadExecutor()
     // 拼图工坊：低版本（Android 9 及以下）保存到相册需要先申请存储权限
     private var pendingCollageSaveResult: MethodChannel.Result? = null
     private var pendingCollageSavePath: String? = null
@@ -218,6 +221,79 @@ class MainActivity : FlutterFragmentActivity() {
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, COLLAGE_CHANNEL)
         collage.setMethodCallHandler { call, result ->
             handleCollageCall(call, result)
+        }
+
+        val score = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCORE_CHANNEL)
+        ScoreBridge.channel = score
+        score.setMethodCallHandler { call, result -> handleScoreCall(call, result) }
+    }
+
+    /** 多人计分：房主 App 侧通道（开服务 / 开始 / 改分 / 改名 / 结束）。 */
+    private fun handleScoreCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "startServer" -> {
+                val playerCount = (call.argument<Int>("playerCount") ?: 4).coerceIn(1, 12)
+                val hostIsPlayer = call.argument<Boolean>("hostIsPlayer") ?: true
+                val hostName = call.argument<String>("hostName") ?: "房主"
+                val settleTemplate = call.argument<String>("settleTemplate") ?: "rank"
+                scoreExecutor.execute {
+                    try {
+                        val res = ScoreBoard.start(
+                            applicationContext,
+                            ScoreConfig(playerCount, hostIsPlayer, hostName, settleTemplate),
+                        )
+                        mainHandler.post { result.success(res) }
+                    } catch (e: Throwable) {
+                        val msg = e.message?.takeIf { it.isNotBlank() } ?: "开启计分服务失败"
+                        mainHandler.post { result.error("START_FAILED", msg, null) }
+                    }
+                }
+            }
+            "getStatus" -> scoreExecutor.execute {
+                try {
+                    val res = ScoreBoard.status()
+                    mainHandler.post { result.success(res) }
+                } catch (e: Throwable) {
+                    mainHandler.post { result.error("STATUS_FAILED", e.message, null) }
+                }
+            }
+            "startGame" -> scoreExecutor.execute {
+                try {
+                    val res = ScoreBoard.startGame()
+                    mainHandler.post { result.success(res) }
+                } catch (e: Throwable) {
+                    mainHandler.post { result.error("START_GAME_FAILED", e.message, null) }
+                }
+            }
+            "renamePlayer" -> scoreExecutor.execute {
+                try {
+                    val id = call.argument<String>("playerId") ?: ""
+                    val name = call.argument<String>("name") ?: ""
+                    val res = ScoreBoard.renamePlayer(id, name)
+                    mainHandler.post { result.success(res) }
+                } catch (e: Throwable) {
+                    mainHandler.post { result.error("RENAME_FAILED", e.message, null) }
+                }
+            }
+            "adjustScore" -> scoreExecutor.execute {
+                try {
+                    val id = call.argument<String>("playerId") ?: ""
+                    val delta = (call.argument<Int>("delta") ?: 0).coerceIn(-999, 999)
+                    val res = ScoreBoard.adjustScore(id, delta)
+                    mainHandler.post { result.success(res) }
+                } catch (e: Throwable) {
+                    mainHandler.post { result.error("ADJUST_FAILED", e.message, null) }
+                }
+            }
+            "stopServer" -> scoreExecutor.execute {
+                try {
+                    val res = ScoreBoard.stop(applicationContext)
+                    mainHandler.post { result.success(res) }
+                } catch (e: Throwable) {
+                    mainHandler.post { result.error("STOP_FAILED", e.message, null) }
+                }
+            }
+            else -> result.notImplemented()
         }
     }
 

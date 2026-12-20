@@ -7,7 +7,7 @@ import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
 
 void main() {
-  testWidgets('工具箱首页展示全部六个模块且不再出现即将上线', (tester) async {
+  testWidgets('工具箱首页展示全部七个模块且不再出现即将上线', (tester) async {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
@@ -49,6 +49,8 @@ void main() {
     expect(find.text('密码库'), findsOneWidget);
     expect(find.text('文件快传'), findsOneWidget);
     expect(find.text('拼图工坊'), findsOneWidget);
+    expect(find.text('多人计分'), findsOneWidget);
+    expect(find.text('扫码进网页 · 实时同步 · 存档导出'), findsOneWidget);
     expect(find.text('多图拼接，九宫格长图'), findsOneWidget);
     expect(find.text('选文件开服务，局域网下载'), findsOneWidget);
     expect(find.text('本地加密，点开查看'), findsOneWidget);

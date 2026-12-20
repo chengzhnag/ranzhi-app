@@ -1,0 +1,175 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+import 'score_models.dart';
+
+/// 手机当前局域网状态。
+class ScoreLanStatus {
+  final bool wifiEnabled;
+  final String ip;
+  const ScoreLanStatus({required this.wifiEnabled, this.ip = ''});
+}
+
+/// 多人计分原生能力异常（消息可直接展示给用户）。
+class ScoreException implements Exception {
+  final String message;
+  const ScoreException(this.message);
+
+  @override
+  String toString() => message;
+}
+
+/// 多人计分原生封装：局域网 WebSocket 服务、前台保活、房主侧操作。
+/// 统一走 `com.ranzhi.app/score` 通道。
+class ScoreNative {
+  ScoreNative._();
+
+  static const MethodChannel _channel = MethodChannel('com.ranzhi.app/score');
+
+  static final StreamController<ScoreRoom> _stateController =
+      StreamController<ScoreRoom>.broadcast();
+  static final StreamController<Map<String, dynamic>> _stopController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// 房间状态变化（网页玩家加入 / 改名 / 改分 / 开始 / 结束）。
+  static Stream<ScoreRoom> get stateChanges => _stateController.stream;
+
+  /// 通知栏点「结束计分」时原生推送的事件（携带最终状态）。
+  static Stream<Map<String, dynamic>> get stopRequests => _stopController.stream;
+
+  static bool _installed = false;
+
+  /// 注册原生回调（App 启动时调用一次）。
+  static void installHandler() {
+    if (_installed) return;
+    _installed = true;
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'scoreStateChanged':
+          final arg = call.arguments;
+          if (arg is Map) {
+            _stateController.add(
+              ScoreRoom.fromJson(Map<String, dynamic>.from(arg)),
+            );
+          }
+          break;
+        case 'scoreServerStopped':
+          final arg = call.arguments;
+          if (arg is Map) {
+            _stopController.add(Map<String, dynamic>.from(arg));
+          } else {
+            _stopController.add(<String, dynamic>{});
+          }
+          break;
+      }
+      return null;
+    });
+  }
+
+  static String _describe(PlatformException e, String fallback) {
+    final msg = e.message;
+    if (msg != null && msg.trim().isNotEmpty) return msg.trim();
+    return fallback;
+  }
+
+  /// 开启计分服务。
+  static Future<ScoreSession> startServer({
+    required int playerCount,
+    required bool hostIsPlayer,
+    required String hostName,
+    required SettleTemplate settleTemplate,
+  }) async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('startServer', {
+        'playerCount': playerCount,
+        'hostIsPlayer': hostIsPlayer,
+        'hostName': hostName,
+        'settleTemplate': settleTemplate.value,
+      });
+      if (res == null) throw const ScoreException('开启失败，请重试');
+      return ScoreSession.fromJson(Map<String, dynamic>.from(res));
+    } on PlatformException catch (e) {
+      throw ScoreException(_describe(e, '开启计分服务失败'));
+    }
+  }
+
+  /// 查询当前服务状态；未开启时返回 null。
+  static Future<ScoreSession?> getStatus() async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getStatus');
+      if (res == null) return null;
+      final map = Map<String, dynamic>.from(res);
+      if (map['running'] != true) return null;
+      return ScoreSession.fromJson(map);
+    } on PlatformException catch (e) {
+      throw ScoreException(_describe(e, '查询状态失败'));
+    }
+  }
+
+  /// 房主点「开始计分」：所有人分数清零并进入进行中。
+  static Future<ScoreRoom> startGame() async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('startGame');
+      if (res == null) throw const ScoreException('开始失败，请重试');
+      return ScoreRoom.fromJson(Map<String, dynamic>.from(res));
+    } on PlatformException catch (e) {
+      throw ScoreException(_describe(e, '开始计分失败'));
+    }
+  }
+
+  /// 房主改名。
+  static Future<ScoreRoom> renamePlayer(String playerId, String name) async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('renamePlayer', {
+        'playerId': playerId,
+        'name': name,
+      });
+      if (res == null) throw const ScoreException('改名失败，请重试');
+      return ScoreRoom.fromJson(Map<String, dynamic>.from(res));
+    } on PlatformException catch (e) {
+      throw ScoreException(_describe(e, '改名失败'));
+    }
+  }
+
+  /// 房主给某玩家改分。
+  static Future<ScoreRoom> adjustScore(String playerId, int delta) async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('adjustScore', {
+        'playerId': playerId,
+        'delta': delta,
+      });
+      if (res == null) throw const ScoreException('改分失败，请重试');
+      return ScoreRoom.fromJson(Map<String, dynamic>.from(res));
+    } on PlatformException catch (e) {
+      throw ScoreException(_describe(e, '改分失败'));
+    }
+  }
+
+  /// 结束并关闭服务，返回最终状态。
+  static Future<ScoreRoom> stopServer() async {
+    try {
+      final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('stopServer');
+      if (res == null) return ScoreRoom.empty();
+      return ScoreRoom.fromJson(Map<String, dynamic>.from(res));
+    } on PlatformException catch (e) {
+      throw ScoreException(_describe(e, '结束计分失败'));
+    }
+  }
+
+  /// 获取局域网状态（是否连着 Wi-Fi、本机 IP）。复用文件快传通道的查询能力。
+  static const MethodChannel _lanChannel = MethodChannel('com.ranzhi.app/fileshare');
+
+  static Future<ScoreLanStatus> getLanStatus() async {
+    try {
+      final res = await _lanChannel.invokeMethod<Map<dynamic, dynamic>>('getLanStatus');
+      if (res == null) return const ScoreLanStatus(wifiEnabled: true);
+      return ScoreLanStatus(
+        wifiEnabled: res['wifiEnabled'] == true,
+        ip: (res['ip'] ?? '').toString(),
+      );
+    } on PlatformException catch (_) {
+      return const ScoreLanStatus(wifiEnabled: true);
+    }
+  }
+}

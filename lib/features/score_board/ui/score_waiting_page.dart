@@ -1,0 +1,324 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../../shared/theme.dart';
+import '../../file_share/ui/qr_code_view.dart';
+import '../data/score_models.dart';
+import '../data/score_native.dart';
+import 'score_play_page.dart';
+
+/// 房主等待室：二维码 + 局域网地址 + 实时玩家列表 + 开始计分。
+class ScoreWaitingPage extends StatefulWidget {
+  final ScoreSession session;
+
+  const ScoreWaitingPage({Key? key, required this.session}) : super(key: key);
+
+  @override
+  State<ScoreWaitingPage> createState() => _ScoreWaitingPageState();
+}
+
+class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
+  ScoreRoom _room;
+  StreamSubscription<ScoreRoom>? _stateSub;
+  StreamSubscription<Map<String, dynamic>>? _stopSub;
+  bool _starting = false;
+  String? _error;
+
+  _ScoreWaitingPageState() : _room = ScoreRoom.empty();
+
+  @override
+  void initState() {
+    super.initState();
+    _room = widget.session.room;
+    _stateSub = ScoreNative.stateChanges.listen((room) {
+      if (mounted) setState(() => _room = room);
+    });
+    _stopSub = ScoreNative.stopRequests.listen((_) {
+      // 通知栏结束：回到首页。
+      if (mounted) Navigator.of(context).pop(true);
+    });
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final session = await ScoreNative.getStatus();
+      if (session != null && mounted) setState(() => _room = session.room);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _stateSub?.cancel();
+    _stopSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _startGame() async {
+    if (_starting) return;
+    setState(() {
+      _starting = true;
+      _error = null;
+    });
+    try {
+      final room = await ScoreNative.startGame();
+      if (!mounted) return;
+      final finished = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          settings: const RouteSettings(name: 'score/play'),
+          builder: (_) => ScorePlayPage(
+            session: widget.session,
+            initialRoom: room,
+          ),
+        ),
+      );
+      if (finished == true && mounted) {
+        Navigator.of(context).pop(true);
+      } else {
+        await _refresh();
+      }
+    } on ScoreException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      if (mounted) setState(() => _error = '开始失败，请重试');
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _endSession() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('结束计分？'),
+        content: const Text('关闭服务后，已加入的玩家将无法继续。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('结束', style: TextStyle(color: Colors.redAccent)),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await ScoreNative.stopServer();
+    } catch (_) {}
+    if (mounted) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.background,
+      appBar: AppBar(
+        title: const Text('等待玩家加入'),
+        backgroundColor: AppTheme.surface,
+        elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.close_rounded),
+            tooltip: '结束并退出',
+            onPressed: _endSession,
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+        children: [
+          _qrCard(),
+          const SizedBox(height: 14),
+          _playersCard(),
+          const SizedBox(height: 18),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+              ),
+            ),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _starting ? null : _startGame,
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('开始计分'),
+              style: ElevatedButton.styleFrom(
+                primary: AppTheme.primary,
+                onPrimary: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 15),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '等玩家都进来并改好名字后再点开始。开始后所有人分数归零。',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.5),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _qrCard() {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 16),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: Column(
+        children: [
+          Text(
+            '让别人扫码加入',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.ink,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '需连同一个 Wi-Fi',
+            style: TextStyle(fontSize: 12, color: AppTheme.muted),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.hairline),
+            ),
+            child: QrCodeView(data: widget.session.url, size: 190),
+          ),
+          const SizedBox(height: 14),
+          SelectableText(
+            widget.session.url,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: AppTheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '也可把上面网址发给同一 Wi-Fi 的朋友，用浏览器打开',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, color: AppTheme.muted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _playersCard() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                '已加入玩家',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.ink,
+                ),
+              ),
+              Text(
+                '${_room.connectedCount}/${_room.playerCount} 在线',
+                style: TextStyle(fontSize: 12, color: AppTheme.muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (_room.players.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text('等待玩家加入…', style: TextStyle(fontSize: 13, color: Colors.grey)),
+              ),
+            )
+          else
+            ..._room.players.map((p) => _playerRow(p)),
+        ],
+      ),
+    );
+  }
+
+  Widget _playerRow(ScorePlayer p) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: p.connected ? AppTheme.primaryWash : AppTheme.surfaceSunken,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(
+              p.connected ? Icons.person_rounded : Icons.person_outline_rounded,
+              size: 18,
+              color: p.connected ? AppTheme.primary : AppTheme.faint,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              p.name,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: p.connected ? AppTheme.ink : AppTheme.muted,
+              ),
+            ),
+          ),
+          if (p.isHost)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryWash,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '房主',
+                style: TextStyle(fontSize: 10.5, color: AppTheme.primary, fontWeight: FontWeight.w700),
+              ),
+            ),
+          const SizedBox(width: 6),
+          Text(
+            p.connected ? '已加入' : '未加入',
+            style: TextStyle(fontSize: 11, color: p.connected ? AppTheme.primary : AppTheme.faint),
+          ),
+        ],
+      ),
+    );
+  }
+}

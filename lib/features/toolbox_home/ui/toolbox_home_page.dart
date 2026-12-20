@@ -13,6 +13,7 @@ import '../../cast/data/cast_store.dart';
 import '../../cast/ui/cast_home_page.dart';
 import '../../file_share/ui/file_share_home_page.dart';
 import '../../photo_collage/ui/photo_collage_home_page.dart';
+import '../../score_board/ui/score_home_page.dart';
 import '../../travel_guides/ui/guide_home_page.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
@@ -22,7 +23,7 @@ import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部六个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊），等权重呈现，
+/// 全部七个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、多人计分），等权重呈现，
 /// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
 /// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
@@ -260,6 +261,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _openScoreBoard() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const ScoreHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.of(context).padding.top;
@@ -322,6 +330,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
               ],
             ),
           ),
+          const SizedBox(height: 10),
+          RzReveal(delayMs: 260, child: _buildScoreTile()),
         ],
       ),
     );
@@ -663,6 +673,80 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       statValue: '8',
       statUnit: '种版式',
       onTap: _openPhotoCollage,
+    );
+  }
+
+  /// 多人计分：第 7 个模块，独占一行做成横向宽卡。
+  Widget _buildScoreTile() {
+    final accent = AppTheme.chartPalette[3];
+    return _PressTile(
+      height: 104,
+      onTap: _openScoreBoard,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppTheme.surface,
+            Color.alphaBlend(accent.withOpacity(0.15), AppTheme.surface),
+          ],
+        ),
+        border: Border.all(color: accent.withOpacity(0.22)),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -10,
+            bottom: -20,
+            child: Icon(Icons.scoreboard_rounded, size: 108, color: accent.withOpacity(0.05)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [accent.withOpacity(0.9), accent],
+                    ),
+                  ),
+                  child: const Icon(Icons.scoreboard_rounded, color: Colors.white, size: 25),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        '多人计分',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '扫码进网页 · 实时同步 · 存档导出',
+                        style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, size: 22),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
