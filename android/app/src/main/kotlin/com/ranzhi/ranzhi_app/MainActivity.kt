@@ -308,9 +308,10 @@ class MainActivity : FlutterFragmentActivity() {
      */
     private fun isBatteryOptimized(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
         return try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            !pm.isIgnoringBatteryOptimizations(packageName)
+            val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
+            ignoring.not()
         } catch (_: Exception) {
             false
         }
