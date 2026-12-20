@@ -446,7 +446,7 @@ object CastSsdp {
                 val udn = childText(dev, "UDN")?.trim().orEmpty()
                 val model = childText(dev, "modelName")?.trim().orEmpty()
                 if (name.isEmpty() && model.isEmpty()) continue
-                val controlUrl = resolveUrl(location, control)
+                val controlUrl = resolveUrl(location, control) ?: continue
                 val map = mapOf(
                     "id" to udn.ifEmpty { controlUrl },
                     "name" to name.ifEmpty { model.ifEmpty { "电视" } },
@@ -490,16 +490,37 @@ object CastSsdp {
                 val type = childText(s, "serviceType").orEmpty()
                 if (type.contains("AVTransport", ignoreCase = true)) {
                     val ctrl = childText(s, "controlURL")?.trim()
-                    if (!ctrl.isNullOrEmpty()) return ctrl
+                    // 过滤非标准值：正常 controlURL 是 http(s) 或以 / 开头的相对路径。
+                    // urn:... 之类不是有效控制端点，跳过以免后续 URL() 抛 no protocol。
+                    if (!ctrl.isNullOrEmpty() &&
+                        !ctrl.startsWith("urn:", ignoreCase = true) &&
+                        !ctrl.startsWith("uuid:", ignoreCase = true)
+                    ) return ctrl
                 }
             }
         }
         return null
     }
 
-    private fun resolveUrl(base: String, ref: String): String {
+    /**
+     * 把设备描述里的 controlURL 解析为可访问的 http(s) 绝对地址。
+     * 返回 null 表示该地址不可用，调用方应跳过这台设备。
+     *
+     * 注意：部分电视的 UPnP 描述不规范，controlURL 可能是 "urn:..." 这类
+     * 带 scheme 的值。java.net.URI.resolve() 对带 scheme 的引用会原样返回，
+     * 导致后续 URL(controlUrl) 抛出 "no protocol"。因此这里必须校验结果
+     * 以 http(s) 开头，绝不能让 urn 之类的值流到 SOAP 调用层。
+     */
+    private fun resolveUrl(base: String, ref: String): String? {
         val trimmed = ref.trim()
-        return try {
+        // urn:/uuid: 等带 scheme 的非 http 引用，直接判定非法。
+        if (trimmed.contains(":")) {
+            val scheme = trimmed.substringBefore(':')
+            if (!scheme.equals("http", true) && !scheme.equals("https", true)) {
+                return null
+            }
+        }
+        val resolved = try {
             if (trimmed.startsWith("http://", ignoreCase = true) ||
                 trimmed.startsWith("https://", ignoreCase = true)
             ) {
@@ -508,8 +529,12 @@ object CastSsdp {
                 URI(base).resolve(trimmed).toString()
             }
         } catch (_: Exception) {
-            trimmed
+            return null
         }
+        // 最终必须是 http(s) 绝对地址。
+        return if (resolved.startsWith("http://", ignoreCase = true) ||
+            resolved.startsWith("https://", ignoreCase = true)
+        ) resolved else null
     }
 }
 
@@ -517,8 +542,19 @@ object CastSsdp {
 object CastSoap {
     private const val SERVICE_TYPE = "urn:schemas-upnp-org:service:AVTransport:1"
 
+    /** 校验控制地址必须是 http(s) 绝对地址，否则抛中文友好错误。 */
+    private fun requireHttpUrl(controlUrl: String) {
+        val ok = controlUrl.startsWith("http://", ignoreCase = true) ||
+            controlUrl.startsWith("https://", ignoreCase = true)
+        if (!ok) {
+            throw IllegalStateException("电视的投屏地址无效，请重新搜索设备后重试")
+        }
+    }
+
     @Throws(Exception::class)
     fun invoke(controlUrl: String, action: String, bodyInner: String): String {
+        // 防御：即使 UI 传入了异常地址，也在此拦截，避免底层抛 "no protocol"。
+        requireHttpUrl(controlUrl)
         val envelope = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
             "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
             "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">" +

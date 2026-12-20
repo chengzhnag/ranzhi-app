@@ -253,6 +253,17 @@ class CastDevice {
   }
 }
 
+/// 判断一个 controlUrl 是否是可用的 http(s) 绝对地址。
+///
+/// 部分电视的 UPnP 描述不标准，会返回 urn:... 之类的值；这类地址不是
+/// 合法的控制端点，传给原生层会导致 "no protocol" 错误。发现设备与开始
+/// 投屏前都用它过滤，避免无效地址进入播放流程。
+bool isCastableControlUrl(String? url) {
+  if (url == null) return false;
+  final u = url.trim().toLowerCase();
+  return u.startsWith('http://') || u.startsWith('https://');
+}
+
 /// 电视当前播放位置与状态（UPnP GetPositionInfo / GetTransportInfo 汇总）。
 class CastPlaybackPosition {
   final int positionMs;

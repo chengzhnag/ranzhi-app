@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ranzhi_app/features/cast/data/cast_models.dart';
+import 'package:ranzhi_app/features/cast/data/cast_native.dart';
 import 'package:ranzhi_app/features/cast/data/cast_store.dart';
 import 'package:ranzhi_app/features/cast/data/cast_webdav.dart';
 import 'package:ranzhi_app/features/cast/ui/cast_ad_picker_page.dart';
@@ -64,6 +65,53 @@ void _mockNative(
 }
 
 void main() {
+  group('投屏控制地址合法性（no protocol 回归保护）', () {
+    test('isCastableControlUrl 只接受 http(s) 绝对地址', () {
+      expect(isCastableControlUrl('http://192.168.1.2:49152/upnp/ctrl'), isTrue);
+      expect(isCastableControlUrl('https://tv.local/AVTransport'), isTrue);
+      expect(isCastableControlUrl('  HTTP://192.168.1.2/ctrl  '), isTrue);
+      // 部分电视返回的非标准值，必须判为非法，避免原生层 no protocol。
+      expect(isCastableControlUrl('urn:schemas-upnp-org:service:AVTransport:1'),
+          isFalse);
+      expect(isCastableControlUrl('_urn:schemas-upnp-org:service:AVTransport_control'),
+          isFalse);
+      expect(isCastableControlUrl('/upnp/control/AVTransport'), isFalse);
+      expect(isCastableControlUrl(''), isFalse);
+      expect(isCastableControlUrl(null), isFalse);
+    });
+
+    testWidgets('discoverDevices 过滤掉非 http(s) 的 controlUrl', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_castChannel, (call) async {
+        if (call.method == 'discoverDevices') {
+          return [
+            {
+              'id': 'good',
+              'name': '正常电视',
+              'model': 'TV',
+              'controlUrl': 'http://192.168.1.2:49152/upnp/ctrl',
+            },
+            {
+              'id': 'bad',
+              'name': '异常电视',
+              'model': 'TV',
+              'controlUrl': 'urn:schemas-upnp-org:service:AVTransport:1',
+            },
+          ];
+        }
+        return null;
+      });
+      addTearDown(
+          () => messenger.setMockMethodCallHandler(_castChannel, null));
+
+      final devices = await CastNative.discoverDevices();
+      expect(devices.length, 1);
+      expect(devices.first.name, '正常电视');
+      expect(devices.first.controlUrl,
+          'http://192.168.1.2:49152/upnp/ctrl');
+    });
+  });
+
   test('WebDAV 目录 XML 解析：识别中文文件名、大小、修改时间与子目录，跳过目录自身', () {
     const xml = '''<?xml version="1.0" encoding="utf-8"?>
 <d:multistatus xmlns:d="DAV:">

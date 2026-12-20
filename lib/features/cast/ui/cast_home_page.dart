@@ -199,8 +199,8 @@ class _CastHomePageState extends State<CastHomePage> {
 
   Future<void> _startCast() async {
     final device = _store.lastDevice;
-    if (device == null || device.controlUrl.isEmpty) {
-      _toast('请先选择投屏电视');
+    if (device == null || !isCastableControlUrl(device.controlUrl)) {
+      _toast('这台电视的投屏地址无效，请重新搜索设备');
       await _openDevices();
       return;
     }

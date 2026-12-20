@@ -81,7 +81,9 @@ class CastNative {
       for (final item in list) {
         if (item is Map) {
           final d = CastDevice.fromJson(Map<String, dynamic>.from(item));
-          if (d.controlUrl.isNotEmpty) out.add(d);
+          // 只保留 controlUrl 是 http(s) 的设备：过滤 urn: 等无效地址，
+          // 避免投屏时原生层抛 "no protocol"。
+          if (isCastableControlUrl(d.controlUrl)) out.add(d);
         }
       }
       return out;
