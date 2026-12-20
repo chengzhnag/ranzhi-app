@@ -93,6 +93,12 @@ object ScoreBoard {
     @Volatile
     private var lastUrl: String = ""
 
+    /** 每局生成随机房间号（6 位大写字母数字），用于网页端按房间隔离本地席位记忆。 */
+    private fun randomRoomCode(): String {
+        val raw = java.util.UUID.randomUUID().toString().replace("-", "")
+        return raw.substring(0, 6).uppercase(Locale.US)
+    }
+
     fun start(context: Context, config: ScoreConfig): Map<String, Any> {
         val ip = FileShare.localIpv4()
             ?: throw IllegalStateException("没有找到局域网地址，请先连接 Wi-Fi")
@@ -104,7 +110,9 @@ object ScoreBoard {
             s.stop()
             throw IllegalStateException(e.message ?: "无法开启计分服务")
         }
-        val url = "http://$ip:${s.port}"
+        // 房间号拼进 URL：网页据此把席位号存到「房主地址 + 房间号」维度，跨局彻底隔离。
+        val roomCode = randomRoomCode()
+        val url = "http://$ip:${s.port}/?r=$roomCode"
         synchronized(lock) {
             server = s
             lastIp = ip
@@ -493,6 +501,25 @@ class ScoreServer(
         notifyFlutter()
     }
 
+    /**
+     * 判断某席位是否已被另一条「活跃」连接占用。
+     *
+     * 活跃 = 未关闭，且最近 35 秒内有 pong（心跳 30 秒一次，覆盖整个心跳周期 + 抖动余量）。
+     * 这样正常断线重连时旧连接已被 finally 清理、不会被误判为占用；
+     * 而同一局里两条连接同时声称同一个 playerId（跨局残留 / 冒领）时会被识别出来。
+     */
+    private fun isSeatActiveElsewhere(playerId: String, self: WsClient): Boolean {
+        if (playerId.isEmpty()) return false
+        val now = System.currentTimeMillis()
+        for (c in synchronized(clients) { clients.toList() }) {
+            if (c === self) continue
+            if (c.playerId == playerId && !c.closed && now - c.lastPongMs < 35000) {
+                return true
+            }
+        }
+        return false
+    }
+
     private fun notifyFlutter() {
         ScoreBridge.notifyStateChanged(room.snapshot())
     }
@@ -612,8 +639,16 @@ class ScoreServer(
         val obj = parseJsonObject(text) ?: return
         when (obj["action"] as? String) {
             "join" -> {
+                val requestedId = obj["playerId"] as? String
+                // 若该席位已被同局另一条活跃连接占用（跨局残留 / 冒领），不认领，
+                // 当作新人分配一个真正空闲的席位，避免两人共用一个 playerId 串分。
+                val claimId = if (requestedId != null && isSeatActiveElsewhere(requestedId, client)) {
+                    null
+                } else {
+                    requestedId
+                }
                 val playerId = room.claim(
-                    obj["playerId"] as? String,
+                    claimId,
                     obj["name"] as? String,
                 )
                 if (playerId == null) {
@@ -1105,8 +1140,10 @@ function byId(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function savedName(){try{return localStorage.getItem('rz_score_name')||''}catch(e){return ''}}
 function saveName(n){try{localStorage.setItem('rz_score_name',n)}catch(e){}}
-function savedId(){try{return localStorage.getItem('rz_score_id_'+location.host)||''}catch(e){return ''}}
-function saveId(id){try{localStorage.setItem('rz_score_id_'+location.host,id)}catch(e){}}
+function roomCode(){try{return new URLSearchParams(location.search).get('r')||''}catch(e){return ''}}
+function seatKey(){return 'rz_score_id_'+location.host+'_'+roomCode()}
+function savedId(){try{return localStorage.getItem(seatKey())||''}catch(e){return ''}}
+function saveId(id){try{localStorage.setItem(seatKey(),id)}catch(e){}}
 var toastTimer=null;
 function toast(msg){var t=byId('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove('show')},1900)}
 function setNet(on){byId('netDot').classList.toggle('off',!on);byId('netTxt').textContent=on?'已连接':'连接中'}

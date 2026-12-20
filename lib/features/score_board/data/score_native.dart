@@ -76,6 +76,7 @@ class ScoreNative {
 
   /// 把当前 App 主题色拼进访问地址，让扫码打开的网页配色与 App 一致。
   /// 参数顺序与网页端一致：主色、渐变起、渐变止、浅底、页面底。
+  /// 房间号 `r` 等已有参数会原样保留（用 `&` 追加）。
   static ScoreSession _withTheme(ScoreSession s) {
     final p = AppTheme.palette;
     String hex(int argb) => (argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0');
@@ -86,13 +87,19 @@ class ScoreNative {
       hex(p.primaryWash.value),
       hex(p.background.value),
     ].join(',');
-    final sep = s.url.contains('?') ? '&' : '?';
     return ScoreSession(
-      url: '${s.url}${sep}t=$t',
+      url: appendThemeParams(s.url, t),
       ip: s.ip,
       port: s.port,
       room: s.room,
     );
+  }
+
+  /// 纯函数：在访问地址上追加主题参数，保留已有的房间号等查询参数。
+  /// 抽出来便于单测，确保二维码 URL 结构稳定（`?r=..&t=..`）。
+  static String appendThemeParams(String url, String theme) {
+    final sep = url.contains('?') ? '&' : '?';
+    return '$url${sep}t=$theme';
   }
 
   /// 开启计分服务。

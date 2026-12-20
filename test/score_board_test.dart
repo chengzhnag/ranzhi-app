@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ranzhi_app/features/score_board/data/score_models.dart';
+import 'package:ranzhi_app/features/score_board/data/score_native.dart';
 
 /// 「多人计分」核心逻辑测试：模型序列化、结算模板、变更记录、存档往返。
 void main() {
@@ -136,6 +137,43 @@ void main() {
       expect(room.players, isEmpty);
       expect(room.settleTemplate, SettleTemplate.rank);
       expect(room.playerCount, 0);
+    });
+  });
+
+  group('扫码识别：房间号隔离', () {
+    test('纯地址追加主题参数用 ? 开头', () {
+      expect(
+        ScoreNative.appendThemeParams('http://192.168.1.5:18082', 'a,b,c'),
+        'http://192.168.1.5:18082?t=a,b,c',
+      );
+    });
+
+    test('带房间号的地址追加主题参数用 & 且保留房间号', () {
+      expect(
+        ScoreNative.appendThemeParams('http://192.168.1.5:18082/?r=AB12CD', '0F766E'),
+        'http://192.168.1.5:18082/?r=AB12CD&t=0F766E',
+      );
+    });
+
+    test('不同房间号产生不同的隔离 key，同房间号保持一致', () {
+      // 网页端座位 key = rz_score_id_<host>_<房间号>，这里验证其构造规则稳定。
+      String seatKey(String host, String room) => 'rz_score_id_${host}_$room';
+      expect(seatKey('192.168.1.5:18082', 'AB12CD'),
+          isNot(seatKey('192.168.1.5:18082', 'ZZ99YY')));
+      expect(seatKey('192.168.1.5:18082', 'AB12CD'),
+          seatKey('192.168.1.5:18082', 'AB12CD'));
+    });
+
+    test('Session 解析兼容带房间号与主题参数的 URL', () {
+      final s = ScoreSession.fromJson({
+        'url': 'http://192.168.1.5:18082/?r=AB12CD&t=0F766E',
+        'ip': '192.168.1.5',
+        'port': 18082,
+        'room': {},
+      });
+      expect(s.url.contains('r=AB12CD'), isTrue);
+      expect(s.url.split('?').first, 'http://192.168.1.5:18082/');
+      expect(s.port, 18082);
     });
   });
 
