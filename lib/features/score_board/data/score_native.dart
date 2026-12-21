@@ -75,7 +75,9 @@ class ScoreNative {
   }
 
   /// 把当前 App 主题色拼进访问地址，让扫码打开的网页配色与 App 一致。
-  /// 参数顺序与网页端一致：主色、渐变起、渐变止、浅底、页面底。
+  /// 参数顺序与网页端一致：主色、渐变起、渐变止、浅底、页面底、
+  /// 卡片底、次底、主文字、次文字、弱文字、分隔线、最浅文字。
+  /// 前 5 段保持旧格式兼容，后面的段为网页端整体主题化追加。
   /// 房间号 `r` 等已有参数会原样保留（用 `&` 追加）。
   static ScoreSession _withTheme(ScoreSession s) {
     final p = AppTheme.palette;
@@ -86,6 +88,13 @@ class ScoreNative {
       hex(p.brandEnd.value),
       hex(p.primaryWash.value),
       hex(p.background.value),
+      hex(p.surface.value),
+      hex(p.surfaceAlt.value),
+      hex(p.ink.value),
+      hex(p.inkSoft.value),
+      hex(p.muted.value),
+      hex(p.hairline.value),
+      hex(p.faint.value),
     ].join(',');
     return ScoreSession(
       url: appendThemeParams(s.url, t),

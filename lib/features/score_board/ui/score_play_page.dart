@@ -29,6 +29,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   StreamSubscription<Map<String, dynamic>>? _stopSub;
   PageController? _rulerController;
   int _amount = 5;
+  static const List<int> _presets = [1, 5, 10, 20, 50];
   String? _targetId;
   bool _ending = false;
 
@@ -218,15 +219,15 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
         hostIsPlayer: finalRoom.hostIsPlayer,
       );
     }
-    final finished = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         settings: const RouteSettings(name: 'score/result'),
         builder: (_) => ScoreResultPage(room: finalRoom),
       ),
     );
-    if (finished == true && mounted) {
-      Navigator.of(context).pop(true);
-    }
+    // 对局已结束、服务已关：结算页无论以何种方式返回，都直接退出计分页，
+    // 否则会停在一个已经结束的计分页上（按钮失效、无法继续），一路退回开启新对局页。
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   void _toast(String msg) {
@@ -292,13 +293,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           Row(
             children: [
               Text(
-                '给谁给分',
+                '目标',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
-              ),
-              const Spacer(),
-              Text(
-                '只能给别人，不能给自己',
-                style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
               ),
             ],
           ),
@@ -405,32 +401,45 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             ),
           ),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [1, 5, 10, 20, 50].map((v) {
-              final on = _amount == v;
-              return GestureDetector(
-                onTap: () => _setAmount(v),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: on ? AppTheme.primaryWash : AppTheme.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: on ? AppTheme.primary : AppTheme.hairline),
-                  ),
-                  child: Text(
-                    '$v',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: on ? AppTheme.primary : AppTheme.inkSoft,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+          // 预设分值：5 个等宽按钮铺满整行，与网页端一致。
+          Row(
+            children: [
+              for (int i = 0; i < _presets.length; i++)
+                Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: i == _presets.length - 1 ? 0 : 8),
+                    child: GestureDetector(
+                      onTap: () => _setAmount(_presets[i]),
+                      child: Container(
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        decoration: BoxDecoration(
+                          color: _amount == _presets[i]
+                              ? AppTheme.primaryWash
+                              : AppTheme.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _amount == _presets[i]
+                                ? AppTheme.primary
+                                : AppTheme.hairline,
+                          ),
+                        ),
+                        child: Text(
+                          '${_presets[i]}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: _amount == _presets[i]
+                                ? AppTheme.primary
+                                : AppTheme.inkSoft,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              );
-            }).toList(),
+            ],
           ),
           const SizedBox(height: 16),
           Row(
@@ -721,15 +730,24 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
 
   Widget _recordRow(ScoreRecord r) {
     final time = DateTime.fromMillisecondsSinceEpoch(r.at);
-    final hhmm = '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    final hhmm = '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}:'
+        '${time.second.toString().padLeft(2, '0')}';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 42,
-            child: Text(hhmm, style: TextStyle(fontSize: 11, color: AppTheme.muted)),
+            width: 56,
+            child: Text(
+              hhmm,
+              style: TextStyle(
+                fontSize: 11,
+                color: AppTheme.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ),
           Expanded(
             child: Text.rich(

@@ -1,3 +1,5 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:flutter/material.dart';
 
 import '../../../shared/theme.dart';
@@ -280,14 +282,25 @@ class ScoreArchiveDetailPage extends StatelessWidget {
 
   Widget _recordRow(ScoreRecord r) {
     final time = DateTime.fromMillisecondsSinceEpoch(r.at);
-    final hhmm =
-        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    final hhmm = '${time.hour.toString().padLeft(2, '0')}:'
+        '${time.minute.toString().padLeft(2, '0')}:'
+        '${time.second.toString().padLeft(2, '0')}';
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(width: 44, child: Text(hhmm, style: TextStyle(fontSize: 11, color: AppTheme.muted))),
+          SizedBox(
+            width: 58,
+            child: Text(
+              hhmm,
+              style: TextStyle(
+                fontSize: 11,
+                color: AppTheme.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
           Expanded(
             child: Text(
               '${r.actorName} 给 ${r.targetName} ${r.delta > 0 ? '+' : ''}${r.delta} → ${r.score}',

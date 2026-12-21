@@ -70,15 +70,14 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
         settleTemplate: _settle,
       );
       if (!mounted) return;
-      final started = await Navigator.of(context).push<bool>(
+      await Navigator.of(context).push<bool>(
         MaterialPageRoute(
           settings: const RouteSettings(name: 'score/waiting'),
           builder: (_) => ScoreWaitingPage(session: session),
         ),
       );
-      if (started == true && mounted) {
-        Navigator.of(context).pop(true); // 通知首页可能已开新局
-      }
+      // 一局结束后回到本页（开启新对局），可直接再开一局；点左上角返回才回娱乐计分首页。
+      if (mounted) setState(() {});
     } on ScoreException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } catch (_) {

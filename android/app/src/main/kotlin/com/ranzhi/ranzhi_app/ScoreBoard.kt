@@ -976,21 +976,22 @@ class ScoreServer(
 <meta name="theme-color" content="#14181A">
 <title>然之 · 娱乐计分</title>
 <script>
-/* 主题色：由房主 App 通过地址栏参数注入，格式 ?t=主色,渐变起,渐变止,浅底,页面底 (均为 6 位 hex，无 #) */
+/* 主题色：由房主 App 通过地址栏参数注入，与 App 当前主题保持一致。
+   格式 ?t=主色,渐变起,渐变止,浅底,页面底,卡片底,次底,主文字,次文字,弱文字,分隔线,最浅文字
+   （均为 6 位 hex，无 #；只给前 5 段时其余保持默认，兼容旧链接） */
 (function(){
   try{
     var t=new URLSearchParams(location.search).get('t');
     if(t){
       var c=t.split(',');
-      if(c.length>=5){
-        var r=document.documentElement.style;
-        var ok=function(s){return s.length===6 && !/[^0-9a-fA-F]/.test(s)};
-        if(ok(c[0]))r.setProperty('--p','#'+c[0]);
-        if(ok(c[1]))r.setProperty('--bs','#'+c[1]);
-        if(ok(c[2]))r.setProperty('--be','#'+c[2]);
-        if(ok(c[3]))r.setProperty('--wash','#'+c[3]);
-        if(ok(c[4])){r.setProperty('--bg','#'+c[4]);document.querySelector('meta[name=theme-color]').setAttribute('content','#'+c[4])}
-      }
+      var r=document.documentElement.style;
+      var ok=function(s){return s && s.length===6 && !/[^0-9a-fA-F]/.test(s)};
+      var set=function(i,v){if(ok(c[i]))r.setProperty(v,'#'+c[i])};
+      set(0,'--p');set(1,'--bs');set(2,'--be');set(3,'--wash');set(4,'--bg');
+      set(5,'--surface');set(6,'--alt');set(7,'--ink');set(8,'--ink2');set(9,'--mut');
+      set(10,'--line');set(11,'--faint');
+      if(ok(c[6]))r.setProperty('--line2','#'+c[6]);
+      if(ok(c[4]))document.querySelector('meta[name=theme-color]').setAttribute('content','#'+c[4]);
     }
   }catch(e){}
 })();
@@ -1015,7 +1016,7 @@ body{
 /* 顶栏 */
 .top{display:flex;align-items:center;justify-content:space-between;padding:20px 2px 16px}
 .brand{display:flex;align-items:center;gap:10px}
-.logo{width:32px;height:32px;border-radius:11px;background:var(--ink);color:#fff;
+.logo{width:32px;height:32px;border-radius:11px;background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;
   display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;letter-spacing:-1px}
 .brand b{font-size:15px;font-weight:650;letter-spacing:.02em}
 .net{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--mut);letter-spacing:.02em}
@@ -1041,7 +1042,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
 .field{margin-top:24px;text-align:left}
 .field input{width:100%;border:1px solid var(--line);border-radius:13px;padding:14px 15px;font-size:15px;
   outline:none;background:var(--alt);color:var(--ink);transition:border-color .2s,background .2s;font-family:inherit}
-.field input:focus{border-color:var(--p);background:#fff}
+.field input:focus{border-color:var(--p);background:var(--surface)}
 .btn{border:1px solid transparent;border-radius:13px;padding:15px;width:100%;font-size:15px;font-weight:650;
   color:#fff;background:var(--ink);cursor:pointer;font-family:inherit;transition:opacity .15s,transform .1s;
   margin-top:12px;letter-spacing:.02em}
@@ -1065,8 +1066,8 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
 .wait-nm{font-size:11px;color:var(--ink2);background:var(--alt);border-radius:8px;padding:4px 9px}
 .wait-nm.me{color:var(--p);background:var(--wash);font-weight:650}
 
-/* 我的分数（墨色卡片） */
-.mine{background:var(--ink);color:#fff;border-color:var(--ink)}
+/* 我的分数（品牌渐变卡片，跟随 App 主题） */
+.mine{background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;border-color:transparent}
 .mine .lbl{color:rgba(255,255,255,.55)}
 .big{font-size:62px;font-weight:600;line-height:1;letter-spacing:-2.5px;font-variant-numeric:tabular-nums;margin:12px 0 8px}
 .big.pop{animation:pop .35s cubic-bezier(.2,1.2,.3,1)}
@@ -1077,14 +1078,14 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
 
 /* 给谁记分 */
 .targets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
-.tgt{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:999px;
+.tgt{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:999px;
   padding:7px 13px 7px 7px;font-size:13px;color:var(--ink2);cursor:pointer;font-family:inherit;transition:.15s}
 .tgt .av{width:24px;height:24px;border-radius:50%;background:var(--wash);color:var(--p);display:flex;
   align-items:center;justify-content:center;font-size:11px;font-weight:650}
-.tgt.on{background:var(--ink);border-color:var(--ink);color:#fff}
-.tgt.on .av{background:rgba(255,255,255,.16);color:#fff}
+.tgt.on{background:var(--wash);border-color:var(--p);color:var(--p)}
+.tgt.on .av{background:var(--p);color:#fff}
 .tgt .sc{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
-.tgt.on .sc{color:rgba(255,255,255,.6)}
+.tgt.on .sc{color:var(--p)}
 
 /* 分值输入 + 横向滚轮 */
 .amount-row{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:4px}
@@ -1098,8 +1099,8 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
 .amt .unit{font-size:12px;color:var(--faint);padding-bottom:8px}
 .ruler-wrap{position:relative;margin:8px -4px 12px;height:64px}
 .ruler-wrap:before,.ruler-wrap:after{content:'';position:absolute;top:0;bottom:0;width:56px;z-index:2;pointer-events:none}
-.ruler-wrap:before{left:0;background:linear-gradient(90deg,var(--surface),rgba(255,255,255,0))}
-.ruler-wrap:after{right:0;background:linear-gradient(270deg,var(--surface),rgba(255,255,255,0))}
+.ruler-wrap:before{left:0;background:linear-gradient(90deg,var(--surface),transparent)}
+.ruler-wrap:after{right:0;background:linear-gradient(270deg,var(--surface),transparent)}
 .ruler-ptr{position:absolute;left:50%;top:2px;bottom:2px;width:1px;background:var(--p);opacity:.55;z-index:1;pointer-events:none}
 .ruler{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:100%;
   padding:0 calc(50% - 24px);scrollbar-width:none;-ms-overflow-style:none}
@@ -1108,7 +1109,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
   font-size:14px;color:var(--faint);font-variant-numeric:tabular-nums;transition:color .15s,font-size .15s}
 .tick.on{color:var(--ink);font-weight:700;font-size:21px}
 .presets{display:flex;gap:8px;margin-bottom:14px}
-.pre{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 0;font-size:13px;
+.pre{flex:1;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:9px 0;font-size:13px;
   font-weight:600;color:var(--ink2);cursor:pointer;font-family:inherit;font-variant-numeric:tabular-nums}
 .pre.on{border-color:var(--p);background:var(--wash);color:var(--p)}
 .ctrl{display:flex;gap:10px}
@@ -1122,7 +1123,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
 .row.me .name{color:var(--p)}
 .avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;
   font-weight:650;font-size:13px;flex:none;color:var(--p);background:var(--wash)}
-.avatar.host{background:var(--ink);color:#fff}
+.avatar.host{background:var(--p);color:#fff}
 .rk{width:16px;text-align:center;font-size:11px;color:var(--faint);font-weight:600;flex:none;font-variant-numeric:tabular-nums}
 .name{font-size:13.5px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tag{font-size:9.5px;font-weight:650;letter-spacing:.04em;color:var(--mut);border:1px solid var(--line);
@@ -1135,7 +1136,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
 /* 记录 */
 .rec{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:baseline}
 .rec:last-child{border-bottom:none}
-.rec .t{color:var(--faint);font-size:11px;flex:none;width:38px;font-variant-numeric:tabular-nums}
+.rec .t{color:var(--faint);font-size:11px;flex:none;width:56px;font-variant-numeric:tabular-nums}
 .rec .w{flex:1;color:var(--ink2)}
 .rec .w b{color:var(--ink);font-weight:650}
 .empty{text-align:center;color:var(--faint);font-size:12.5px;padding:22px 0}
@@ -1150,7 +1151,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .rename{display:none;gap:8px;align-items:center;margin-top:10px}
 .rename input{flex:1;border:1px solid var(--p);border-radius:10px;padding:10px 12px;font-size:14px;outline:none;
-  font-family:inherit;background:#fff;color:var(--ink)}
+  font-family:inherit;background:var(--surface);color:var(--ink)}
 .mine .rename input{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.35);color:#fff}
 .rename button{border:none;border-radius:10px;padding:10px 14px;background:var(--p);color:#fff;font-weight:650;
   font-family:inherit;cursor:pointer}
@@ -1204,7 +1205,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
     </div>
 
     <div class="card">
-      <div class="sec"><b>给谁给分</b><span class="hint">只能给别人，不能给自己</span></div>
+      <div class="sec"><b>目标</b></div>
       <div class="targets" id="targets"></div>
       <div class="amount-row">
         <span class="lbl">本次分值 · 可点击修改</span>
@@ -1416,7 +1417,7 @@ function renderRecords(r){
   var box=byId('records');if(!box)return;var list=(r.records||[]).slice(-30).reverse();
   if(!list.length){box.innerHTML='<div class="empty">还没有给分记录</div>';return}
   box.innerHTML=list.map(function(x){var d=new Date(x.at);
-    var t=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+    var t=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2);
     return '<div class="rec"><span class="t">'+t+'</span><span class="w">'+esc(x.actorName)+' 给 <b>'+esc(x.targetName)+
       '</b> <span class="up">+'+(x.delta>0?x.delta:0)+'</span> &rarr; '+x.score+'</span></div>';
   }).join('');

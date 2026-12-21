@@ -381,7 +381,8 @@ group('娱乐计分原生契约', () {
       'lib/features/score_board/ui/score_play_page.dart',
     ).readAsStringSync();
     expect(play, contains('_room.players.where((p) => !p.isHost)'));
-    expect(play, contains('只能给别人，不能给自己'));
+    expect(play, contains("'目标'"));
+    expect(play, isNot(contains('只能给别人，不能给自己')));
     // App 端也只有一个「给分」按钮，没有减少按钮。
     expect(play, contains("'给分 +\$_amount'"));
     expect(play, isNot(contains('− 减少')));
@@ -442,6 +443,74 @@ group('娱乐计分原生契约', () {
     expect(wait, contains('Timer.periodic'));
     expect(wait, contains('_pollTimer?.cancel()'));
     expect(wait, contains('(_) => _refresh()'));
+  });
+
+  test('网页整页跟随 App 主题：主题参数带全套色值，网页逐项应用', () {
+    final native = File(
+      'lib/features/score_board/data/score_native.dart',
+    ).readAsStringSync();
+    expect(native, contains('hex(p.surface.value)'));
+    expect(native, contains('hex(p.surfaceAlt.value)'));
+    expect(native, contains('hex(p.ink.value)'));
+    expect(native, contains('hex(p.inkSoft.value)'));
+    expect(native, contains('hex(p.muted.value)'));
+    expect(native, contains('hex(p.hairline.value)'));
+    expect(native, contains('hex(p.faint.value)'));
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains("set(5,'--surface')"));
+    expect(kt, contains("set(7,'--ink')"));
+    expect(kt, contains("set(10,'--line')"));
+    // 我的分数卡与品牌标跟随主题渐变，不再固定墨色。
+    expect(kt, contains('background:linear-gradient(135deg,var(--bs),var(--be))'));
+  });
+
+  test('给分记录与存档记录时间精确到秒', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains("('0'+d.getSeconds()).slice(-2)"));
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(play, contains("time.second.toString().padLeft(2, '0')"));
+    final archive = File(
+      'lib/features/score_board/ui/score_archive_page.dart',
+    ).readAsStringSync();
+    expect(archive, contains("time.second.toString().padLeft(2, '0')"));
+  });
+
+  test('目标标题不再带只能给别人的提示；App 预设分值铺满整行', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('<div class="sec"><b>目标</b></div>'));
+    expect(kt, isNot(contains('<b>给谁给分</b>')));
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(play, contains('static const List<int> _presets = [1, 5, 10, 20, 50]'));
+    expect(play, contains('for (int i = 0; i < _presets.length; i++)'));
+  });
+
+  test('结算页返回不再卡在计分页，而是回到开启新对局页', () {
+    final result = File(
+      'lib/features/score_board/ui/score_result_page.dart',
+    ).readAsStringSync();
+    expect(result, contains('WillPopScope'));
+    expect(result, contains('_done();'));
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    // 结算页无论怎么返回，计分页都直接退出。
+    expect(play, contains('if (mounted) Navigator.of(context).pop(true);'));
+    final setup = File(
+      'lib/features/score_board/ui/score_setup_page.dart',
+    ).readAsStringSync();
+    // 配置页不再自动退出，结束后停留在「开启新对局」。
+    expect(setup, contains('一局结束后回到本页（开启新对局）'));
+    expect(setup, isNot(contains('通知首页可能已开新局')));
   });
   });
 }

@@ -105,7 +105,12 @@ class _ScoreResultPageState extends State<ScoreResultPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return WillPopScope(
+      onWillPop: () async {
+        _done();
+        return false;
+      },
+      child: Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
         title: const Text('本局结算'),
@@ -184,6 +189,7 @@ class _ScoreResultPageState extends State<ScoreResultPage> {
             ),
           ),
         ],
+      ),
       ),
     );
   }
