@@ -474,7 +474,12 @@ class ScoreServer(
                     c.closeQuietly()
                     clients.remove(c)
                 }
-                if (dead.isNotEmpty()) broadcastState()
+                // 掉线也要同步给 App：与 finally 断线块保持一致，
+                // 否则 App 端在线数/到齐状态会停留在旧值。
+                if (dead.isNotEmpty()) {
+                    broadcastState()
+                    notifyFlutter()
+                }
             },
             30,
             30,
