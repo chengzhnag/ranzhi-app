@@ -648,7 +648,6 @@ class ScoreServer(
             val requestLine = readLine(input) ?: return
             val parts = requestLine.split(" ")
             if (parts.size < 2) return
-            val requestTarget = parts[1]
             var upgrade = false
             var wsKey = ""
             while (true) {
@@ -684,9 +683,7 @@ class ScoreServer(
                 clients.add(client)
                 wsLoop(client)
             } else {
-                // 默认返回新版「印刷账本」页面；带 ?v=1 时仍可访问经典版（保留旧页面不删除）。
-                val html = if (isClassicRequest(requestTarget)) buildPageHtml() else loadV2Html()
-                val bytes = html.toByteArray(Charsets.UTF_8)
+                val bytes = buildPageHtml().toByteArray(Charsets.UTF_8)
                 val head =
                     "HTTP/1.1 200 OK\r\n" +
                         "Content-Type: text/html; charset=utf-8\r\n" +
@@ -1054,28 +1051,6 @@ class ScoreServer(
                 Pair(v, i)
             }
         }
-    }
-
-    /** 新版页面放在 res/raw，避免继续把大段 HTML 塞进 Kotlin 源码；读取失败时回退经典版。 */
-    private fun loadV2Html(): String {
-        return try {
-            context.resources.openRawResource(R.raw.score_page_v2)
-                .bufferedReader(Charsets.UTF_8)
-                .use { it.readText() }
-        } catch (_: Exception) {
-            buildPageHtml()
-        }
-    }
-
-    /** 请求地址带 v=1 时走经典版页面，便于随时对照/回退。 */
-    private fun isClassicRequest(target: String): Boolean {
-        val idx = target.indexOf('?')
-        if (idx < 0 || idx >= target.length - 1) return false
-        val query = target.substring(idx + 1)
-        for (kv in query.split("&")) {
-            if (kv == "v=1") return true
-        }
-        return false
     }
 
     private fun buildPageHtml(): String = """
