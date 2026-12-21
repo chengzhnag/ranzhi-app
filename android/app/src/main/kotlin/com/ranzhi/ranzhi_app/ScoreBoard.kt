@@ -53,6 +53,9 @@ import java.util.concurrent.TimeUnit
  *     {"type":"error","message":"..."}
  */
 
+/** 房主不参与游戏时的操作人标识（记录里显示房主名字）。 */
+private const val HOST_ACTOR = "host"
+
 /** 原生层回调 Flutter 的桥（状态变化 / 通知栏停止）。 */
 object ScoreBridge {
     @Volatile
@@ -186,7 +189,11 @@ object ScoreBoard {
 
     fun adjustScore(playerId: String, delta: Int): Map<String, Any> {
         val s = server ?: throw IllegalStateException("计分服务未开启")
-        s.adjust(playerId, delta, playerId)
+        // 房主在 App 上记分：自己参与时用自己席位做操作人（但不能改自己），
+        // 不参与时以「房主」身份操作，可给所有玩家记分。
+        val actorId = if (s.hostIsPlayer()) "p1" else HOST_ACTOR
+        val ok = s.adjust(playerId, delta, actorId)
+        if (!ok) throw IllegalStateException("自己的分数不能改，只能给其他玩家加减分")
         return s.snapshot()
     }
 
@@ -298,7 +305,7 @@ private class RoomState(config: ScoreConfig) {
                 "score" to 0,
                 "isHost" to isHost,
                 "claimed" to isHost, // 房主席位默认认领
-                "connected" to false,
+                "connected" to isHost, // 房主就在运行服务的本机，始终在线
             )
         }
     }
@@ -307,10 +314,13 @@ private class RoomState(config: ScoreConfig) {
         synchronized(lock) {
             if (playerId != null && players.containsKey(playerId)) {
                 val p = players[playerId]!!
-                p["claimed"] = true
-                p["connected"] = true
-                if (!name.isNullOrBlank()) p["name"] = name.trim().take(16)
-                return playerId
+                // 房主席位只属于房主本机，不允许网页端认领，避免串号覆盖房主名字。
+                if (p["isHost"] != true) {
+                    p["claimed"] = true
+                    p["connected"] = true
+                    if (!name.isNullOrBlank()) p["name"] = name.trim().take(16)
+                    return playerId
+                }
             }
             for ((id, p) in players) {
                 if (p["claimed"] == false) {
@@ -327,20 +337,33 @@ private class RoomState(config: ScoreConfig) {
     fun rename(playerId: String, name: String) {
         synchronized(lock) {
             val p = players[playerId] ?: return
-            if (name.isNotBlank()) p["name"] = name.trim().take(16)
+            if (name.isNotBlank()) {
+                val next = name.trim().take(16)
+                p["name"] = next
+                // 变更记录里的名字同步更新，历史记录不再显示旧名。
+                for (r in records) {
+                    if (r["actorId"] == playerId) r["actorName"] = next
+                    if (r["targetId"] == playerId) r["targetName"] = next
+                }
+            }
         }
     }
 
-    fun adjust(playerId: String, delta: Int, actorId: String) {
-        if (delta == 0) return
+    /**
+     * 改分：自己的分不能改，只能给其他玩家加减分。
+     * actorId 为操作人席位；房主不参与时 actorId 为 "host"，记录里显示房主名字。
+     */
+    fun adjust(playerId: String, delta: Int, actorId: String, actorFallbackName: String? = null): Boolean {
+        if (delta == 0) return false
         synchronized(lock) {
-            if (phase != "playing") return
-            val p = players[playerId] ?: return
+            if (phase != "playing") return false
+            if (actorId == playerId) return false // 不能给自己改分
+            val p = players[playerId] ?: return false
             val cur = (p["score"] as? Number)?.toInt() ?: 0
             val next = (cur + delta).coerceIn(-999999, 999999)
             p["score"] = next
             val actorName = (players[actorId]?.get("name") as? String)
-                ?: (p["name"] as? String ?: "")
+                ?: (actorFallbackName?.ifBlank { null } ?: "房主")
             val targetName = p["name"] as? String ?: ""
             records.add(
                 mutableMapOf(
@@ -355,6 +378,7 @@ private class RoomState(config: ScoreConfig) {
                 ),
             )
             if (records.size > 500) records.removeAt(0)
+            return true
         }
     }
 
@@ -508,6 +532,8 @@ class ScoreServer(
 
     fun snapshot(): Map<String, Any> = room.snapshot()
 
+    fun hostIsPlayer(): Boolean = config.hostIsPlayer
+
     fun startGame() {
         room.startGame()
         broadcastState()
@@ -520,29 +546,13 @@ class ScoreServer(
         notifyFlutter()
     }
 
-    fun adjust(playerId: String, delta: Int, actorId: String) {
-        room.adjust(playerId, delta, actorId)
-        broadcastState()
-        notifyFlutter()
-    }
-
-    /**
-     * 判断某席位是否已被另一条「活跃」连接占用。
-     *
-     * 活跃 = 未关闭，且最近 35 秒内有 pong（心跳 30 秒一次，覆盖整个心跳周期 + 抖动余量）。
-     * 这样正常断线重连时旧连接已被 finally 清理、不会被误判为占用；
-     * 而同一局里两条连接同时声称同一个 playerId（跨局残留 / 冒领）时会被识别出来。
-     */
-    private fun isSeatActiveElsewhere(playerId: String, self: WsClient): Boolean {
-        if (playerId.isEmpty()) return false
-        val now = System.currentTimeMillis()
-        for (c in synchronized(clients) { clients.toList() }) {
-            if (c === self) continue
-            if (c.playerId == playerId && !c.closed && now - c.lastPongMs < 35000) {
-                return true
-            }
+    fun adjust(playerId: String, delta: Int, actorId: String): Boolean {
+        val ok = room.adjust(playerId, delta, actorId, config.hostName)
+        if (ok) {
+            broadcastState()
+            notifyFlutter()
         }
-        return false
+        return ok
     }
 
     private fun notifyFlutter() {
@@ -671,14 +681,20 @@ class ScoreServer(
         when (obj["action"] as? String) {
             "join" -> {
                 val requestedId = obj["playerId"] as? String
-                // 等待阶段允许同一玩家重连直接接管原席位（跨局隔离已由房间号 + 浏览器存储保证），
-                // 否则旧连接尚未被心跳清理时，真实玩家会被误判为冒领而永远加不进来。
-                // 只有游戏进行中才拒绝被另一条活跃连接占用的席位，防止中途串分。
-                val inGame = room.snapshot()["phase"] == "playing"
-                val occupied = inGame && requestedId != null && isSeatActiveElsewhere(requestedId, client)
-                val claimId = if (occupied) null else requestedId
+                // 刷新页面/重进：同一席位号直接接管原席位。先关掉该席位残留的旧连接，
+                // 避免旧连接未及时清理时被误判为占用或出现双连接串分；
+                // 已开局也能凭保存的席位号直接回到计分页。
+                if (requestedId != null && requestedId.isNotEmpty()) {
+                    val stale = synchronized(clients) { clients.toList() }
+                        .filter { it !== client && it.playerId == requestedId }
+                    for (old in stale) {
+                        old.playerId = null
+                        old.closeQuietly()
+                        clients.remove(old)
+                    }
+                }
                 val playerId = room.claim(
-                    claimId,
+                    requestedId,
                     obj["name"] as? String,
                 )
                 if (playerId == null) {
@@ -701,8 +717,18 @@ class ScoreServer(
             }
             "adjust" -> {
                 val pid = client.playerId ?: return
+                // 自己的分不能改，只能给别人加减分：必须指定 targetId 且不能是自己。
+                val targetId = obj["targetId"] as? String
+                if (targetId == null || targetId.isEmpty() || targetId == pid) {
+                    client.sendText("{\"type\":\"error\",\"message\":\"自己的分不能改，只能给其他玩家加减分\"}")
+                    return
+                }
                 val delta = (obj["delta"] as? Number)?.toInt() ?: return
-                room.adjust(pid, delta.coerceIn(-999, 999), pid)
+                val ok = room.adjust(targetId, delta.coerceIn(-999, 999), pid)
+                if (!ok) {
+                    client.sendText("{\"type\":\"error\",\"message\":\"改分失败\"}")
+                    return
+                }
                 broadcastState()
                 notifyFlutter()
             }
@@ -943,7 +969,7 @@ class ScoreServer(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0F766E">
+<meta name="theme-color" content="#14181A">
 <title>然之 · 娱乐计分</title>
 <script>
 /* 主题色：由房主 App 通过地址栏参数注入，格式 ?t=主色,渐变起,渐变止,浅底,页面底 (均为 6 位 hex，无 #) */
@@ -967,153 +993,167 @@ class ScoreServer(
 </script>
 <style>
 :root{
-  --p:#0F766E; --bs:#16998C; --be:#0B5A54; --wash:#E3F1EE; --bg:#F3F6F5;
-  --surface:#FFFFFF; --alt:#F1F5F4; --ink:#101917; --inksoft:#33423F;
-  --muted:#5F6F6B; --faint:#7A8884; --line:#E1E8E6; --line2:#EDF2F0;
-  --up:#C0392B; --down:#17845A;
-  --gold:#C9962B; --silver:#8C9BA8; --bronze:#B0753E;
-  --r:16px; --sh:0 1px 2px rgba(16,25,23,.04),0 8px 24px rgba(16,25,23,.05);
+  --p:#0F766E; --bs:#16998C; --be:#0B5A54; --wash:#E3F1EE; --bg:#F3F5F3;
+  --surface:#FFFFFF; --alt:#F4F6F4; --ink:#14181A; --ink2:#3B4744;
+  --mut:#67736F; --faint:#97A19D; --line:#E1E6E2; --line2:#EEF1EE;
+  --up:#B8432F; --down:#197A56;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0}
 body{
   background:var(--bg);color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
-  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;
-  padding-bottom:calc(28px + env(safe-area-inset-bottom));
+  font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased;
+  padding-bottom:calc(32px + env(safe-area-inset-bottom));
 }
-.app{max-width:460px;margin:0 auto;padding:0 14px}
+.app{max-width:452px;margin:0 auto;padding:0 18px}
 
-/* 顶部品牌栏 */
-.top{display:flex;align-items:center;justify-content:space-between;padding:16px 4px 14px}
-.brand{display:flex;align-items:center;gap:9px}
-.logo{width:30px;height:30px;border-radius:10px;background:linear-gradient(135deg,var(--bs),var(--be));
-  display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:15px;
-  box-shadow:0 4px 12px rgba(11,90,84,.28);letter-spacing:-1px}
-.brand b{font-size:14px;letter-spacing:.3px}
-.net{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);
-  background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:5px 11px}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--down);flex:none}
-.dot.off{background:#C7D3CF;animation:pulse 1.3s infinite}
+/* 顶栏 */
+.top{display:flex;align-items:center;justify-content:space-between;padding:20px 2px 16px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:32px;height:32px;border-radius:11px;background:var(--ink);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;letter-spacing:-1px}
+.brand b{font-size:15px;font-weight:650;letter-spacing:.02em}
+.net{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--mut);letter-spacing:.02em}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--down);flex:none}
+.dot.off{background:#C3CCC8;animation:pulse 1.4s infinite}
 @keyframes pulse{50%{opacity:.35}}
 
 /* 卡片 */
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
-  padding:16px;margin-bottom:12px;box-shadow:var(--sh);animation:rise .38s both}
-@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
-.sub{font-size:12.5px;color:var(--muted);margin:0;line-height:1.65}
-.sec{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-.sec b{font-size:13.5px;letter-spacing:.2px}
-.sec .hint{font-size:11px;color:var(--faint);font-weight:400}
-.lbl{font-size:11.5px;color:var(--faint)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:20px;
+  padding:20px;margin-bottom:13px;animation:in .32s both}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-height:1.25}
+.sub{font-size:12.5px;color:var(--mut);margin:0;line-height:1.7}
+.sec{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.sec b{font-size:11.5px;font-weight:650;letter-spacing:.1em;color:var(--ink2)}
+.sec .hint{font-size:11px;color:var(--faint);letter-spacing:.01em}
+.lbl{font-size:10.5px;letter-spacing:.14em;color:var(--faint)}
 
 /* 加入页 */
-.welcome{text-align:center;padding:30px 20px 24px}
-.welcome .big-ico{width:70px;height:70px;border-radius:22px;margin:2px auto 18px;
-  background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;display:flex;align-items:center;
-  justify-content:center;font-size:34px;box-shadow:0 12px 28px rgba(11,90,84,.3)}
-.field{margin-top:20px;text-align:left}
-.field input{width:100%;border:1.5px solid var(--line);border-radius:12px;padding:13px 14px;
-  font-size:15px;outline:none;background:var(--alt);transition:.2s;font-family:inherit}
-.field input:focus{border-color:var(--p);background:#fff;box-shadow:0 0 0 4px var(--wash)}
-.btn{border:none;border-radius:13px;padding:14px;width:100%;font-size:15px;font-weight:700;color:#fff;
-  background:linear-gradient(135deg,var(--bs),var(--be));cursor:pointer;font-family:inherit;
-  box-shadow:0 6px 16px rgba(11,90,84,.22);transition:transform .12s,box-shadow .2s;margin-top:14px}
-.btn:active{transform:scale(.985);box-shadow:0 3px 8px rgba(11,90,84,.2)}
+.welcome{text-align:center;padding:34px 24px 28px}
+.welcome .mark{width:52px;height:52px;border-radius:16px;margin:0 auto 20px;background:var(--wash);color:var(--p);
+  display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:650}
+.field{margin-top:24px;text-align:left}
+.field input{width:100%;border:1px solid var(--line);border-radius:13px;padding:14px 15px;font-size:15px;
+  outline:none;background:var(--alt);color:var(--ink);transition:border-color .2s,background .2s;font-family:inherit}
+.field input:focus{border-color:var(--p);background:#fff}
+.btn{border:1px solid transparent;border-radius:13px;padding:15px;width:100%;font-size:15px;font-weight:650;
+  color:#fff;background:var(--ink);cursor:pointer;font-family:inherit;transition:opacity .15s,transform .1s;
+  margin-top:12px;letter-spacing:.02em}
+.btn:active{transform:scale(.985);opacity:.9}
+.btn.primary{background:var(--p)}
 .note{margin-top:14px;font-size:11px;color:var(--faint);line-height:1.6}
 
 /* 等待页 */
-.wait{text-align:center;padding:24px 12px 12px}
-.wait-ico{width:56px;height:56px;border-radius:18px;margin:0 auto 16px;
-  background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;display:flex;align-items:center;
-  justify-content:center;font-size:28px;box-shadow:0 10px 24px rgba(11,90,84,.24)}
-.me-name{display:inline-flex;align-items:center;gap:6px;margin-top:16px;padding:9px 16px;
-  border:1.5px dashed var(--p);border-radius:12px;color:var(--p);font-weight:700;font-size:14px;cursor:pointer;background:var(--wash)}
-.me-name:after{content:'✎';font-size:12px;opacity:.8}
-.wait-prog{display:inline-flex;align-items:center;gap:6px;margin-top:18px;font-size:11.5px;color:var(--muted)}
-.wait-prog .dot{width:7px;height:7px}
-.bubbles{display:flex;flex-wrap:wrap;gap:9px;justify-content:center;margin-top:16px}
-.bub{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
-  font-size:14px;font-weight:700;color:#fff;background:var(--rankc,var(--p));border:2px solid #fff;
-  box-shadow:0 2px 10px rgba(16,25,23,.09);animation:rise .3s both}
-.wait-names{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:12px}
-.wait-nm{font-size:11px;color:var(--inksoft);background:var(--alt);border-radius:8px;padding:4px 9px}
-.wait-nm.me{color:#B9761B;background:#FBE9CF;font-weight:700}
+.wait{text-align:center;padding:28px 18px 22px}
+.mark-sm{width:46px;height:46px;border-radius:14px;margin:0 auto 16px;background:var(--wash);color:var(--p);
+  display:flex;align-items:center;justify-content:center;font-size:19px;font-weight:650}
+.me-name{display:inline-flex;align-items:center;gap:7px;margin-top:16px;padding:9px 16px;
+  border:1px solid var(--line);border-radius:999px;color:var(--ink);font-weight:650;font-size:14px;
+  cursor:pointer;background:var(--alt)}
+.me-name:after{content:'改名';font-size:10px;color:var(--faint);font-weight:500;letter-spacing:.04em}
+.wait-prog{display:inline-flex;align-items:center;gap:7px;margin-top:16px;font-size:11.5px;color:var(--mut)}
+.bubbles{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:20px}
+.bub{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:650;color:#fff;background:var(--rankc,var(--p));box-shadow:0 0 0 2px var(--surface)}
+.wait-names{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:14px}
+.wait-nm{font-size:11px;color:var(--ink2);background:var(--alt);border-radius:8px;padding:4px 9px}
+.wait-nm.me{color:var(--p);background:var(--wash);font-weight:650}
 
-/* 我的分数 */
-.mine{background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;border:none;position:relative;overflow:hidden}
-.mine:after{content:'';position:absolute;right:-34px;top:-46px;width:150px;height:150px;border-radius:50%;
-  background:rgba(255,255,255,.09)}
-.mine:before{content:'';position:absolute;left:-20px;bottom:-50px;width:110px;height:110px;border-radius:50%;
-  background:rgba(255,255,255,.06)}
-.mine .lbl{color:rgba(255,255,255,.78);position:relative;z-index:1}
-.big{font-size:52px;font-weight:800;line-height:1.02;letter-spacing:-2px;font-variant-numeric:tabular-nums;
-  margin:8px 0 4px;position:relative;z-index:1}
-.big.pop{animation:pop .4s cubic-bezier(.2,1.4,.4,1)}
-@keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.14);color:#FFE6A8}100%{transform:scale(1)}}
-.mine .nm{font-size:12.5px;color:rgba(255,255,255,.9);font-weight:600;position:relative;z-index:1;
-  display:inline-flex;align-items:center;gap:5px;cursor:pointer;border-bottom:1px dashed rgba(255,255,255,.5)}
-.mine .nm svg{width:12px;height:12px;opacity:.85}
+/* 我的分数（墨色卡片） */
+.mine{background:var(--ink);color:#fff;border-color:var(--ink)}
+.mine .lbl{color:rgba(255,255,255,.55)}
+.big{font-size:62px;font-weight:600;line-height:1;letter-spacing:-2.5px;font-variant-numeric:tabular-nums;margin:12px 0 8px}
+.big.pop{animation:pop .35s cubic-bezier(.2,1.2,.3,1)}
+@keyframes pop{0%{transform:scale(1)}40%{transform:scale(1.08)}100%{transform:scale(1)}}
+.mine .nm{font-size:12.5px;color:rgba(255,255,255,.78);font-weight:550;display:inline-flex;align-items:center;gap:5px;
+  cursor:pointer;border-bottom:1px solid rgba(255,255,255,.24);padding-bottom:2px}
+.mine .nm svg{width:11px;height:11px;opacity:.7}
 
-/* 自定义分数输入 */
-.amount{display:flex;align-items:center;gap:8px;margin-bottom:12px}
-.amount input{flex:1;min-width:0;text-align:center;border:1.5px solid var(--line);background:var(--alt);
-  border-radius:12px;padding:12px 8px;font-size:20px;font-weight:800;color:var(--p);font-family:inherit;outline:none}
-.amount input:focus{border-color:var(--p)}
-.amount-sign{width:44px;height:44px;flex:0 0 44px;border:1px solid var(--line);background:var(--alt);
-  border-radius:12px;font-size:22px;font-weight:700;color:var(--p);cursor:pointer;font-family:inherit}
-.amount-sign:active{background:var(--wash)}
-/* 步长与操作 */
-.stepper{display:flex;gap:7px;margin-bottom:12px}
-.step{flex:1;border:1px solid var(--line);background:var(--alt);border-radius:10px;padding:9px 0;
-  font-size:13px;color:var(--inksoft);font-weight:700;cursor:pointer;font-family:inherit;transition:.15s}
-.step.on{background:var(--p);border-color:var(--p);color:#fff;box-shadow:0 4px 10px rgba(15,118,110,.25)}
+/* 给谁记分 */
+.targets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.tgt{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:999px;
+  padding:7px 13px 7px 7px;font-size:13px;color:var(--ink2);cursor:pointer;font-family:inherit;transition:.15s}
+.tgt .av{width:24px;height:24px;border-radius:50%;background:var(--wash);color:var(--p);display:flex;
+  align-items:center;justify-content:center;font-size:11px;font-weight:650}
+.tgt.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.tgt.on .av{background:rgba(255,255,255,.16);color:#fff}
+.tgt .sc{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+.tgt.on .sc{color:rgba(255,255,255,.6)}
+
+/* 分值输入 + 横向滚轮 */
+.amount-row{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:4px}
+.amount-row .lbl{padding-bottom:8px}
+.amt{display:flex;align-items:baseline;gap:6px}
+#amountInput{width:132px;border:none;border-bottom:1px solid var(--line);background:transparent;text-align:right;
+  font-size:36px;font-weight:620;color:var(--p);font-variant-numeric:tabular-nums;letter-spacing:-1px;
+  padding:0 2px 4px;outline:none;font-family:inherit;-moz-appearance:textfield}
+#amountInput:focus{border-bottom-color:var(--p)}
+#amountInput::-webkit-outer-spin-button,#amountInput::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.amt .unit{font-size:12px;color:var(--faint);padding-bottom:8px}
+.ruler-wrap{position:relative;margin:8px -4px 12px;height:64px}
+.ruler-wrap:before,.ruler-wrap:after{content:'';position:absolute;top:0;bottom:0;width:56px;z-index:2;pointer-events:none}
+.ruler-wrap:before{left:0;background:linear-gradient(90deg,var(--surface),rgba(255,255,255,0))}
+.ruler-wrap:after{right:0;background:linear-gradient(270deg,var(--surface),rgba(255,255,255,0))}
+.ruler-ptr{position:absolute;left:50%;top:2px;bottom:2px;width:1px;background:var(--p);opacity:.55;z-index:1;pointer-events:none}
+.ruler{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:100%;
+  padding:0 calc(50% - 24px);scrollbar-width:none;-ms-overflow-style:none}
+.ruler::-webkit-scrollbar{display:none}
+.tick{flex:0 0 48px;width:48px;display:flex;align-items:center;justify-content:center;scroll-snap-align:center;
+  font-size:14px;color:var(--faint);font-variant-numeric:tabular-nums;transition:color .15s,font-size .15s}
+.tick.on{color:var(--ink);font-weight:700;font-size:21px}
+.presets{display:flex;gap:8px;margin-bottom:14px}
+.pre{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 0;font-size:13px;
+  font-weight:600;color:var(--ink2);cursor:pointer;font-family:inherit;font-variant-numeric:tabular-nums}
+.pre.on{border-color:var(--p);background:var(--wash);color:var(--p)}
 .ctrl{display:flex;gap:10px}
-.ctrl .btn{margin-top:0;flex:1;font-size:16px;padding:15px}
-.btn.minus{background:var(--alt);color:var(--p);box-shadow:none;border:1px solid var(--line)}
-.btn.minus:active{background:var(--wash)}
+.ctrl .btn{margin-top:0;flex:1;padding:15px;font-size:15.5px}
+.btn.ghost{background:#fff;color:var(--ink);border-color:var(--line)}
+.btn.ghost:active{background:var(--alt)}
 
 /* 排行 */
-.row{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line2)}
+.row{display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:1px solid var(--line2)}
 .row:last-child{border-bottom:none}
-.row.me{background:var(--wash);border-radius:10px;padding-left:8px;padding-right:8px;border-bottom-color:transparent}
-.avatar{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;
-  font-weight:800;font-size:14px;flex:none;color:#fff;background:var(--rankc,var(--p))}
-.avatar.r1{background:linear-gradient(135deg,#E8C15A,var(--gold))}
-.avatar.r2{background:linear-gradient(135deg,#AEBCC8,var(--silver))}
-.avatar.r3{background:linear-gradient(135deg,#C99A6A,var(--bronze))}
-.rk{width:16px;text-align:center;font-size:11px;color:var(--faint);font-weight:700;flex:none}
+.row.me .name{color:var(--p)}
+.avatar{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  font-weight:650;font-size:13px;flex:none;color:var(--p);background:var(--wash)}
+.avatar.host{background:var(--ink);color:#fff}
+.rk{width:16px;text-align:center;font-size:11px;color:var(--faint);font-weight:600;flex:none;font-variant-numeric:tabular-nums}
 .name{font-size:13.5px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.badge{font-size:9.5px;color:var(--p);background:var(--wash);border-radius:6px;padding:2px 6px;margin-left:6px;font-weight:700;vertical-align:1px}
-.badge.me{background:#FBE9CF;color:#B9761B}
-.badge.off{background:var(--alt);color:var(--faint)}
-.score{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.tag{font-size:9.5px;font-weight:650;letter-spacing:.04em;color:var(--mut);border:1px solid var(--line);
+  border-radius:5px;padding:1px 5px;margin-left:6px;vertical-align:1px}
+.tag.me{color:var(--p);border-color:var(--wash);background:var(--wash)}
+.tag.off{color:var(--faint)}
+.score{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
 .up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--ink)}
 
 /* 记录 */
-.rec{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:baseline}
+.rec{display:flex;gap:10px;padding:10px 0;border-bottom:1px solid var(--line2);font-size:12.5px;align-items:baseline}
 .rec:last-child{border-bottom:none}
-.rec .t{color:var(--faint);font-size:11px;flex:none;width:37px;font-variant-numeric:tabular-nums}
-.rec .w{flex:1;color:var(--inksoft)}
-.rec .w b{color:var(--ink)}
-.empty{text-align:center;color:var(--faint);font-size:12.5px;padding:20px 0}
+.rec .t{color:var(--faint);font-size:11px;flex:none;width:38px;font-variant-numeric:tabular-nums}
+.rec .w{flex:1;color:var(--ink2)}
+.rec .w b{color:var(--ink);font-weight:650}
+.empty{text-align:center;color:var(--faint);font-size:12.5px;padding:22px 0}
 
 /* 结束 */
-.end{text-align:center;padding:24px 12px}
-.end .ico{width:60px;height:60px;border-radius:50%;background:var(--wash);color:var(--p);display:flex;
-  align-items:center;justify-content:center;font-size:30px;margin:0 auto 14px}
+.end{text-align:center;padding:32px 18px 28px}
 
-/* Toast 与改名输入 */
-.toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);
-  background:#1B1E26;color:#fff;padding:11px 18px;border-radius:12px;font-size:13px;opacity:0;
-  transition:.25s;z-index:99;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.24);max-width:86%;text-align:center}
+/* Toast 与改名 */
+.toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(16px);
+  background:var(--ink);color:#fff;padding:11px 18px;border-radius:11px;font-size:13px;opacity:0;
+  transition:.22s;z-index:99;pointer-events:none;max-width:86%;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 .rename{display:none;gap:8px;align-items:center;margin-top:10px}
-.rename input{flex:1;border:1.5px solid var(--p);border-radius:10px;padding:10px 12px;font-size:14px;outline:none;font-family:inherit}
-.rename button{border:none;border-radius:10px;padding:10px 14px;background:var(--p);color:#fff;font-weight:700;font-family:inherit;cursor:pointer}
+.rename input{flex:1;border:1px solid var(--p);border-radius:10px;padding:10px 12px;font-size:14px;outline:none;
+  font-family:inherit;background:#fff;color:var(--ink)}
+.mine .rename input{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.35);color:#fff}
+.rename button{border:none;border-radius:10px;padding:10px 14px;background:var(--p);color:#fff;font-weight:650;
+  font-family:inherit;cursor:pointer}
+.mine .rename button{background:#fff;color:var(--ink)}
 .hidden{display:none!important}
-.demo-tag{display:inline-block;font-size:10px;color:var(--p);background:var(--wash);border-radius:8px;padding:3px 8px;margin-left:8px;vertical-align:2px}
+.demo-tag{display:inline-block;font-size:10px;color:var(--p);border:1px solid var(--p);
+  border-radius:6px;padding:1px 6px;margin-left:8px;vertical-align:2px}
 </style>
 </head>
 <body>
@@ -1124,18 +1164,18 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
   </div>
 
   <div id="joinView" class="card welcome">
-    <div class="big-ico">&#127183;</div>
+    <div class="mark">分</div>
     <h1>加入牌桌</h1>
-    <p class="sub">输入你的名字，进入真人实时计分<br>每人只能修改自己的分数</p>
+    <p class="sub">输入你的名字，进入实时计分<br>自己的分不能改，只能给其他玩家加减分</p>
     <div class="field"><input id="nameInput" type="text" maxlength="16" placeholder="你的名字" autocomplete="off"></div>
-    <button class="btn" id="joinBtn">进入牌桌</button>
+    <button class="btn primary" id="joinBtn">进入牌桌</button>
     <div class="note">需与房主连同一个 Wi-Fi &middot; 无需安装 App</div>
   </div>
 
   <div id="waitView" class="hidden">
     <div class="card wait">
-      <div class="wait-ico">&#9203;</div>
-      <h1 style="font-size:17px">已加入，等待房主开始</h1>
+      <div class="mark-sm">候</div>
+      <h1 style="font-size:19px">已加入，等待房主开始</h1>
       <p class="sub">先确认下你的名字，或改个好记的昵称</p>
       <div class="me-name" id="waitMyName" title="点击改名">—</div>
       <div class="rename" id="waitRenameBox">
@@ -1158,23 +1198,39 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
         <button id="renameOk">保存</button>
       </div>
     </div>
+
     <div class="card">
-      <div class="sec"><b>分数变更</b><span class="hint">填任意数值后点按钮</span></div>
-      <div class="amount">
-        <button class="amount-sign" id="amtMinusBtn">&minus;</button>
-        <input id="amountInput" type="number" inputmode="numeric" min="1" max="999" value="5">
-        <button class="amount-sign" id="amtPlusBtn">&#43;</button>
+      <div class="sec"><b>给谁记分</b><span class="hint">自己的分不能改</span></div>
+      <div class="targets" id="targets"></div>
+      <div class="amount-row">
+        <span class="lbl">本次分值 · 可点击修改</span>
+        <span class="amt">
+          <input id="amountInput" type="number" inputmode="numeric" min="1" max="999" value="5">
+          <span class="unit">分</span>
+        </span>
       </div>
-      <div class="stepper" id="stepper"></div>
+      <div class="ruler-wrap">
+        <div class="ruler" id="ruler"></div>
+        <div class="ruler-ptr"></div>
+      </div>
+      <div class="presets" id="presets">
+        <button class="pre" data-v="1">1</button>
+        <button class="pre" data-v="5">5</button>
+        <button class="pre" data-v="10">10</button>
+        <button class="pre" data-v="20">20</button>
+        <button class="pre" data-v="50">50</button>
+      </div>
       <div class="ctrl">
-        <button class="btn minus" id="minusBtn">&minus; 减少</button>
-        <button class="btn" id="plusBtn">&#43; 增加</button>
+        <button class="btn ghost" id="minusBtn">&minus; 减少</button>
+        <button class="btn primary" id="plusBtn">&#43; 增加</button>
       </div>
     </div>
+
     <div class="card">
       <div class="sec"><b>实时排名</b><span class="hint" id="onlineHint"></span></div>
       <div id="players"></div>
     </div>
+
     <div class="card">
       <div class="sec"><b>变更记录</b><span class="hint">全员可见</span></div>
       <div id="records"></div>
@@ -1183,8 +1239,8 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
 
   <div id="endView" class="hidden">
     <div class="card end">
-      <div class="ico">&#127937;</div>
-      <h1 style="font-size:18px">本局已结束</h1>
+      <div class="mark-sm">终</div>
+      <h1 style="font-size:19px">本局已结束</h1>
       <p class="sub">在房主手机上查看结算与存档</p>
     </div>
   </div>
@@ -1192,7 +1248,8 @@ h1{font-size:23px;margin:0 0 6px;letter-spacing:-.4px;line-height:1.25}
 <div class="toast" id="toast"></div>
 <script>
 var DEMO=(location.protocol==='file:');
-var ws=null,myId='',step=5,room=null,timer=null,reconnectMs=800,lastMyScore=null;
+var ws=null,myId='',room=null,timer=null,reconnectMs=800,lastMyScore=null;
+var amount=5,targetId='',rulerBuilt=false,rulerTimer=null;
 var views={join:'joinView',wait:'waitView',game:'gameView',end:'endView'};
 function byId(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -1238,8 +1295,65 @@ function doJoin(){
 }
 function show(k){for(var key in views)byId(views[key]).classList.toggle('hidden',key!==k)}
 
+function otherPlayers(){
+  var list=[];if(!room)return list;
+  for(var i=0;i<room.players.length;i++){if(room.players[i].id!==myId)list.push(room.players[i])}
+  return list;
+}
+function ensureTarget(){
+  var list=otherPlayers(),ok=false;
+  for(var i=0;i<list.length;i++){if(list[i].id===targetId)ok=true}
+  if(!ok){targetId=list.length?list[0].id:''}
+}
+function renderTargets(r){
+  var box=byId('targets');if(!box)return;
+  var list=otherPlayers();
+  if(!list.length){box.innerHTML='<div class="hint" style="padding:4px 0">其他玩家加入后即可记分</div>';return}
+  box.innerHTML=list.map(function(p){
+    return '<button type="button" class="tgt'+(p.id===targetId?' on':'')+'" data-id="'+esc(p.id)+'">'+
+      '<span class="av">'+esc((p.name||'?').slice(0,1))+'</span>'+
+      '<span>'+esc(p.name)+'</span><span class="sc">'+p.score+'</span></button>';
+  }).join('');
+  var bs=box.querySelectorAll('.tgt');
+  for(var i=0;i<bs.length;i++){(function(b){b.onclick=function(){targetId=b.getAttribute('data-id');render(room)}})(bs[i])}
+}
+
+/* 横向滚轮选分值：1-99，滚到中心即选中 */
+function buildRuler(){
+  if(rulerBuilt)return;rulerBuilt=true;
+  var box=byId('ruler');if(!box)return;
+  var h='';
+  for(var i=1;i<=99;i++){h+='<div class="tick" data-v="'+i+'">'+i+'</div>'}
+  box.innerHTML=h;
+  box.addEventListener('scroll',function(){
+    clearTimeout(rulerTimer);
+    rulerTimer=setTimeout(function(){
+      var v=Math.round(box.scrollLeft/48)+1;
+      if(v<1)v=1;if(v>99)v=99;
+      setAmount(v,true);
+    },90);
+  });
+  setAmount(amount,false);
+}
+function setAmount(v,fromRuler){
+  v=Math.max(1,Math.min(999,Math.round(Number(v))||1));
+  amount=v;
+  var inp=byId('amountInput');
+  if(Number(inp.value)!==v)inp.value=v;
+  var ticks=document.querySelectorAll('#ruler .tick');
+  for(var i=0;i<ticks.length;i++){ticks[i].classList.toggle('on',(i+1)===v)}
+  var pres=document.querySelectorAll('#presets .pre');
+  for(var j=0;j<pres.length;j++){pres[j].classList.toggle('on',Number(pres[j].getAttribute('data-v'))===v)}
+  if(!fromRuler&&v<=99){var box=byId('ruler');if(box)box.scrollLeft=(v-1)*48}
+}
+function currentAmount(){
+  var v=parseInt(byId('amountInput').value,10);
+  if(isNaN(v)||v<1)v=1;if(v>999)v=999;
+  amount=v;return v;
+}
+
 function render(r){
-  if(!r)return;room=r;
+  if(!r)return;room=r;ensureTarget();
   var me=null;for(var i=0;i<r.players.length;i++){if(r.players[i].id===myId)me=r.players[i]}
   if(r.phase==='ended'){show('end');return}
   if(r.phase==='waiting'){show('wait');renderWait(r);return}
@@ -1248,12 +1362,16 @@ function render(r){
     var s=byId('myScore');s.textContent=me.score;
     if(lastMyScore!==null&&me.score!==lastMyScore){s.classList.remove('pop');void s.offsetWidth;s.classList.add('pop')}
     lastMyScore=me.score;
-    byId('myName').innerHTML=esc(me.name)+'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+    byId('myName').innerHTML=esc(me.name)+'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
   }
-  renderSteps();renderPlayers(r);renderRecords(r);
+  /* 计分页显示后同步滚轮位置：页面初始隐藏时设置 scrollLeft 会被浏览器忽略 */
+  setAmount(amount,false);
+  renderTargets(r);
+  renderPlayers(r);
+  renderRecords(r);
   byId('onlineHint').textContent=r.connectedCount+'/'+r.playerCount+' 在线';
 }
-var waitPalette=['#0F766E','#3E8E68','#C2740A','#6D5BD0','#B4532A','#64748B','#A3BDB7','#825BB5'];
+var waitPalette=['#14181A','#0F766E','#4B6B63','#7A6A4F','#5C6784','#64748B'];
 function renderWait(r){
   var me=null;for(var i=0;i<r.players.length;i++){if(r.players[i].id===myId)me=r.players[i]}
   if(me){var nm=byId('waitMyName');nm.textContent=me.name||'我'}
@@ -1269,37 +1387,26 @@ function renderWait(r){
 function renderPlayers(r){
   var box=byId('players');if(!box)return;
   var sorted=r.players.slice().sort(function(a,b){return (b.score||0)-(a.score||0)});
-  var palette=['#0F766E','#3E8E68','#C2740A','#6D5BD0','#B4532A','#64748B','#A3BDB7','#825BB5'];
   box.innerHTML=sorted.map(function(p,i){
     var cls=p.score>0?'up':(p.score<0?'down':'flat');
-    var av=i<3?('r'+(i+1)):'';
-    var rc=i<3?'':('style="--rankc:'+palette[i%palette.length]+'"');
-    var badges=(p.isHost?'<span class="badge">房主</span>':'')+(p.id===myId?'<span class="badge me">我</span>':'')+(p.connected?'':'<span class="badge off">离线</span>');
+    var tags=(p.isHost?'<span class="tag">房主</span>':'')+(p.connected?'':'<span class="tag off">离线</span>');
     var sign=p.score>0?'+':'';
     return '<div class="row'+(p.id===myId?' me':'')+'"><span class="rk">'+(i+1)+'</span>'+
-      '<div class="avatar '+av+'" '+rc+'>'+esc((p.name||'?').slice(0,1))+'</div>'+
-      '<div class="name">'+esc(p.name)+badges+'</div>'+
+      '<div class="avatar'+(p.isHost?' host':'')+'">'+esc((p.name||'?').slice(0,1))+'</div>'+
+      '<div class="name">'+esc(p.name)+tags+'</div>'+
       '<span class="score '+cls+'">'+sign+p.score+'</span></div>';
   }).join('');
 }
-function currentAmount(){
-  var v=parseInt(byId('amountInput').value,10);
-  if(isNaN(v)||v<1)v=1;if(v>999)v=999;
-  byId('amountInput').value=v;
-  step=v;
-  return v;
-}
-function renderSteps(){
-  var box=byId('stepper');if(!box)return;
-  box.innerHTML=[1,5,10,20].map(function(v){return '<button class="step'+(v===step?' on':'')+'">'+v+'</button>'}).join('');
-  var bs=box.querySelectorAll('.step');
-  for(var i=0;i<bs.length;i++){(function(b,v){b.onclick=function(){byId('amountInput').value=v;step=v;renderSteps()}})(bs[i],[1,5,10,20][i])}
-}
 function adjust(sign){
-  var amount=currentAmount();
-  if(DEMO){if(!room)return;var me=null;for(var i=0;i<room.players.length;i++){if(room.players[i].id===myId)me=room.players[i]}
-    if(!me)return;me.score+=sign*amount;render(room);return}
-  if(ws&&ws.readyState===1)ws.send(JSON.stringify({action:'adjust',delta:sign*amount}));
+  var v=currentAmount();
+  if(!targetId){toast('先选择给谁记分');return}
+  if(targetId===myId){toast('自己的分不能改，只能给其他玩家加减分');return}
+  if(DEMO){
+    if(!room)return;
+    for(var i=0;i<room.players.length;i++){if(room.players[i].id===targetId){room.players[i].score+=sign*v;break}}
+    render(room);return;
+  }
+  if(ws&&ws.readyState===1){ws.send(JSON.stringify({action:'adjust',targetId:targetId,delta:sign*v}))}
 }
 function renderRecords(r){
   var box=byId('records');if(!box)return;var list=(r.records||[]).slice(-30).reverse();
@@ -1344,13 +1451,15 @@ function startDemo(){
   render(room);
 }
 
+buildRuler();
 byId('joinBtn').onclick=doJoin;
 byId('nameInput').addEventListener('keydown',function(e){if(e.key==='Enter')doJoin()});
+byId('amountInput').addEventListener('input',function(){var v=parseInt(byId('amountInput').value,10);if(!isNaN(v)&&v>=1)setAmount(v,false)});
+byId('amountInput').addEventListener('blur',function(){setAmount(currentAmount(),false)});
+var presets=document.querySelectorAll('#presets .pre');
+for(var pi=0;pi<presets.length;pi++){(function(b){b.onclick=function(){setAmount(Number(b.getAttribute('data-v')),false)}})(presets[pi])}
 byId('minusBtn').onclick=function(){adjust(-1)};
 byId('plusBtn').onclick=function(){adjust(1)};
-byId('amtMinusBtn').onclick=function(){byId('amountInput').value=Math.max(1,currentAmount()-1);renderSteps()};
-byId('amtPlusBtn').onclick=function(){byId('amountInput').value=Math.min(999,currentAmount()+1);renderSteps()};
-byId('amountInput').addEventListener('input',function(){var v=parseInt(byId('amountInput').value,10);if(!isNaN(v)&&v>=1){step=v;renderSteps()}});
 byId('myName').onclick=function(){openRename('renameInput','renameBox')};
 byId('renameOk').onclick=function(){commitRename('renameInput','renameBox')};
 byId('renameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename('renameInput','renameBox')});
@@ -1359,9 +1468,12 @@ byId('waitRenameOk').onclick=function(){commitRename('waitRenameInput','waitRena
 byId('waitRenameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename('waitRenameInput','waitRenameBox')});
 
 if(DEMO){startDemo()}
-else{if(savedName())byId('nameInput').value=savedName()}
-/* 不在页面加载时自动连接：必须先由玩家点「加入」提交名字，
-   否则空名字会提前认领席位，导致真正加入时被判为重复连接而失败。 */
+else{
+  if(savedName())byId('nameInput').value=savedName();
+  /* 已经加入过（有本局席位号）直接重连回到牌桌：已开局会直接进计分页；
+     没有席位号才停在加入页，避免空名字提前抢占席位。 */
+  if(savedId()){show('wait');connect()}
+}
 </script>
 </body>
 </html>

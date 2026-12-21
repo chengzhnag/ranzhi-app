@@ -319,7 +319,7 @@ group('娱乐计分原生契约', () {
     expect(kt, contains('return START_STICKY'));
   });
 
-  test('网页不在加载时自动连接，避免双连接与空名字抢占席位', () {
+  test('网页有本局席位时自动重连回到牌桌，否则停在加入页', () {
     final kt = File(
       'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
     ).readAsStringSync();
@@ -329,24 +329,70 @@ group('娱乐计分原生契约', () {
     expect(kt, contains('socket.send(JSON.stringify({action:\'join\''));
     // 已有连接时不重复建立。
     expect(kt, contains('ws.readyState===0||ws.readyState===1'));
-    // 页面加载只预填名字，不自动 connect()。
-    expect(
-      kt,
-      contains("else{if(savedName())byId('nameInput').value=savedName()}"),
-    );
+    // 有席位号（已加入过）才自动重连，没席位号停在加入页避免空名字占位。
+    expect(kt, contains("if(savedName())byId('nameInput').value=savedName();"));
+    expect(kt, contains("if(savedId()){show('wait');connect()}"));
     // doJoin 已连接时补发 join，否则才新建连接。
     expect(kt, contains('if(ws&&ws.readyState===1){ws.send'));
   });
 
-  test('服务端等待阶段允许重连接管原席位，仅游戏中拒绝占用', () {
+  test('刷新重进同一席位时接管旧连接，已开局也能直接回到计分页', () {
     final kt = File(
       'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
     ).readAsStringSync();
-    expect(kt, contains('val inGame = room.snapshot()["phase"] == "playing"'));
-    expect(
-      kt,
-      contains('val occupied = inGame && requestedId != null && isSeatActiveElsewhere'),
-    );
+    expect(kt, contains('it !== client && it.playerId == requestedId'));
+    expect(kt, contains('old.playerId = null'));
+    expect(kt, contains('old.closeQuietly()'));
+  });
+
+  test('房主席位始终在线，网页与 App 不再显示房主离线', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('"connected" to isHost, // 房主就在运行服务的本机，始终在线'));
+    // 房主席位不允许网页端认领覆盖。
+    expect(kt, contains('if (p["isHost"] != true)'));
+  });
+
+  test('改名后变更记录里的名字同步更新', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('if (r["actorId"] == playerId) r["actorName"] = next'));
+    expect(kt, contains('if (r["targetId"] == playerId) r["targetName"] = next'));
+  });
+
+  test('自己的分不能改，只能给其他玩家加减分（原生与网页）', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('if (actorId == playerId) return false'));
+    expect(kt, contains('自己的分不能改，只能给其他玩家加减分'));
+    expect(kt, contains('val targetId = obj["targetId"] as? String'));
+    expect(kt, contains('targetId == null || targetId.isEmpty() || targetId == pid'));
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(play, contains('_room.players.where((p) => !p.isHost)'));
+    expect(play, contains('自己的分不能改'));
+  });
+
+  test('网页与 App 统一记分交互：滚轮选分、预设分值、点击可录入', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('id="ruler"'));
+    expect(kt, contains('buildRuler()'));
+    expect(kt, contains('id="presets"'));
+    expect(kt, contains('id="targets"'));
+    expect(kt, contains('targetId:targetId,delta:sign*v'));
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(play, contains('_rulerController'));
+    expect(play, contains('PageView.builder'));
+    expect(play, contains('本次分值 · 可点击修改'));
+    expect(play, contains('_editAmount'));
   });
 
   test('等待页房主视为在场，在线数包含房主', () {

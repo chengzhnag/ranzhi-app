@@ -8,7 +8,7 @@ import '../data/score_models.dart';
 import '../data/score_native.dart';
 import 'score_result_page.dart';
 
-/// 计分页：房主视角的实时分数、变更记录、改分/改名、结束。
+/// 计分页：实时分数、给其他玩家记分、变更记录、改名、结束。
 class ScorePlayPage extends StatefulWidget {
   final ScoreSession session;
   final ScoreRoom initialRoom;
@@ -27,7 +27,9 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   ScoreRoom _room;
   StreamSubscription<ScoreRoom>? _stateSub;
   StreamSubscription<Map<String, dynamic>>? _stopSub;
-  int _step = 5;
+  PageController? _rulerController;
+  int _amount = 5;
+  String? _targetId;
   bool _ending = false;
 
   _ScorePlayPageState() : _room = ScoreRoom.empty();
@@ -36,13 +38,15 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   void initState() {
     super.initState();
     _room = widget.initialRoom;
+    _rulerController = PageController(
+      initialPage: _amount - 1,
+      viewportFraction: 0.16,
+    );
     _stateSub = ScoreNative.stateChanges.listen((room) {
       if (mounted) setState(() => _room = room);
     });
     _stopSub = ScoreNative.stopRequests.listen((map) {
-      final finalRoom = map.isNotEmpty
-          ? ScoreRoom.fromJson(map)
-          : _room;
+      final finalRoom = map.isNotEmpty ? ScoreRoom.fromJson(map) : _room;
       _finish(finalRoom);
     });
   }
@@ -51,18 +55,83 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   void dispose() {
     _stateSub?.cancel();
     _stopSub?.cancel();
+    _rulerController?.dispose();
     super.dispose();
   }
 
-  Future<void> _adjust(ScorePlayer p, int sign) async {
+  /// 自己的分不能改，只能给其他玩家记分：房主参与时席位列是 isHost，
+  /// 把房主席位排除在可记分对象之外；房主不参与时所有玩家都可记分。
+  List<ScorePlayer> get _targets =>
+      _room.players.where((p) => !p.isHost).toList();
+
+  String? _activeTargetId(List<ScorePlayer> targets) {
+    if (targets.isEmpty) return null;
+    for (final p in targets) {
+      if (p.id == _targetId) return p.id;
+    }
+    return targets.first.id;
+  }
+
+  Future<void> _apply(int sign) async {
+    final targets = _targets;
+    final id = _activeTargetId(targets);
+    if (id == null) {
+      _toast('等待其他玩家加入后即可记分');
+      return;
+    }
     try {
-      final room = await ScoreNative.adjustScore(p.id, sign * _step);
+      final room = await ScoreNative.adjustScore(id, sign * _amount);
       if (mounted) setState(() => _room = room);
     } on ScoreException catch (e) {
       _toast(e.message);
     } catch (_) {
       _toast('改分失败，请重试');
     }
+  }
+
+  void _setAmount(int v, {bool scroll = true}) {
+    final next = v.clamp(1, 999);
+    setState(() => _amount = next);
+    if (scroll && _rulerController != null && _rulerController!.hasClients) {
+      if (next <= 99) {
+        _rulerController!.animateToPage(
+          next - 1,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+        );
+      }
+    }
+  }
+
+  Future<void> _editAmount() async {
+    final controller = TextEditingController(text: '$_amount');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('自定义分值'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          maxLength: 3,
+          decoration: const InputDecoration(hintText: '1 - 999', counterText: ''),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final v = int.tryParse(controller.text.trim());
+    if (v == null || v < 1) return;
+    _setAmount(v);
   }
 
   Future<void> _rename(ScorePlayer p) async {
@@ -179,74 +248,295 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     return WillPopScope(
       onWillPop: _onWillPop,
       child: Scaffold(
-      backgroundColor: AppTheme.background,
-      appBar: AppBar(
-        title: const Text('计分中'),
-        backgroundColor: AppTheme.surface,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.stop_circle_outlined),
-            tooltip: '结束本局',
-            onPressed: _ending ? null : _end,
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-        children: [
-          _stepBar(),
-          const SizedBox(height: 14),
-          _scoreList(sorted),
-          const SizedBox(height: 14),
-          _recordsCard(),
-        ],
-      ),
+        backgroundColor: AppTheme.background,
+        appBar: AppBar(
+          title: const Text('计分中'),
+          backgroundColor: AppTheme.surface,
+          elevation: 0,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.stop_circle_outlined),
+              tooltip: '结束本局',
+              onPressed: _ending ? null : _end,
+            ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+          children: [
+            _giveCard(),
+            const SizedBox(height: 14),
+            _scoreList(sorted),
+            const SizedBox(height: 14),
+            _recordsCard(),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _stepBar() {
+  /// 记分面板：选人 → 滚轮/预设/输入分值 → 减分或加分，App 与网页交互一致。
+  Widget _giveCard() {
+    final targets = _targets;
+    final activeId = _activeTargetId(targets);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(
         color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.hairline),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '每次增减',
-            style: TextStyle(fontSize: 13, color: AppTheme.inkSoft, fontWeight: FontWeight.w600),
+          Row(
+            children: [
+              Text(
+                '给谁记分',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
+              ),
+              const Spacer(),
+              Text(
+                '自己的分不能改',
+                style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
+          const SizedBox(height: 10),
+          if (targets.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                '等待其他玩家加入后即可记分',
+                style: TextStyle(fontSize: 12.5, color: AppTheme.muted),
+              ),
+            )
+          else
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: targets
+                    .map((p) => _targetChip(p, p.id == activeId))
+                    .toList(),
+              ),
+            ),
+          const SizedBox(height: 16),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  '本次分值 · 可点击修改',
+                  style: TextStyle(fontSize: 11.5, color: AppTheme.faint),
+                ),
+              ),
+              const Spacer(),
+              GestureDetector(
+                onTap: _editAmount,
+                behavior: HitTestBehavior.opaque,
+                child: Container(
+                  padding: const EdgeInsets.only(left: 6, right: 4, bottom: 2),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: AppTheme.hairline, width: 1),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$_amount',
+                        style: TextStyle(
+                          fontSize: 34,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.primary,
+                          height: 1.1,
+                          letterSpacing: -1,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Icon(Icons.edit_outlined, size: 14, color: AppTheme.primary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          // 横向滚轮：左右滑动选分值，中心即选中。
+          SizedBox(
+            height: 54,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PageView.builder(
+                  controller: _rulerController,
+                  itemCount: 99,
+                  onPageChanged: (i) => setState(() => _amount = i + 1),
+                  itemBuilder: (_, i) {
+                    final v = i + 1;
+                    final on = v == _amount;
+                    return Center(
+                      child: Text(
+                        '$v',
+                        style: TextStyle(
+                          fontSize: on ? 22 : 14,
+                          fontWeight: on ? FontWeight.w800 : FontWeight.w500,
+                          color: on ? AppTheme.ink : AppTheme.faint,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                IgnorePointer(
+                  child: Container(
+                    width: 1,
+                    height: 30,
+                    color: AppTheme.primary.withOpacity(0.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            children: [1, 5, 10, 20].map((v) {
-              final on = _step == v;
-              return ChoiceChip(
-                label: Text('$v', style: const TextStyle(fontSize: 12.5)),
-                selected: on,
-                onSelected: (_) => setState(() => _step = v),
-                selectedColor: AppTheme.primaryWash,
-                labelStyle: TextStyle(
-                  color: on ? AppTheme.primary : AppTheme.inkSoft,
-                  fontWeight: on ? FontWeight.w700 : FontWeight.w500,
+            runSpacing: 8,
+            children: [1, 5, 10, 20, 50].map((v) {
+              final on = _amount == v;
+              return GestureDetector(
+                onTap: () => _setAmount(v),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: on ? AppTheme.primaryWash : AppTheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: on ? AppTheme.primary : AppTheme.hairline),
+                  ),
+                  child: Text(
+                    '$v',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: on ? AppTheme.primary : AppTheme.inkSoft,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
               );
             }).toList(),
           ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(child: _actionButton('− 减少', false, () => _apply(-1))),
+              const SizedBox(width: 10),
+              Expanded(child: _actionButton('+ 增加', true, () => _apply(1))),
+            ],
+          ),
         ],
+      ),
+    );
+  }
+
+  Widget _targetChip(ScorePlayer p, bool on) {
+    final palette = AppTheme.chartPalette;
+    final c = palette[(p.id.hashCode.abs()) % palette.length];
+    final first = p.name.trim().isEmpty ? '?' : p.name.trim().substring(0, 1);
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: GestureDetector(
+        onTap: () => setState(() => _targetId = p.id),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(5, 5, 12, 5),
+          decoration: BoxDecoration(
+            color: on ? AppTheme.primaryWash : AppTheme.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: on ? AppTheme.primary : AppTheme.hairline),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                child: Text(
+                  first,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Text(
+                p.name,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: on ? AppTheme.primary : AppTheme.ink,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${p.score}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: on ? AppTheme.primary : AppTheme.muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _actionButton(String label, bool primary, VoidCallback onTap) {
+    return Material(
+      color: primary ? AppTheme.primary : AppTheme.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: primary
+            ? BorderSide.none
+            : BorderSide(color: AppTheme.hairline),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
+              color: primary ? Colors.white : AppTheme.ink,
+            ),
+          ),
+        ),
       ),
     );
   }
 
   Widget _scoreList(List<ScorePlayer> players) {
+    final targets = _targets;
+    final activeId = _activeTargetId(targets);
     return Container(
       decoration: BoxDecoration(
         color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.hairline),
       ),
       child: Column(
@@ -258,7 +548,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  '实时分数',
+                  '实时排名',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
                 ),
                 Text(
@@ -274,96 +564,99 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
               child: Center(child: Text('暂无玩家', style: TextStyle(color: Colors.grey))),
             )
           else
-            ...players.asMap().entries.map((e) => _playerRow(e.key + 1, e.value)),
+            ...players.asMap().entries.map((e) => _playerRow(e.key + 1, e.value, activeId)),
         ],
       ),
     );
   }
 
-  Widget _playerRow(int rank, ScorePlayer p) {
+  Widget _playerRow(int rank, ScorePlayer p, String? activeId) {
     final color = p.score > 0
         ? AppTheme.error
         : (p.score < 0 ? AppTheme.success : AppTheme.ink);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 16,
-            child: Text(
-              '$rank',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: rank <= 3 ? AppTheme.primary : AppTheme.faint,
+    final selectable = !p.isHost;
+    final selected = selectable && p.id == activeId;
+    return InkWell(
+      onTap: selectable ? () => setState(() => _targetId = p.id) : null,
+      child: Container(
+        color: selected ? AppTheme.primaryWash.withOpacity(0.55) : null,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 16,
+              child: Text(
+                '$rank',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: rank <= 3 ? AppTheme.primary : AppTheme.faint,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          _avatar(p, rank),
-          const SizedBox(width: 10),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => _rename(p),
-              child: Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      p.name,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: p.connected ? AppTheme.ink : AppTheme.muted,
+            const SizedBox(width: 8),
+            _avatar(p, rank),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                onTap: () => _rename(p),
+                behavior: HitTestBehavior.opaque,
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        p.name,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.connected ? AppTheme.ink : AppTheme.muted,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  if (p.isHost) ...[
+                    if (p.isHost) ...[
+                      const SizedBox(width: 5),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primaryWash,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          '房主',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            color: AppTheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(width: 5),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      width: 6,
+                      height: 6,
                       decoration: BoxDecoration(
-                        color: AppTheme.primaryWash,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        '房主',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          color: AppTheme.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        color: p.connected ? AppTheme.success : AppTheme.hairlineStrong,
+                        shape: BoxShape.circle,
                       ),
                     ),
                   ],
-                  const SizedBox(width: 5),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: p.connected ? AppTheme.success : AppTheme.hairlineStrong,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
-          Text(
-            '${p.score > 0 ? '+' : ''}${p.score}',
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: color,
-              fontFeatures: const [FontFeature.tabularFigures()],
+            Text(
+              '${p.score > 0 ? '+' : ''}${p.score}',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w800,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          _miniButton(Icons.remove_rounded, () => _adjust(p, -1)),
-          const SizedBox(width: 6),
-          _miniButton(Icons.add_rounded, () => _adjust(p, 1)),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -399,29 +692,13 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     );
   }
 
-  Widget _miniButton(IconData icon, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          color: AppTheme.primaryWash,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(icon, color: AppTheme.primary, size: 18),
-      ),
-    );
-  }
-
   Widget _recordsCard() {
     final list = _room.records.reversed.take(40).toList();
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
       decoration: BoxDecoration(
         color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppTheme.hairline),
       ),
       child: Column(
