@@ -357,5 +357,34 @@ group('娱乐计分原生契约', () {
     expect(wait, contains('int get _presentCount'));
     expect(wait, contains(r"'$_presentCount/${_room.playerCount} 在线'"));
   });
+
+  test('状态推送走主线程：ScoreBridge 用 mainHandler.post 回调 Dart', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    // 根因回归：MethodChannel 原生回调必须在主线程，否则后台线程调用被吞，
+    // 玩家加入状态推不到 App，导致无法开局。
+    expect(kt, contains('import android.os.Handler'));
+    expect(kt, contains('import android.os.Looper'));
+    expect(kt, contains('private val mainHandler = Handler(Looper.getMainLooper())'));
+    // 两个 notify 方法都必须在 mainHandler.post 内 invokeMethod。
+    expect(kt, contains('fun notifyStateChanged(state: Map<String, Any>)'));
+    expect(kt, contains('fun notifyStopped(finalState: Map<String, Any>)'));
+    // 至少出现两次 mainHandler.post（两个 notify 方法各一次）。
+    expect(
+      'mainHandler.post'.allMatches(kt).length,
+      greaterThanOrEqualTo(2),
+    );
+  });
+
+  test('等待页有 getStatus 轮询兜底，防止状态推送丢失卡住开局', () {
+    final wait = File(
+      'lib/features/score_board/ui/score_waiting_page.dart',
+    ).readAsStringSync();
+    expect(wait, contains('Timer? _pollTimer'));
+    expect(wait, contains('Timer.periodic'));
+    expect(wait, contains('_pollTimer?.cancel()'));
+    expect(wait, contains('(_) => _refresh()'));
+  });
   });
 }

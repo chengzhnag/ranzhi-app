@@ -22,6 +22,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
   ScoreRoom _room;
   StreamSubscription<ScoreRoom>? _stateSub;
   StreamSubscription<Map<String, dynamic>>? _stopSub;
+  Timer? _pollTimer;
   bool _starting = false;
   String? _error;
 
@@ -50,6 +51,9 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
       if (mounted) Navigator.of(context).pop(true);
     });
     _refresh();
+    // 兜底轮询：即使原生状态推送（MethodChannel）因线程/时机问题丢失，
+    // 也靠 getStatus 主动拉取保证玩家加入能及时显示，避免卡在"还差 N 人"。
+    _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
   }
 
   Future<void> _refresh() async {
@@ -63,6 +67,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
   void dispose() {
     _stateSub?.cancel();
     _stopSub?.cancel();
+    _pollTimer?.cancel();
     super.dispose();
   }
 

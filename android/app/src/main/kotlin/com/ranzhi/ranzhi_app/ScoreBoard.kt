@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Base64
 import io.flutter.plugin.common.MethodChannel
@@ -56,19 +58,28 @@ object ScoreBridge {
     @Volatile
     var channel: MethodChannel? = null
 
+    // MethodChannel 从原生回调 Dart 必须在主线程（@UiThread）执行。
+    // 状态推送来自 WebSocket 后台线程池，若直接 invokeMethod 会抛异常被吞，
+    // Dart 端永远收不到玩家加入/改名/改分，导致 App 一直显示旧状态无法开局。
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     fun notifyStateChanged(state: Map<String, Any>) {
         val ch = channel ?: return
-        try {
-            ch.invokeMethod("scoreStateChanged", state)
-        } catch (_: Exception) {
+        mainHandler.post {
+            try {
+                ch.invokeMethod("scoreStateChanged", state)
+            } catch (_: Exception) {
+            }
         }
     }
 
     fun notifyStopped(finalState: Map<String, Any>) {
         val ch = channel ?: return
-        try {
-            ch.invokeMethod("scoreServerStopped", finalState)
-        } catch (_: Exception) {
+        mainHandler.post {
+            try {
+                ch.invokeMethod("scoreServerStopped", finalState)
+            } catch (_: Exception) {
+            }
         }
     }
 }
