@@ -193,7 +193,7 @@ object ScoreBoard {
         // 不参与时以「房主」身份操作，可给所有玩家记分。
         val actorId = if (s.hostIsPlayer()) "p1" else HOST_ACTOR
         val ok = s.adjust(playerId, delta, actorId)
-        if (!ok) throw IllegalStateException("自己的分数不能改，只能给其他玩家加减分")
+        if (!ok) throw IllegalStateException("只能给其他玩家给分，不能给自己加分")
         return s.snapshot()
     }
 
@@ -350,14 +350,14 @@ private class RoomState(config: ScoreConfig) {
     }
 
     /**
-     * 改分：自己的分不能改，只能给其他玩家加减分。
+     * 给分：自己的分不能改，只能把分给其他玩家，且只能加分不能减分。
      * actorId 为操作人席位；房主不参与时 actorId 为 "host"，记录里显示房主名字。
      */
     fun adjust(playerId: String, delta: Int, actorId: String, actorFallbackName: String? = null): Boolean {
-        if (delta == 0) return false
+        if (delta <= 0) return false // 只能给分，不能减分
         synchronized(lock) {
             if (phase != "playing") return false
-            if (actorId == playerId) return false // 不能给自己改分
+            if (actorId == playerId) return false // 不能给自己加分
             val p = players[playerId] ?: return false
             val cur = (p["score"] as? Number)?.toInt() ?: 0
             val next = (cur + delta).coerceIn(-999999, 999999)
@@ -717,16 +717,20 @@ class ScoreServer(
             }
             "adjust" -> {
                 val pid = client.playerId ?: return
-                // 自己的分不能改，只能给别人加减分：必须指定 targetId 且不能是自己。
+                // 只能把分给别人且只能加分：必须指定 targetId、不能是自己、分值必须为正。
                 val targetId = obj["targetId"] as? String
                 if (targetId == null || targetId.isEmpty() || targetId == pid) {
-                    client.sendText("{\"type\":\"error\",\"message\":\"自己的分不能改，只能给其他玩家加减分\"}")
+                    client.sendText("{\"type\":\"error\",\"message\":\"只能给其他玩家给分，不能给自己加分\"}")
                     return
                 }
                 val delta = (obj["delta"] as? Number)?.toInt() ?: return
-                val ok = room.adjust(targetId, delta.coerceIn(-999, 999), pid)
+                if (delta <= 0) {
+                    client.sendText("{\"type\":\"error\",\"message\":\"只能给分，不能减少别人的分数\"}")
+                    return
+                }
+                val ok = room.adjust(targetId, delta.coerceIn(1, 999), pid)
                 if (!ok) {
-                    client.sendText("{\"type\":\"error\",\"message\":\"改分失败\"}")
+                    client.sendText("{\"type\":\"error\",\"message\":\"给分失败\"}")
                     return
                 }
                 broadcastState()
@@ -1166,7 +1170,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
   <div id="joinView" class="card welcome">
     <div class="mark">分</div>
     <h1>加入牌桌</h1>
-    <p class="sub">输入你的名字，进入实时计分<br>自己的分不能改，只能给其他玩家加减分</p>
+    <p class="sub">输入你的名字，进入实时计分<br>自己的分不能改，只能把分给其他玩家</p>
     <div class="field"><input id="nameInput" type="text" maxlength="16" placeholder="你的名字" autocomplete="off"></div>
     <button class="btn primary" id="joinBtn">进入牌桌</button>
     <div class="note">需与房主连同一个 Wi-Fi &middot; 无需安装 App</div>
@@ -1200,7 +1204,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
     </div>
 
     <div class="card">
-      <div class="sec"><b>给谁记分</b><span class="hint">自己的分不能改</span></div>
+      <div class="sec"><b>给谁给分</b><span class="hint">只能给别人，不能给自己</span></div>
       <div class="targets" id="targets"></div>
       <div class="amount-row">
         <span class="lbl">本次分值 · 可点击修改</span>
@@ -1221,8 +1225,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
         <button class="pre" data-v="50">50</button>
       </div>
       <div class="ctrl">
-        <button class="btn ghost" id="minusBtn">&minus; 减少</button>
-        <button class="btn primary" id="plusBtn">&#43; 增加</button>
+        <button class="btn primary" id="giveBtn">给分 +5</button>
       </div>
     </div>
 
@@ -1232,7 +1235,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
     </div>
 
     <div class="card">
-      <div class="sec"><b>变更记录</b><span class="hint">全员可见</span></div>
+      <div class="sec"><b>给分记录</b><span class="hint">全员可见</span></div>
       <div id="records"></div>
     </div>
   </div>
@@ -1308,7 +1311,7 @@ function ensureTarget(){
 function renderTargets(r){
   var box=byId('targets');if(!box)return;
   var list=otherPlayers();
-  if(!list.length){box.innerHTML='<div class="hint" style="padding:4px 0">其他玩家加入后即可记分</div>';return}
+  if(!list.length){box.innerHTML='<div class="hint" style="padding:4px 0">其他玩家加入后即可给分</div>';return}
   box.innerHTML=list.map(function(p){
     return '<button type="button" class="tgt'+(p.id===targetId?' on':'')+'" data-id="'+esc(p.id)+'">'+
       '<span class="av">'+esc((p.name||'?').slice(0,1))+'</span>'+
@@ -1345,6 +1348,7 @@ function setAmount(v,fromRuler){
   var pres=document.querySelectorAll('#presets .pre');
   for(var j=0;j<pres.length;j++){pres[j].classList.toggle('on',Number(pres[j].getAttribute('data-v'))===v)}
   if(!fromRuler&&v<=99){var box=byId('ruler');if(box)box.scrollLeft=(v-1)*48}
+  var gb=byId('giveBtn');if(gb)gb.textContent='给分 +'+v;
 }
 function currentAmount(){
   var v=parseInt(byId('amountInput').value,10);
@@ -1397,25 +1401,24 @@ function renderPlayers(r){
       '<span class="score '+cls+'">'+sign+p.score+'</span></div>';
   }).join('');
 }
-function adjust(sign){
+function giveScore(){
   var v=currentAmount();
-  if(!targetId){toast('先选择给谁记分');return}
-  if(targetId===myId){toast('自己的分不能改，只能给其他玩家加减分');return}
+  if(!targetId){toast('先选择把分给谁');return}
+  if(targetId===myId){toast('只能给其他玩家给分，不能给自己加分');return}
   if(DEMO){
     if(!room)return;
-    for(var i=0;i<room.players.length;i++){if(room.players[i].id===targetId){room.players[i].score+=sign*v;break}}
+    for(var i=0;i<room.players.length;i++){if(room.players[i].id===targetId){room.players[i].score+=v;break}}
     render(room);return;
   }
-  if(ws&&ws.readyState===1){ws.send(JSON.stringify({action:'adjust',targetId:targetId,delta:sign*v}))}
+  if(ws&&ws.readyState===1){ws.send(JSON.stringify({action:'adjust',targetId:targetId,delta:v}))}
 }
 function renderRecords(r){
   var box=byId('records');if(!box)return;var list=(r.records||[]).slice(-30).reverse();
-  if(!list.length){box.innerHTML='<div class="empty">还没有分数变更</div>';return}
+  if(!list.length){box.innerHTML='<div class="empty">还没有给分记录</div>';return}
   box.innerHTML=list.map(function(x){var d=new Date(x.at);
     var t=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
-    var sign=x.delta>0?'+':'';var cls=x.delta>0?'up':'down';
     return '<div class="rec"><span class="t">'+t+'</span><span class="w">'+esc(x.actorName)+' 给 <b>'+esc(x.targetName)+
-      '</b> <span class="'+cls+'">'+(sign+x.delta)+'</span> &rarr; '+x.score+'</span></div>';
+      '</b> <span class="up">+'+(x.delta>0?x.delta:0)+'</span> &rarr; '+x.score+'</span></div>';
   }).join('');
 }
 
@@ -1436,16 +1439,16 @@ function commitRename(inputId,boxId){
 function startDemo(){
   byId('demoTag').classList.remove('hidden');setNet(true);
   var names=['我','阿明','小美','老王','阿珍','小林'];
-  var scores=[120,85,40,-15,0,65];
+  var scores=[120,85,40,15,0,65];
   var hosts=[false,true,false,false,false,false];
   var conn=[true,true,true,true,false,false];
   var players=[];for(var i=0;i<names.length;i++){players.push({id:'p'+(i+1),name:names[i],score:scores[i],isHost:hosts[i],claimed:conn[i],connected:conn[i]})}
   var now=Date.now();
   var records=[
     {actorName:'阿明',targetName:'我',delta:20,score:120,at:now-60000},
-    {actorName:'我',targetName:'小美',delta:-10,score:40,at:now-180000},
-    {actorName:'老王',targetName:'阿明',delta:-5,score:85,at:now-300000},
-    {actorName:'阿珍',targetName:'老王',delta:15,score:-15,at:now-420000}
+    {actorName:'我',targetName:'小美',delta:10,score:40,at:now-180000},
+    {actorName:'老王',targetName:'阿明',delta:5,score:85,at:now-300000},
+    {actorName:'阿珍',targetName:'老王',delta:15,score:15,at:now-420000}
   ];
   myId='p1';room={phase:'playing',players:players,records:records,connectedCount:4,playerCount:names.length};
   render(room);
@@ -1458,8 +1461,7 @@ byId('amountInput').addEventListener('input',function(){var v=parseInt(byId('amo
 byId('amountInput').addEventListener('blur',function(){setAmount(currentAmount(),false)});
 var presets=document.querySelectorAll('#presets .pre');
 for(var pi=0;pi<presets.length;pi++){(function(b){b.onclick=function(){setAmount(Number(b.getAttribute('data-v')),false)}})(presets[pi])}
-byId('minusBtn').onclick=function(){adjust(-1)};
-byId('plusBtn').onclick=function(){adjust(1)};
+byId('giveBtn').onclick=giveScore;
 byId('myName').onclick=function(){openRename('renameInput','renameBox')};
 byId('renameOk').onclick=function(){commitRename('renameInput','renameBox')};
 byId('renameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename('renameInput','renameBox')});

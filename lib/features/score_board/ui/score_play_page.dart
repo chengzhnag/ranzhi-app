@@ -8,7 +8,7 @@ import '../data/score_models.dart';
 import '../data/score_native.dart';
 import 'score_result_page.dart';
 
-/// 计分页：实时分数、给其他玩家记分、变更记录、改名、结束。
+/// 计分页：实时分数、给其他玩家给分、给分记录、改名、结束。
 class ScorePlayPage extends StatefulWidget {
   final ScoreSession session;
   final ScoreRoom initialRoom;
@@ -59,8 +59,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     super.dispose();
   }
 
-  /// 自己的分不能改，只能给其他玩家记分：房主参与时席位列是 isHost，
-  /// 把房主席位排除在可记分对象之外；房主不参与时所有玩家都可记分。
+  /// 自己的分不能改，只能把分给其他玩家：房主参与时席位列是 isHost，
+  /// 把房主席位排除在可给分对象之外；房主不参与时所有玩家都可给分。
   List<ScorePlayer> get _targets =>
       _room.players.where((p) => !p.isHost).toList();
 
@@ -72,20 +72,20 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     return targets.first.id;
   }
 
-  Future<void> _apply(int sign) async {
+  Future<void> _apply() async {
     final targets = _targets;
     final id = _activeTargetId(targets);
     if (id == null) {
-      _toast('等待其他玩家加入后即可记分');
+      _toast('等待其他玩家加入后即可给分');
       return;
     }
     try {
-      final room = await ScoreNative.adjustScore(id, sign * _amount);
+      final room = await ScoreNative.adjustScore(id, _amount);
       if (mounted) setState(() => _room = room);
     } on ScoreException catch (e) {
       _toast(e.message);
     } catch (_) {
-      _toast('改分失败，请重试');
+      _toast('给分失败，请重试');
     }
   }
 
@@ -275,7 +275,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     );
   }
 
-  /// 记分面板：选人 → 滚轮/预设/输入分值 → 减分或加分，App 与网页交互一致。
+  /// 给分面板：选人 → 滚轮/预设/输入分值 → 给分，App 与网页交互一致。
   Widget _giveCard() {
     final targets = _targets;
     final activeId = _activeTargetId(targets);
@@ -292,12 +292,12 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           Row(
             children: [
               Text(
-                '给谁记分',
+                '给谁给分',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
               ),
               const Spacer(),
               Text(
-                '自己的分不能改',
+                '只能给别人，不能给自己',
                 style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
               ),
             ],
@@ -307,7 +307,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                '等待其他玩家加入后即可记分',
+                '等待其他玩家加入后即可给分',
                 style: TextStyle(fontSize: 12.5, color: AppTheme.muted),
               ),
             )
@@ -435,9 +435,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           const SizedBox(height: 16),
           Row(
             children: [
-              Expanded(child: _actionButton('− 减少', false, () => _apply(-1))),
-              const SizedBox(width: 10),
-              Expanded(child: _actionButton('+ 增加', true, () => _apply(1))),
+              Expanded(child: _actionButton('给分 +$_amount', true, _apply)),
             ],
           ),
         ],
@@ -705,14 +703,14 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '变更记录（全员可见）',
+            '给分记录（全员可见）',
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
           ),
           const SizedBox(height: 6),
           if (list.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(child: Text('还没有分数变更', style: TextStyle(fontSize: 12.5, color: Colors.grey))),
+              child: Center(child: Text('还没有给分记录', style: TextStyle(fontSize: 12.5, color: Colors.grey))),
             )
           else
             ...list.map(_recordRow),
@@ -724,7 +722,6 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   Widget _recordRow(ScoreRecord r) {
     final time = DateTime.fromMillisecondsSinceEpoch(r.at);
     final hhmm = '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-    final plus = r.delta > 0;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -743,9 +740,9 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                   const TextSpan(text: ' 给 '),
                   TextSpan(text: r.targetName, style: const TextStyle(fontWeight: FontWeight.w700)),
                   TextSpan(
-                    text: ' ${plus ? '+' : ''}${r.delta}',
-                    style: TextStyle(
-                      color: plus ? AppTheme.error : AppTheme.success,
+                    text: ' +${r.delta > 0 ? r.delta : 0}',
+                    style: const TextStyle(
+                      color: AppTheme.error,
                       fontWeight: FontWeight.w700,
                     ),
                   ),

@@ -362,19 +362,30 @@ group('娱乐计分原生契约', () {
     expect(kt, contains('if (r["targetId"] == playerId) r["targetName"] = next'));
   });
 
-  test('自己的分不能改，只能给其他玩家加减分（原生与网页）', () {
+  test('只能给别人给分，不能给自己加分也不能减分（原生与网页）', () {
     final kt = File(
       'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
     ).readAsStringSync();
+    // 不能给自己加分。
     expect(kt, contains('if (actorId == playerId) return false'));
-    expect(kt, contains('自己的分不能改，只能给其他玩家加减分'));
-    expect(kt, contains('val targetId = obj["targetId"] as? String'));
-    expect(kt, contains('targetId == null || targetId.isEmpty() || targetId == pid'));
+    // 只能加分（给分），不能减少别人分数：房间层与消息层双重校验。
+    expect(kt, contains('if (delta <= 0) return false'));
+    expect(kt, contains('只能给其他玩家给分，不能给自己加分'));
+    expect(kt, contains('只能给分，不能减少别人的分数'));
+    // 网页只保留「给分」，不再有减分入口。
+    expect(kt, contains('id="giveBtn"'));
+    expect(kt, contains('function giveScore()'));
+    expect(kt, isNot(contains('id="minusBtn"')));
+    expect(kt, isNot(contains('id="plusBtn"')));
     final play = File(
       'lib/features/score_board/ui/score_play_page.dart',
     ).readAsStringSync();
     expect(play, contains('_room.players.where((p) => !p.isHost)'));
-    expect(play, contains('自己的分不能改'));
+    expect(play, contains('只能给别人，不能给自己'));
+    // App 端也只有一个「给分」按钮，没有减少按钮。
+    expect(play, contains("'给分 +\$_amount'"));
+    expect(play, isNot(contains('− 减少')));
+    expect(play, isNot(contains('+ 增加')));
   });
 
   test('网页与 App 统一记分交互：滚轮选分、预设分值、点击可录入', () {
@@ -385,7 +396,7 @@ group('娱乐计分原生契约', () {
     expect(kt, contains('buildRuler()'));
     expect(kt, contains('id="presets"'));
     expect(kt, contains('id="targets"'));
-    expect(kt, contains('targetId:targetId,delta:sign*v'));
+    expect(kt, contains('targetId:targetId,delta:v'));
     final play = File(
       'lib/features/score_board/ui/score_play_page.dart',
     ).readAsStringSync();
