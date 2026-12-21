@@ -655,13 +655,12 @@ class ScoreServer(
         when (obj["action"] as? String) {
             "join" -> {
                 val requestedId = obj["playerId"] as? String
-                // 若该席位已被同局另一条活跃连接占用（跨局残留 / 冒领），不认领，
-                // 当作新人分配一个真正空闲的席位，避免两人共用一个 playerId 串分。
-                val claimId = if (requestedId != null && isSeatActiveElsewhere(requestedId, client)) {
-                    null
-                } else {
-                    requestedId
-                }
+                // 等待阶段允许同一玩家重连直接接管原席位（跨局隔离已由房间号 + 浏览器存储保证），
+                // 否则旧连接尚未被心跳清理时，真实玩家会被误判为冒领而永远加不进来。
+                // 只有游戏进行中才拒绝被另一条活跃连接占用的席位，防止中途串分。
+                val inGame = room.snapshot()["phase"] == "playing"
+                val occupied = inGame && requestedId != null && isSeatActiveElsewhere(requestedId, client)
+                val claimId = if (occupied) null else requestedId
                 val playerId = room.claim(
                     claimId,
                     obj["name"] as? String,
@@ -1192,26 +1191,34 @@ function toast(msg){var t=byId('toast');t.textContent=msg;t.classList.add('show'
 function setNet(on){byId('netDot').classList.toggle('off',!on);byId('netTxt').textContent=on?'已连接':'连接中'}
 
 function connect(){
+  // 已有连接且仍在连接中/已打开时不重复建立，避免双连接互相抢占席位。
+  if(ws&&(ws.readyState===0||ws.readyState===1))return;
   var proto=location.protocol==='https:'?'wss://':'ws://';
-  try{ws=new WebSocket(proto+location.host)}catch(e){schedule();return}
-  ws.onopen=function(){
+  var socket;
+  try{socket=new WebSocket(proto+location.host)}catch(e){schedule();return}
+  ws=socket;
+  socket.onopen=function(){
     reconnectMs=800;setNet(true);
-    ws.send(JSON.stringify({action:'join',playerId:savedId(),name:savedName()||byId('nameInput').value||''}));
+    // 用捕获的局部 socket 发送，避免全局 ws 被后续连接覆盖导致 join 发错连接。
+    socket.send(JSON.stringify({action:'join',playerId:savedId(),name:savedName()||byId('nameInput').value||''}));
   };
-  ws.onmessage=function(ev){var d;try{d=JSON.parse(ev.data)}catch(e){return}
+  socket.onmessage=function(ev){var d;try{d=JSON.parse(ev.data)}catch(e){return}
     if(d.type==='joined'){myId=d.playerId;saveId(myId);if(d.room)render(d.room)}
     else if(d.type==='state'){render(d.room)}
     else if(d.type==='error'){toast(d.message||'出错了')}
   };
-  ws.onclose=function(){setNet(false);schedule()};
-  ws.onerror=function(){try{ws.close()}catch(e){}};
+  socket.onclose=function(){if(ws===socket)setNet(false);schedule()};
+  socket.onerror=function(){try{socket.close()}catch(e){}};
 }
-function schedule(){if(timer||DEMO)return;timer=setTimeout(function(){timer=null;connect()},reconnectMs);reconnectMs=Math.min(Math.round(reconnectMs*1.6),8000)}
+function schedule(){if(timer||DEMO||(ws&&ws.readyState===0))return;timer=setTimeout(function(){timer=null;connect()},reconnectMs);reconnectMs=Math.min(Math.round(reconnectMs*1.6),8000)}
 
 function doJoin(){
   var n=byId('nameInput').value.trim();
   if(!n){toast('请输入名字');byId('nameInput').focus();return}
-  saveName(n);show('wait');connect();
+  saveName(n);show('wait');
+  // 已连接则补发一次 join（携带刚输入的名字），否则新建连接。
+  if(ws&&ws.readyState===1){ws.send(JSON.stringify({action:'join',playerId:savedId(),name:n}))}
+  else{connect()}
 }
 function show(k){for(var key in views)byId(views[key]).classList.toggle('hidden',key!==k)}
 
@@ -1336,7 +1343,9 @@ byId('waitRenameOk').onclick=function(){commitRename('waitRenameInput','waitRena
 byId('waitRenameInput').addEventListener('keydown',function(e){if(e.key==='Enter')commitRename('waitRenameInput','waitRenameBox')});
 
 if(DEMO){startDemo()}
-else{if(savedName())byId('nameInput').value=savedName();connect()}
+else{if(savedName())byId('nameInput').value=savedName()}
+/* 不在页面加载时自动连接：必须先由玩家点「加入」提交名字，
+   否则空名字会提前认领席位，导致真正加入时被判为重复连接而失败。 */
 </script>
 </body>
 </html>

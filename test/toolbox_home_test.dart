@@ -50,7 +50,7 @@ void main() {
     expect(find.text('文件快传'), findsOneWidget);
     expect(find.text('拼图工坊'), findsOneWidget);
     expect(find.text('娱乐计分'), findsOneWidget);
-    expect(find.text('同一 Wi-Fi 开玩 · 房主开服务，大家扫码实时计分'), findsOneWidget);
+    expect(find.text('同一 Wi-Fi 扫码实时计分'), findsOneWidget);
     expect(find.text('多图拼接，九宫格长图'), findsOneWidget);
     expect(find.text('选文件开服务，局域网下载'), findsOneWidget);
     expect(find.text('本地加密，点开查看'), findsOneWidget);
@@ -78,9 +78,10 @@ void main() {
     expect(share.dx < collage.dx, isTrue);
     expect(moments.dx < guides.dx, isTrue);
     expect(cast.dx < vault.dx, isTrue);
-    // 第四行：娱乐计分独占整行（全宽横卡），不再有额外的玩法提示卡。
+    // 第四行：娱乐计分与其它模块同款半宽卡，占左格（与文件快传同列），右侧留白。
     final score = tester.getCenter(find.text('娱乐计分'));
     expect(score.dy > share.dy, isTrue);
+    expect((score.dx - share.dx).abs() < 1, isTrue);
     expect(find.text('免安装'), findsNothing);
     expect(
       (tester.getTopLeft(find.text('文件快传')).dx -
@@ -90,7 +91,8 @@ void main() {
       isTrue,
     );
     expect(find.text('05'), findsOneWidget);
-    expect(find.text('06'), findsNWidgets(2));
+    expect(find.text('06'), findsOneWidget);
+    expect(find.text('07'), findsNWidgets(2));
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());

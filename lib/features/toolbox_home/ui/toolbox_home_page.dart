@@ -331,10 +331,17 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             ),
           ),
           const SizedBox(height: 10),
-          // 娱乐计分：第 7 个模块独占整行，保持两列网格下方整齐收尾。
+          // 娱乐计分：第 7 个模块，与其它模块一致占半行（两列网格左格）。
           RzReveal(
             delayMs: 260,
-            child: _buildScoreTile(),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _buildScoreTile()),
+                const SizedBox(width: 10),
+                const Expanded(child: SizedBox(height: 132)),
+              ],
+            ),
           ),
         ],
       ),
@@ -566,7 +573,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '06',
+                '07',
                 style: TextStyle(
                   fontFamily: AppTheme.mono,
                   fontSize: 7,
@@ -680,118 +687,17 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
-  /// 娱乐计分：第 7 个模块独占整行的横向宽卡，收尾两列网格下方的空位。
+  /// 娱乐计分：第 7 个模块，与其它模块同款的半宽标准卡。
   Widget _buildScoreTile() {
-    final accent = AppTheme.chartPalette[3];
-    return _PressTile(
-      height: 104,
+    return _buildTile(
+      accent: AppTheme.chartPalette[3],
+      icon: Icons.scoreboard_rounded,
+      index: '07',
+      title: '娱乐计分',
+      subtitle: '同一 Wi-Fi 扫码实时计分',
+      statValue: 'LAN',
+      statUnit: '实时同步',
       onTap: _openScoreBoard,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            Color.alphaBlend(accent.withOpacity(0.15), AppTheme.surface),
-            AppTheme.surface,
-          ],
-        ),
-        border: Border.all(color: accent.withOpacity(0.22)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -14,
-            bottom: -22,
-            child: Icon(Icons.scoreboard_rounded, size: 110, color: accent.withOpacity(0.05)),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        accent.withOpacity(0.22),
-                        accent.withOpacity(0.09),
-                      ],
-                    ),
-                    border: Border.all(color: accent.withOpacity(0.20)),
-                  ),
-                  child: Icon(Icons.scoreboard_rounded, size: 22, color: accent),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Row(
-                        children: [
-                          Text(
-                            '娱乐计分',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                              color: AppTheme.ink,
-                              letterSpacing: 0.1,
-                              height: 1.15,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: accent.withOpacity(0.13),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              'LAN',
-                              style: TextStyle(
-                                fontFamily: AppTheme.mono,
-                                fontSize: 7,
-                                fontWeight: FontWeight.w700,
-                                color: accent,
-                                height: 1.2,
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '同一 Wi-Fi 开玩 · 房主开服务，大家扫码实时计分',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 10, color: AppTheme.muted, height: 1.4),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Container(
-                  width: 30,
-                  height: 30,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: accent.withOpacity(0.13),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.arrow_forward_rounded, size: 14, color: accent),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 

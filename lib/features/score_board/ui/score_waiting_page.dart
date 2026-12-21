@@ -33,6 +33,11 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
   int get _missingCount =>
       (_room.playerCount - _room.claimedCount).clamp(0, 99);
 
+  /// 房主在 App 本机操作，不走 WebSocket，connected 恒为 false。
+  /// 展示时把房主视为「在场」，其余玩家按实际连接状态判断。
+  bool _present(ScorePlayer p) => p.isHost || p.connected;
+  int get _presentCount => _room.players.where(_present).length;
+
   @override
   void initState() {
     super.initState();
@@ -343,7 +348,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
                 ),
               ),
               Text(
-                '${_room.connectedCount}/${_room.playerCount} 在线',
+                '$_presentCount/${_room.playerCount} 在线',
                 style: TextStyle(fontSize: 12, color: AppTheme.muted),
               ),
             ],
@@ -367,7 +372,8 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
     final trimmed = p.name.trim();
     final first = trimmed.isEmpty ? '?' : trimmed.substring(0, 1);
     final palette = AppTheme.chartPalette;
-    final bg = p.connected
+    final present = _present(p);
+    final bg = present
         ? palette[(p.id.hashCode.abs()) % palette.length]
         : AppTheme.hairlineStrong;
     return Padding(
@@ -398,7 +404,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
               style: TextStyle(
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600,
-                color: p.connected ? AppTheme.ink : AppTheme.muted,
+                color: present ? AppTheme.ink : AppTheme.muted,
               ),
             ),
           ),
@@ -416,8 +422,8 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
             ),
           const SizedBox(width: 6),
           Text(
-            p.connected ? '已加入' : '未加入',
-            style: TextStyle(fontSize: 11, color: p.connected ? AppTheme.primary : AppTheme.faint),
+            present ? '已加入' : '未加入',
+            style: TextStyle(fontSize: 11, color: present ? AppTheme.primary : AppTheme.faint),
           ),
         ],
       ),

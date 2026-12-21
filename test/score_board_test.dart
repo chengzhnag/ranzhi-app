@@ -318,5 +318,44 @@ group('娱乐计分原生契约', () {
     expect(kt, contains('startForeground 重试失败'));
     expect(kt, contains('return START_STICKY'));
   });
+
+  test('网页不在加载时自动连接，避免双连接与空名字抢占席位', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    // connect() 用局部 socket 捕获，避免 onopen 闭包引用被覆盖的全局 ws。
+    expect(kt, contains('var socket;'));
+    expect(kt, contains('socket=new WebSocket'));
+    expect(kt, contains('socket.send(JSON.stringify({action:\'join\''));
+    // 已有连接时不重复建立。
+    expect(kt, contains('ws.readyState===0||ws.readyState===1'));
+    // 页面加载只预填名字，不自动 connect()。
+    expect(
+      kt,
+      contains("else{if(savedName())byId('nameInput').value=savedName()}"),
+    );
+    // doJoin 已连接时补发 join，否则才新建连接。
+    expect(kt, contains('if(ws&&ws.readyState===1){ws.send'));
+  });
+
+  test('服务端等待阶段允许重连接管原席位，仅游戏中拒绝占用', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('val inGame = room.snapshot()["phase"] == "playing"'));
+    expect(
+      kt,
+      contains('val occupied = inGame && requestedId != null && isSeatActiveElsewhere'),
+    );
+  });
+
+  test('等待页房主视为在场，在线数包含房主', () {
+    final wait = File(
+      'lib/features/score_board/ui/score_waiting_page.dart',
+    ).readAsStringSync();
+    expect(wait, contains('bool _present(ScorePlayer p) => p.isHost || p.connected'));
+    expect(wait, contains('int get _presentCount'));
+    expect(wait, contains(r"'$_presentCount/${_room.playerCount} 在线'"));
+  });
   });
 }
