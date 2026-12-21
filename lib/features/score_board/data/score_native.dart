@@ -79,10 +79,11 @@ class ScoreNative {
   /// 卡片底、次底、主文字、次文字、弱文字、分隔线、最浅文字。
   /// 前 5 段保持旧格式兼容，后面的段为网页端整体主题化追加。
   /// 房间号 `r` 等已有参数会原样保留（用 `&` 追加）。
-  static ScoreSession _withTheme(ScoreSession s) {
+  /// 当前主题的 12 段色值串（与网页端参数顺序一致）。
+  static String _themeValues() {
     final p = AppTheme.palette;
     String hex(int argb) => (argb & 0xFFFFFF).toRadixString(16).padLeft(6, '0');
-    final t = [
+    return [
       hex(p.primary.value),
       hex(p.brandStart.value),
       hex(p.brandEnd.value),
@@ -96,12 +97,30 @@ class ScoreNative {
       hex(p.hairline.value),
       hex(p.faint.value),
     ].join(',');
+  }
+
+  static ScoreSession _withTheme(ScoreSession s) {
     return ScoreSession(
-      url: appendThemeParams(s.url, t),
+      url: appendThemeParams(s.url, _themeValues()),
       ip: s.ip,
       port: s.port,
       room: s.room,
     );
+  }
+
+  /// 已开局后新增玩家用的链接（带一次本局口令 k，历史链接无法再加入）。
+  /// 同样拼入主题参数，保证新加入的网页配色与 App 一致。
+  static Future<String?> getJoinUrl() async {
+    try {
+      final raw = await _channel.invokeMethod<String>('getJoinUrl');
+      final url = (raw ?? '').trim();
+      if (url.isEmpty) return null;
+      return appendThemeParams(url, _themeValues());
+    } on PlatformException catch (_) {
+      return null;
+    } on MissingPluginException catch (_) {
+      return null;
+    }
   }
 
   /// 纯函数：在访问地址上追加主题参数，保留已有的房间号等查询参数。

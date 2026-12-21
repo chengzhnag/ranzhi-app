@@ -286,6 +286,14 @@ class MainActivity : FlutterFragmentActivity() {
                     mainHandler.post { result.error("ADJUST_FAILED", e.message, null) }
                 }
             }
+            "getJoinUrl" -> scoreExecutor.execute {
+                try {
+                    val url = ScoreBoard.joinUrl()
+                    mainHandler.post { result.success(url) }
+                } catch (e: Throwable) {
+                    mainHandler.post { result.error("GET_JOIN_URL_FAILED", e.message, null) }
+                }
+            }
             "stopServer" -> scoreExecutor.execute {
                 try {
                     val res = ScoreBoard.stop(applicationContext)

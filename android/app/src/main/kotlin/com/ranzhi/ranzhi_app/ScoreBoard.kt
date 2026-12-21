@@ -189,12 +189,28 @@ object ScoreBoard {
 
     fun adjustScore(playerId: String, delta: Int): Map<String, Any> {
         val s = server ?: throw IllegalStateException("计分服务未开启")
-        // 房主在 App 上记分：自己参与时用自己席位做操作人（但不能改自己），
-        // 不参与时以「房主」身份操作，可给所有玩家记分。
+        // 房主参与对局时，自己也是玩家：只能给其他玩家加分，不能改自己。
+        // 房主不参与时是管理员：以「房主」身份可给所有玩家加分或减分。
         val actorId = if (s.hostIsPlayer()) "p1" else HOST_ACTOR
         val ok = s.adjust(playerId, delta, actorId)
-        if (!ok) throw IllegalStateException("只能给其他玩家给分，不能给自己加分")
+        if (!ok) {
+            if (s.hostIsPlayer()) throw IllegalStateException("只能给其他玩家给分，不能给自己加分")
+            throw IllegalStateException("调整分数失败，请重试")
+        }
         return s.snapshot()
+    }
+
+    /**
+     * 开局后供新增玩家使用的加入链接：在原始地址上追加一次性房间口令 k。
+     * 开局后不带 k 的历史链接无法再加入新玩家。
+     */
+    fun joinUrl(): String {
+        val s = server ?: throw IllegalStateException("计分服务未开启")
+        val base = lastUrl
+        val key = s.currentJoinKey()
+        if (base.isEmpty() || key.isEmpty()) return base
+        val sep = if (base.contains("?")) "&" else "?"
+        return "$base${sep}k=$key"
     }
 
     fun status(): Map<String, Any> {
@@ -310,7 +326,25 @@ private class RoomState(config: ScoreConfig) {
         }
     }
 
-    fun claim(playerId: String?, name: String?): String? {
+    fun isPlaying(): Boolean = synchronized(lock) { phase == "playing" }
+
+    /** 该席位号是否是可以重连接管的老玩家席位（房主席位不允许网页端占用）。 */
+    fun isReconnectSeat(playerId: String?): Boolean {
+        if (playerId.isNullOrEmpty()) return false
+        synchronized(lock) {
+            val p = players[playerId] ?: return false
+            return p["isHost"] != true
+        }
+    }
+
+    /**
+     * 认领席位：
+     *  - 带已有席位号（刷新/重进）直接接管原席位，任何阶段都允许；
+     *  - 等待阶段按顺序分配未认领席位；
+     *  - 已开局且 allowAdd=true（携带有效的新增链接口令）时追加一个新席位，
+     *    支持对局中途加人。
+     */
+    fun claim(playerId: String?, name: String?, allowAdd: Boolean = false): String? {
         synchronized(lock) {
             if (playerId != null && players.containsKey(playerId)) {
                 val p = players[playerId]!!
@@ -330,7 +364,26 @@ private class RoomState(config: ScoreConfig) {
                     return id
                 }
             }
-            return null // 席位已满
+            if (phase == "playing" && allowAdd) {
+                if (players.size >= 24) return null
+                var maxN = 0
+                for (k in players.keys) {
+                    val n = k.removePrefix("p").toIntOrNull() ?: 0
+                    if (n > maxN) maxN = n
+                }
+                val id = "p" + (maxN + 1)
+                val nm = if (name.isNullOrBlank()) "玩家" + (maxN + 1) else name.trim().take(16)
+                players[id] = mutableMapOf(
+                    "id" to id,
+                    "name" to nm,
+                    "score" to 0,
+                    "isHost" to false,
+                    "claimed" to true,
+                    "connected" to true,
+                )
+                return id
+            }
+            return null // 席位已满 / 已开局且未使用新增链接
         }
     }
 
@@ -350,14 +403,22 @@ private class RoomState(config: ScoreConfig) {
     }
 
     /**
-     * 给分：自己的分不能改，只能把分给其他玩家，且只能加分不能减分。
-     * actorId 为操作人席位；房主不参与时 actorId 为 "host"，记录里显示房主名字。
+     * 记分规则：
+     *  - 玩家（actorId 为席位号）：自己的分不能改，只能把分给其他玩家，且只能加分；
+     *  - 房主不参与对局（actorId 为 "host"）：作为管理员可给任意玩家加分或减分。
      */
     fun adjust(playerId: String, delta: Int, actorId: String, actorFallbackName: String? = null): Boolean {
-        if (delta <= 0) return false // 只能给分，不能减分
+        val isManager = actorId == HOST_ACTOR
+        if (!isManager) {
+            if (delta <= 0) return false // 玩家只能给分，不能减分
+        } else if (delta == 0 || delta < -999 || delta > 999) {
+            return false
+        }
         synchronized(lock) {
             if (phase != "playing") return false
-            if (actorId == playerId) return false // 不能给自己加分
+            if (!isManager) {
+                if (actorId == playerId) return false // 不能给自己加分
+            }
             val p = players[playerId] ?: return false
             val cur = (p["score"] as? Number)?.toInt() ?: 0
             val next = (cur + delta).coerceIn(-999999, 999999)
@@ -445,6 +506,17 @@ class ScoreServer(
     @Volatile
     var port: Int = 0
         private set
+
+    /** 已开局后新增玩家用的口令：仅带该口令的链接才能加入，历史链接失效。 */
+    @Volatile
+    private var joinKey: String = ""
+
+    fun currentJoinKey(): String = joinKey
+
+    private fun randomJoinKey(): String {
+        val raw = java.util.UUID.randomUUID().toString().replace("-", "")
+        return raw.substring(0, 6).uppercase(Locale.US)
+    }
 
     fun start(preferredPort: Int) {
         var bound: ServerSocket? = null
@@ -535,6 +607,8 @@ class ScoreServer(
     fun hostIsPlayer(): Boolean = config.hostIsPlayer
 
     fun startGame() {
+        // 每局生成新的新增玩家口令：开局后只有带最新口令的链接才能加入。
+        joinKey = randomJoinKey()
         room.startGame()
         broadcastState()
         notifyFlutter()
@@ -681,6 +755,16 @@ class ScoreServer(
         when (obj["action"] as? String) {
             "join" -> {
                 val requestedId = obj["playerId"] as? String
+                val key = obj["key"] as? String
+                // 已开局后：老玩家凭原席位号仍可重连；新玩家必须携带有效新增口令，
+                // 开局前发出去的历史链接（不带 k 参数）不能再加入。
+                val reconnect = room.isReconnectSeat(requestedId)
+                val playing = room.isPlaying()
+                val validKey = joinKey.isNotEmpty() && key == joinKey
+                if (playing && !reconnect && !validKey) {
+                    client.sendText("{\"type\":\"error\",\"message\":\"本局已开始，请使用房主提供的新加入链接\"}")
+                    return
+                }
                 // 刷新页面/重进：同一席位号直接接管原席位。先关掉该席位残留的旧连接，
                 // 避免旧连接未及时清理时被误判为占用或出现双连接串分；
                 // 已开局也能凭保存的席位号直接回到计分页。
@@ -696,9 +780,11 @@ class ScoreServer(
                 val playerId = room.claim(
                     requestedId,
                     obj["name"] as? String,
+                    allowAdd = playing && validKey,
                 )
                 if (playerId == null) {
-                    client.sendText("{\"type\":\"error\",\"message\":\"人已经到齐了\"}")
+                    val msg = if (playing) "本局已开始，请使用房主提供的新加入链接" else "人已经到齐了"
+                    client.sendText("{\"type\":\"error\",\"message\":\"$msg\"}")
                     return
                 }
                 client.playerId = playerId
@@ -1174,7 +1260,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
     <p class="sub">输入你的名字，进入实时计分<br>自己的分不能改，只能把分给其他玩家</p>
     <div class="field"><input id="nameInput" type="text" maxlength="16" placeholder="你的名字" autocomplete="off"></div>
     <button class="btn primary" id="joinBtn">进入牌桌</button>
-    <div class="note">需与房主连同一个 Wi-Fi &middot; 无需安装 App</div>
+    <div class="note">需与房主连同一个 Wi-Fi &middot; 无需安装 App<br>已开局后，请使用房主分享的「新增玩家」链接加入</div>
   </div>
 
   <div id="waitView" class="hidden">
@@ -1236,7 +1322,7 @@ h1{font-size:23px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
     </div>
 
     <div class="card">
-      <div class="sec"><b>给分记录</b><span class="hint">全员可见</span></div>
+      <div class="sec"><b>计分记录</b><span class="hint">全员可见</span></div>
       <div id="records"></div>
     </div>
   </div>
@@ -1260,6 +1346,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function savedName(){try{return localStorage.getItem('rz_score_name')||''}catch(e){return ''}}
 function saveName(n){try{localStorage.setItem('rz_score_name',n)}catch(e){}}
 function roomCode(){try{return new URLSearchParams(location.search).get('r')||''}catch(e){return ''}}
+function joinKeyParam(){try{return new URLSearchParams(location.search).get('k')||''}catch(e){return ''}}
 function seatKey(){return 'rz_score_id_'+location.host+'_'+roomCode()}
 function savedId(){try{return localStorage.getItem(seatKey())||''}catch(e){return ''}}
 function saveId(id){try{localStorage.setItem(seatKey(),id)}catch(e){}}
@@ -1277,7 +1364,7 @@ function connect(){
   socket.onopen=function(){
     reconnectMs=800;setNet(true);
     // 用捕获的局部 socket 发送，避免全局 ws 被后续连接覆盖导致 join 发错连接。
-    socket.send(JSON.stringify({action:'join',playerId:savedId(),name:savedName()||byId('nameInput').value||''}));
+    socket.send(JSON.stringify({action:'join',playerId:savedId(),name:savedName()||byId('nameInput').value||'',key:joinKeyParam()}));
   };
   socket.onmessage=function(ev){var d;try{d=JSON.parse(ev.data)}catch(e){return}
     if(d.type==='joined'){myId=d.playerId;saveId(myId);if(d.room)render(d.room)}
@@ -1292,9 +1379,9 @@ function schedule(){if(timer||DEMO||(ws&&ws.readyState===0))return;timer=setTime
 function doJoin(){
   var n=byId('nameInput').value.trim();
   if(!n){toast('请输入名字');byId('nameInput').focus();return}
-  saveName(n);show('wait');
-  // 已连接则补发一次 join（携带刚输入的名字），否则新建连接。
-  if(ws&&ws.readyState===1){ws.send(JSON.stringify({action:'join',playerId:savedId(),name:n}))}
+  saveName(n);
+  /* 不提前切到等待页：等服务端确认 joined 后再渲染，旧链接被拒时仍停在加入页并提示原因。 */
+  if(ws&&ws.readyState===1){ws.send(JSON.stringify({action:'join',playerId:savedId(),name:n,key:joinKeyParam()}))}
   else{connect()}
 }
 function show(k){for(var key in views)byId(views[key]).classList.toggle('hidden',key!==k)}
@@ -1415,11 +1502,14 @@ function giveScore(){
 }
 function renderRecords(r){
   var box=byId('records');if(!box)return;var list=(r.records||[]).slice(-30).reverse();
-  if(!list.length){box.innerHTML='<div class="empty">还没有给分记录</div>';return}
+  if(!list.length){box.innerHTML='<div class="empty">还没有计分记录</div>';return}
   box.innerHTML=list.map(function(x){var d=new Date(x.at);
     var t=('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2)+':'+('0'+d.getSeconds()).slice(-2);
-    return '<div class="rec"><span class="t">'+t+'</span><span class="w">'+esc(x.actorName)+' 给 <b>'+esc(x.targetName)+
-      '</b> <span class="up">+'+(x.delta>0?x.delta:0)+'</span> &rarr; '+x.score+'</span></div>';
+    var verb=x.actorId==='host'?' 调整 ':' 给 ';
+    var dv=(x.delta>0?'+':'')+x.delta;
+    var dc=x.delta>0?'up':(x.delta<0?'down':'flat');
+    return '<div class="rec"><span class="t">'+t+'</span><span class="w">'+esc(x.actorName)+verb+'<b>'+esc(x.targetName)+
+      '</b> <span class="'+dc+'">'+dv+'</span> &rarr; '+x.score+'</span></div>';
   }).join('');
 }
 

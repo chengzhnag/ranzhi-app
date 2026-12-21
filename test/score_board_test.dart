@@ -512,5 +512,86 @@ group('娱乐计分原生契约', () {
     expect(setup, contains('一局结束后回到本页（开启新对局）'));
     expect(setup, isNot(contains('通知首页可能已开新局')));
   });
+
+  test('房主参与对局时能看到自己的分数并修改名字', () {
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(play, contains('_myScoreCard(host)'));
+    expect(play, contains("'我的分数'"));
+    expect(play, contains('_rename(me)'));
+    expect(play, contains('_room.hostIsPlayer && host != null'));
+    expect(play, contains('Icons.edit_outlined'));
+  });
+
+  test('房主不参与时作为管理员可给所有玩家加分或减分，文案不叫给分', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    // 管理员身份可加减任意分数；普通玩家仍只能加分且不能改自己。
+    expect(kt, contains('val isManager = actorId == HOST_ACTOR'));
+    expect(kt, contains('delta < -999 || delta > 999'));
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(play, contains('bool get _isManager => !_room.hostIsPlayer'));
+    expect(play, contains("'选择玩家'"));
+    expect(play, contains("'加分 +\$_amount'"));
+    expect(play, contains("'减分 -\$_amount'"));
+    expect(play, contains('_apply(-1)'));
+    expect(play, contains("'调整记录（全员可见）'"));
+    // 房主管理模式下所有玩家都可被选中。
+    expect(play, contains('final selectable = _isManager || !p.isHost;'));
+  });
+
+  test('已开局新增玩家：带口令 k 的链接才能加入，历史链接被拒', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    // 开局生成口令，加入链接带 k 参数。
+    expect(kt, contains('joinKey = randomJoinKey()'));
+    expect(kt, contains(r'return "$base${sep}k=$key"'));
+    // 已开局无口令的新玩家被拒绝；老玩家可凭席位号重连。
+    expect(kt, contains('本局已开始，请使用房主提供的新加入链接'));
+    expect(kt, contains('val reconnect = room.isReconnectSeat(requestedId)'));
+    expect(kt, contains('val validKey = joinKey.isNotEmpty() && key == joinKey'));
+    // 有效口令可追加新席位。
+    expect(kt, contains('if (phase == "playing" && allowAdd)'));
+    expect(kt, contains('allowAdd = playing && validKey'));
+    // 网页端把地址栏里的 k 带进 join 消息。
+    expect(kt, contains('function joinKeyParam()'));
+    expect(kt, contains('key:joinKeyParam()'));
+    // App 端抽屉：二维码 + 复制链接。
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(play, contains('endDrawer: _addPlayerDrawer()'));
+    expect(play, contains('QrCodeView(data: _joinUrl!, size: 190)'));
+    expect(play, contains("'复制链接'"));
+    expect(play, contains('Clipboard.setData'));
+    expect(play, contains('ScoreNative.getJoinUrl()'));
+    final native = File(
+      'lib/features/score_board/data/score_native.dart',
+    ).readAsStringSync();
+    expect(native, contains('getJoinUrl()'));
+    expect(native, contains("invokeMethod<String>('getJoinUrl')"));
+    final act = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/MainActivity.kt',
+    ).readAsStringSync();
+    expect(act, contains('"getJoinUrl"'));
+  });
+
+  test('增减分记录支持负数显示与「调整」措辞', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains("var verb=x.actorId==='host'?' 调整 ':' 给 ';"));
+    expect(kt, contains("var dv=(x.delta>0?'+':'')+x.delta;"));
+    final play = File(
+      'lib/features/score_board/ui/score_play_page.dart',
+    ).readAsStringSync();
+    expect(play, contains("final verb = r.actorId == 'host' ? ' 调整 ' : ' 给 ';"));
+    expect(play, contains("'\${r.delta > 0 ? '+' : ''}\${r.delta}'"));
+  });
   });
 }

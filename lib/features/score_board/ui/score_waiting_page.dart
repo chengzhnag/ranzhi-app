@@ -321,9 +321,9 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            '也可把上面网址发给同一 Wi-Fi 的朋友，用浏览器打开',
+            '也可把上面网址发给同一 Wi-Fi 的朋友，用浏览器打开\n开局后此链接不能再加人，请在计分页右上角打开「新增玩家」',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11, color: AppTheme.muted),
+            style: TextStyle(fontSize: 11, color: AppTheme.muted, height: 1.6),
           ),
         ],
       ),

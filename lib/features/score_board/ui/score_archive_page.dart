@@ -303,7 +303,7 @@ class ScoreArchiveDetailPage extends StatelessWidget {
           ),
           Expanded(
             child: Text(
-              '${r.actorName} 给 ${r.targetName} ${r.delta > 0 ? '+' : ''}${r.delta} → ${r.score}',
+              '${r.actorName} ${r.actorId == 'host' ? '调整' : '给'} ${r.targetName} ${r.delta > 0 ? '+' : ''}${r.delta} → ${r.score}',
               style: TextStyle(fontSize: 12.5, color: AppTheme.inkSoft),
             ),
           ),

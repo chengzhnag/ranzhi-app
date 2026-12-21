@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../shared/theme.dart';
+import '../../file_share/ui/qr_code_view.dart';
 import '../data/score_models.dart';
 import '../data/score_native.dart';
 import 'score_result_page.dart';
@@ -32,6 +34,9 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   static const List<int> _presets = [1, 5, 10, 20, 50];
   String? _targetId;
   bool _ending = false;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
+  String? _joinUrl;
+  bool _joinFailed = false;
 
   _ScorePlayPageState() : _room = ScoreRoom.empty();
 
@@ -60,10 +65,20 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     super.dispose();
   }
 
-  /// 自己的分不能改，只能把分给其他玩家：房主参与时席位列是 isHost，
-  /// 把房主席位排除在可给分对象之外；房主不参与时所有玩家都可给分。
-  List<ScorePlayer> get _targets =>
-      _room.players.where((p) => !p.isHost).toList();
+  /// 房主不参与对局时是管理员：可给所有玩家加分或减分；
+  /// 房主参与时自己也是玩家：自己的分不能改，只能把分给其他玩家。
+  bool get _isManager => !_room.hostIsPlayer;
+
+  ScorePlayer? get _hostPlayer {
+    for (final p in _room.players) {
+      if (p.isHost) return p;
+    }
+    return null;
+  }
+
+  List<ScorePlayer> get _targets => _isManager
+      ? _room.players
+      : _room.players.where((p) => !p.isHost).toList();
 
   String? _activeTargetId(List<ScorePlayer> targets) {
     if (targets.isEmpty) return null;
@@ -73,20 +88,22 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     return targets.first.id;
   }
 
-  Future<void> _apply() async {
+  /// sign = 1 加分 / 给分；sign = -1 仅管理员模式可用的减分。
+  Future<void> _apply([int sign = 1]) async {
     final targets = _targets;
     final id = _activeTargetId(targets);
     if (id == null) {
-      _toast('等待其他玩家加入后即可给分');
+      _toast(_isManager ? '还没有玩家加入' : '等待其他玩家加入后即可给分');
       return;
     }
+    final delta = sign < 0 ? -_amount : _amount;
     try {
-      final room = await ScoreNative.adjustScore(id, _amount);
+      final room = await ScoreNative.adjustScore(id, delta);
       if (mounted) setState(() => _room = room);
     } on ScoreException catch (e) {
       _toast(e.message);
     } catch (_) {
-      _toast('给分失败，请重试');
+      _toast(_isManager ? '调整失败，请重试' : '给分失败，请重试');
     }
   }
 
@@ -170,6 +187,32 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     } catch (_) {}
   }
 
+  /// 打开「新增玩家」抽屉：向原生取带本局口令 k 的最新加入链接。
+  void _openAddPlayer() {
+    setState(() {
+      _joinUrl = null;
+      _joinFailed = false;
+    });
+    _scaffoldKey.currentState?.openEndDrawer();
+    _loadJoinUrl();
+  }
+
+  Future<void> _loadJoinUrl() async {
+    final url = await ScoreNative.getJoinUrl();
+    if (!mounted) return;
+    setState(() {
+      _joinUrl = url;
+      _joinFailed = url == null;
+    });
+  }
+
+  Future<void> _copyJoinUrl() async {
+    final url = _joinUrl;
+    if (url == null) return;
+    await Clipboard.setData(ClipboardData(text: url));
+    _toast('加入链接已复制');
+  }
+
   Future<void> _end() async {
     if (_ending) return;
     final confirm = await showDialog<bool>(
@@ -246,9 +289,11 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   Widget build(BuildContext context) {
     final sorted = _room.players.toList()
       ..sort((a, b) => b.score.compareTo(a.score));
+    final host = _hostPlayer;
     return WillPopScope(
       onWillPop: _onWillPop,
       child: Scaffold(
+        key: _scaffoldKey,
         backgroundColor: AppTheme.background,
         appBar: AppBar(
           title: const Text('计分中'),
@@ -256,21 +301,211 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           elevation: 0,
           actions: [
             IconButton(
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              tooltip: '新增玩家',
+              onPressed: _openAddPlayer,
+            ),
+            IconButton(
               icon: const Icon(Icons.stop_circle_outlined),
               tooltip: '结束本局',
               onPressed: _ending ? null : _end,
             ),
           ],
         ),
+        endDrawer: _addPlayerDrawer(),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
+            if (_room.hostIsPlayer && host != null) ...[
+              _myScoreCard(host),
+              const SizedBox(height: 14),
+            ],
             _giveCard(),
             const SizedBox(height: 14),
             _scoreList(sorted),
             const SizedBox(height: 14),
             _recordsCard(),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// 房主参与对局时的「我的分数」卡：能看到自己的分数，并可修改自己的名字。
+  Widget _myScoreCard(ScorePlayer me) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppTheme.brandStart, AppTheme.brandEnd],
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '我的分数',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: Colors.white.withOpacity(0.65),
+              letterSpacing: 1.2,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${me.score}',
+            style: const TextStyle(
+              fontSize: 52,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              height: 1.1,
+              letterSpacing: -1.5,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: 8),
+          GestureDetector(
+            onTap: () => _rename(me),
+            behavior: HitTestBehavior.opaque,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  me.name,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withOpacity(0.92),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Icon(
+                  Icons.edit_outlined,
+                  size: 13,
+                  color: Colors.white.withOpacity(0.8),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 新增玩家抽屉：二维码 + 最新加入链接 + 复制按钮。
+  /// 已开局后只能通过这个带口令 k 的链接加入，开局前发出去的历史链接会失效。
+  Widget _addPlayerDrawer() {
+    return Drawer(
+      backgroundColor: AppTheme.background,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.person_add_alt_1_rounded, size: 20, color: AppTheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '新增玩家',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.ink),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '本局已开始，新玩家只能通过下面的二维码或链接加入；开局前发出去的历史链接已失效。',
+                style: TextStyle(fontSize: 12, color: AppTheme.muted, height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              Expanded(
+                child: Center(
+                  child: _joinUrl != null
+                      ? Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppTheme.hairline),
+                          ),
+                          child: QrCodeView(data: _joinUrl!, size: 190),
+                        )
+                      : _joinFailed
+                          ? Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  '获取加入链接失败',
+                                  style: TextStyle(fontSize: 13, color: AppTheme.muted),
+                                ),
+                                const SizedBox(height: 8),
+                                TextButton(
+                                  onPressed: _loadJoinUrl,
+                                  child: const Text('重试'),
+                                ),
+                              ],
+                            )
+                          : const CircularProgressIndicator(),
+                ),
+              ),
+              if (_joinUrl != null) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.hairline),
+                  ),
+                  child: SelectableText(
+                    _joinUrl!,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.inkSoft,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _copyJoinUrl,
+                    icon: const Icon(Icons.copy_rounded, size: 17),
+                    label: const Text('复制链接'),
+                    style: ElevatedButton.styleFrom(
+                      primary: AppTheme.primary,
+                      onPrimary: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Center(
+                child: Text(
+                  '需与房主连接同一个 Wi-Fi',
+                  style: TextStyle(fontSize: 11, color: AppTheme.faint),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -293,7 +528,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           Row(
             children: [
               Text(
-                '目标',
+                _isManager ? '选择玩家' : '目标',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
               ),
             ],
@@ -303,7 +538,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Text(
-                '等待其他玩家加入后即可给分',
+                _isManager ? '还没有玩家加入' : '等待其他玩家加入后即可给分',
                 style: TextStyle(fontSize: 12.5, color: AppTheme.muted),
               ),
             )
@@ -323,7 +558,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  '本次分值 · 可点击修改',
+                  _isManager ? '调整分值 · 可点击修改' : '本次分值 · 可点击修改',
                   style: TextStyle(fontSize: 11.5, color: AppTheme.faint),
                 ),
               ),
@@ -442,11 +677,29 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             ],
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(child: _actionButton('给分 +$_amount', true, _apply)),
-            ],
-          ),
+          if (_isManager)
+            Row(
+              children: [
+                Expanded(
+                  child: _actionButton(
+                    '减分 -$_amount',
+                    false,
+                    () => _apply(-1),
+                    color: AppTheme.success,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _actionButton('加分 +$_amount', true, () => _apply(1)),
+                ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Expanded(child: _actionButton('给分 +$_amount', true, () => _apply(1))),
+              ],
+            ),
         ],
       ),
     );
@@ -509,7 +762,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     );
   }
 
-  Widget _actionButton(String label, bool primary, VoidCallback onTap) {
+  Widget _actionButton(String label, bool primary, VoidCallback onTap, {Color? color}) {
     return Material(
       color: primary ? AppTheme.primary : AppTheme.surface,
       shape: RoundedRectangleBorder(
@@ -529,7 +782,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             style: TextStyle(
               fontSize: 15.5,
               fontWeight: FontWeight.w700,
-              color: primary ? Colors.white : AppTheme.ink,
+              color: primary ? Colors.white : (color ?? AppTheme.ink),
             ),
           ),
         ),
@@ -581,7 +834,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     final color = p.score > 0
         ? AppTheme.error
         : (p.score < 0 ? AppTheme.success : AppTheme.ink);
-    final selectable = !p.isHost;
+    final selectable = _isManager || !p.isHost;
     final selected = selectable && p.id == activeId;
     return InkWell(
       onTap: selectable ? () => setState(() => _targetId = p.id) : null,
@@ -712,14 +965,19 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '给分记录（全员可见）',
+            _isManager ? '调整记录（全员可见）' : '给分记录（全员可见）',
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
           ),
           const SizedBox(height: 6),
           if (list.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Center(child: Text('还没有给分记录', style: TextStyle(fontSize: 12.5, color: Colors.grey))),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Center(
+                child: Text(
+                  _isManager ? '还没有调整记录' : '还没有给分记录',
+                  style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+                ),
+              ),
             )
           else
             ...list.map(_recordRow),
@@ -733,6 +991,12 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     final hhmm = '${time.hour.toString().padLeft(2, '0')}:'
         '${time.minute.toString().padLeft(2, '0')}:'
         '${time.second.toString().padLeft(2, '0')}';
+    // 房主不参与时的管理操作记为「调整」，可以是正负分；玩家之间仍是「给」。
+    final verb = r.actorId == 'host' ? ' 调整 ' : ' 给 ';
+    final deltaText = '${r.delta > 0 ? '+' : ''}${r.delta}';
+    final deltaColor = r.delta > 0
+        ? AppTheme.error
+        : (r.delta < 0 ? AppTheme.success : AppTheme.muted);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(
@@ -755,12 +1019,12 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                 style: TextStyle(fontSize: 12.5, color: AppTheme.inkSoft),
                 children: [
                   TextSpan(text: r.actorName),
-                  const TextSpan(text: ' 给 '),
+                  TextSpan(text: verb),
                   TextSpan(text: r.targetName, style: const TextStyle(fontWeight: FontWeight.w700)),
                   TextSpan(
-                    text: ' +${r.delta > 0 ? r.delta : 0}',
-                    style: const TextStyle(
-                      color: AppTheme.error,
+                    text: ' $deltaText',
+                    style: TextStyle(
+                      color: deltaColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
