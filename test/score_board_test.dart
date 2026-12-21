@@ -593,5 +593,33 @@ group('娱乐计分原生契约', () {
     expect(play, contains("final verb = r.actorId == 'host' ? ' 调整 ' : ' 给 ';"));
     expect(play, contains("'\${r.delta > 0 ? '+' : ''}\${r.delta}'"));
   });
+
+  test('新版网页（印刷账本）默认启用，经典版保留并可用 ?v=1 回退', () {
+    final v2 = File(
+      'android/app/src/main/res/raw/score_page_v2.html',
+    ).readAsStringSync();
+    // 核心交互与协议保持和原版一致。
+    expect(v2, contains('id="amountInput"'));
+    expect(v2, contains('id="giveBtn"'));
+    expect(v2, contains('id="targets"'));
+    expect(v2, contains('id="ruler"'));
+    expect(v2, contains('id="presets"'));
+    expect(v2, contains('id="myScore"'));
+    expect(v2, contains('function joinKeyParam()'));
+    expect(v2, contains('key:joinKeyParam()'));
+    expect(v2, contains("var verb=x.actorId==='host'?' 调整 ':' 给 ';"));
+    // 主题参数注入与动效降级。
+    expect(v2, contains("set(10,'--line')"));
+    expect(v2, contains('prefers-reduced-motion'));
+    // 经典版入口与新版页面互不删除。
+    expect(v2, contains('id="classicLink"'));
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('R.raw.score_page_v2'));
+    expect(kt, contains('isClassicRequest(requestTarget)'));
+    expect(kt, contains('if (isClassicRequest(requestTarget)) buildPageHtml() else loadV2Html()'));
+    expect(kt, contains('private fun buildPageHtml(): String = """'));
+  });
   });
 }
