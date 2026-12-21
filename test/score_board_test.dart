@@ -258,9 +258,12 @@ group('娱乐计分原生契约', () {
       'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
     ).readAsStringSync();
     expect(kt, contains('id="waitMyName"'));
-    expect(kt, contains('id="waitRenameInput"'));
     expect(kt, contains('renderWait(r)'));
-    expect(kt, contains('openRename(\'waitRenameInput\',\'waitRenameBox\')'));
+    // 改名改为弹窗：等待页与计分页共用同一弹窗入口。
+    expect(kt, contains('id="renameMask"'));
+    expect(kt, contains('id="renameInput"'));
+    expect(kt, contains("byId('waitMyName').onclick=openRename;"));
+    expect(kt, contains("byId('myName').onclick=openRename;"));
   });
 
   test('WebSocket 升级后取消读超时，避免 15 秒误断线导致玩家反复重连', () {
@@ -402,7 +405,12 @@ group('娱乐计分原生契约', () {
       'lib/features/score_board/ui/score_play_page.dart',
     ).readAsStringSync();
     expect(play, contains('_rulerController'));
-    expect(play, contains('PageView.builder'));
+    // App 滚轮改为固定行高连续滚动 + 吸附，比 PageView 整页跳动更顺滑。
+    expect(play, contains('ScrollController? _rulerController'));
+    expect(play, contains('class _RulerScrollPhysics'));
+    expect(play, contains('ListView.builder'));
+    expect(play, contains('_onRulerScroll'));
+    expect(play, isNot(contains('PageView.builder')));
     expect(play, contains('本次分值 · 可点击修改'));
     expect(play, contains('_editAmount'));
   });
@@ -494,7 +502,7 @@ group('娱乐计分原生契约', () {
     expect(play, contains('for (int i = 0; i < _presets.length; i++)'));
   });
 
-  test('结算页返回不再卡在计分页，而是回到开启新对局页', () {
+  test('结算页返回不再卡在计分页，而是回到模块第一层首页', () {
     final result = File(
       'lib/features/score_board/ui/score_result_page.dart',
     ).readAsStringSync();
@@ -508,8 +516,10 @@ group('娱乐计分原生契约', () {
     final setup = File(
       'lib/features/score_board/ui/score_setup_page.dart',
     ).readAsStringSync();
-    // 配置页不再自动退出，结束后停留在「开启新对局」。
-    expect(setup, contains('一局结束后回到本页（开启新对局）'));
+    // 配置页收到结束信号后继续退一层，回到「娱乐计分」模块首页。
+    expect(setup, contains('if (ended == true)'));
+    expect(setup, contains('Navigator.of(context).pop(true);'));
+    expect(setup, contains('回到模块首页'));
     expect(setup, isNot(contains('通知首页可能已开新局')));
   });
 
@@ -561,15 +571,17 @@ group('娱乐计分原生契约', () {
     // 网页端把地址栏里的 k 带进 join 消息。
     expect(kt, contains('function joinKeyParam()'));
     expect(kt, contains('key:joinKeyParam()'));
-    // App 端抽屉：二维码 + 复制链接。
+    // App 端底部抽屉：二维码 + 复制链接。
     final play = File(
       'lib/features/score_board/ui/score_play_page.dart',
     ).readAsStringSync();
-    expect(play, contains('endDrawer: _addPlayerDrawer()'));
+    expect(play, contains('showModalBottomSheet'));
+    expect(play, contains('class _AddPlayerSheet'));
     expect(play, contains('QrCodeView(data: _joinUrl!, size: 190)'));
     expect(play, contains("'复制链接'"));
     expect(play, contains('Clipboard.setData'));
     expect(play, contains('ScoreNative.getJoinUrl()'));
+    expect(play, isNot(contains('endDrawer:')));
     final native = File(
       'lib/features/score_board/data/score_native.dart',
     ).readAsStringSync();
@@ -592,6 +604,71 @@ group('娱乐计分原生契约', () {
     ).readAsStringSync();
     expect(play, contains("final verb = r.actorId == 'host' ? ' 调整 ' : ' 给 ';"));
     expect(play, contains("'\${r.delta > 0 ? '+' : ''}\${r.delta}'"));
+  });
+
+  test('给分从自己的分数里扣，自己的分数可以为负数', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    // 玩家给分：目标加分、自己扣分，不校验余额，允许扣成负数。
+    expect(kt, contains('给分是从自己的分数里扣'));
+    expect(kt, contains('val actor = if (isManager) null else (players[actorId] ?: return false)'));
+    expect(kt, contains('actor["score"] = (ac - delta).coerceIn(-999999, 999999)'));
+    // 房主不参与时作为管理员加减分，不扣自己。
+    expect(kt, contains('if (actor != null)'));
+    // 网页端演示数据同样扣自己。
+    expect(kt, contains('else if(room.players[i].id===myId){room.players[i].score-=v}'));
+    expect(kt, contains('给分从自己的分里扣，自己的分可以为负'));
+  });
+
+  test('结束对局网页端可感知并展示结算卡片', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    // 停止前先标记结束并广播 ended 快照，稍等再断开，网页才收得到。
+    expect(kt, contains('fun markEnded(): Map<String, Any>'));
+    expect(kt, contains('val hasClients = synchronized(clients) { clients.isNotEmpty() }'));
+    expect(kt, contains('Thread.sleep(450)'));
+    expect(kt, contains('val finalState = s?.markEnded() ?: emptyMap()'));
+    // 网页渲染最终结算卡片，结束后不再重连。
+    expect(kt, contains('function renderEnd(r)'));
+    expect(kt, contains("if(r.phase==='ended'){ended=true;show('end');renderEnd(r)"));
+    expect(kt, contains('id="endList"'));
+    expect(kt, contains("byId('endFoot').textContent='共 '"));
+    expect(kt, contains('if(timer||DEMO||ended||'));
+    expect(kt, contains("byId('netTxt').textContent='已结束'"));
+  });
+
+  test('主题由服务端注入网页，加入链接不再带 t 参数', () {
+    final native = File(
+      'lib/features/score_board/data/score_native.dart',
+    ).readAsStringSync();
+    expect(native, contains("'theme': _themeValues()"));
+    expect(native, isNot(contains('_withTheme')));
+    expect(native, isNot(contains('return appendThemeParams(url')));
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('val theme: String = ""'));
+    expect(kt, contains("var t=new URLSearchParams(location.search).get('t')||'__THEME__';"));
+    expect(kt, contains('.trimIndent().replace("__THEME__", config.theme)'));
+    final act = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/MainActivity.kt',
+    ).readAsStringSync();
+    expect(act, contains('call.argument<String>("theme")'));
+    expect(act, contains('ScoreConfig(playerCount, hostIsPlayer, hostName, settleTemplate, theme)'));
+  });
+
+  test('网页字号整体缩小，顶部分数卡更紧凑', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('font-size:12px;line-height:1.55'));
+    expect(kt, contains('h1{font-size:17px'));
+    expect(kt, contains('.big{font-size:56px'));
+    expect(kt, contains('#amountInput{width:116px'));
+    expect(kt, contains('font-size:30px;font-weight:620'));
+    expect(kt, contains('padding:12px 16px 11px'));
   });
   });
 }

@@ -237,11 +237,13 @@ class MainActivity : FlutterFragmentActivity() {
                 val hostIsPlayer = call.argument<Boolean>("hostIsPlayer") ?: true
                 val hostName = call.argument<String>("hostName") ?: "房主"
                 val settleTemplate = call.argument<String>("settleTemplate") ?: "rank"
+                // App 当前主题色（12 段），由服务端直接注入网页，链接不再需要 t 参数。
+                val theme = call.argument<String>("theme") ?: ""
                 scoreExecutor.execute {
                     try {
                         val res = ScoreBoard.start(
                             applicationContext,
-                            ScoreConfig(playerCount, hostIsPlayer, hostName, settleTemplate),
+                            ScoreConfig(playerCount, hostIsPlayer, hostName, settleTemplate, theme),
                         )
                         mainHandler.post { result.success(res) }
                     } catch (e: Throwable) {

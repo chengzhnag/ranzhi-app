@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/theme.dart';
@@ -29,14 +30,12 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   ScoreRoom _room;
   StreamSubscription<ScoreRoom>? _stateSub;
   StreamSubscription<Map<String, dynamic>>? _stopSub;
-  PageController? _rulerController;
+  ScrollController? _rulerController;
   int _amount = 5;
   static const List<int> _presets = [1, 5, 10, 20, 50];
+  static const double _rulerItemExtent = 48;
   String? _targetId;
   bool _ending = false;
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  String? _joinUrl;
-  bool _joinFailed = false;
 
   _ScorePlayPageState() : _room = ScoreRoom.empty();
 
@@ -44,9 +43,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
   void initState() {
     super.initState();
     _room = widget.initialRoom;
-    _rulerController = PageController(
-      initialPage: _amount - 1,
-      viewportFraction: 0.16,
+    _rulerController = ScrollController(
+      initialScrollOffset: (_amount - 1) * _rulerItemExtent,
     );
     _stateSub = ScoreNative.stateChanges.listen((room) {
       if (mounted) setState(() => _room = room);
@@ -109,16 +107,31 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
 
   void _setAmount(int v, {bool scroll = true}) {
     final next = v.clamp(1, 999);
-    setState(() => _amount = next);
-    if (scroll && _rulerController != null && _rulerController!.hasClients) {
-      if (next <= 99) {
-        _rulerController!.animateToPage(
-          next - 1,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-        );
+    if (scroll && next <= 99 && _rulerController != null && _rulerController!.hasClients) {
+      final current = (_rulerController!.offset / _rulerItemExtent).round() + 1;
+      if (current == next) {
+        setState(() => _amount = next);
+        return;
       }
+      // 滚动过程中由 _onRulerScroll 逐格更新 _amount，终点自然停在目标值。
+      _rulerController!.animateTo(
+        (next - 1) * _rulerItemExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+      return;
     }
+    setState(() => _amount = next);
+  }
+
+  /// 滚轮滚动时按中心位置取整，连续更新当前分值（不跳页，手感更顺）。
+  bool _onRulerScroll(ScrollNotification n) {
+    if (n is ScrollUpdateNotification || n is ScrollEndNotification) {
+      final idx = (n.metrics.pixels / _rulerItemExtent).round().clamp(0, 98);
+      final v = idx + 1;
+      if (v != _amount) setState(() => _amount = v);
+    }
+    return false;
   }
 
   Future<void> _editAmount() async {
@@ -187,30 +200,16 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     } catch (_) {}
   }
 
-  /// 打开「新增玩家」抽屉：向原生取带本局口令 k 的最新加入链接。
+  /// 打开「新增玩家」底部抽屉：向原生取带本局口令 k 的最新加入链接。
   void _openAddPlayer() {
-    setState(() {
-      _joinUrl = null;
-      _joinFailed = false;
-    });
-    _scaffoldKey.currentState?.openEndDrawer();
-    _loadJoinUrl();
-  }
-
-  Future<void> _loadJoinUrl() async {
-    final url = await ScoreNative.getJoinUrl();
-    if (!mounted) return;
-    setState(() {
-      _joinUrl = url;
-      _joinFailed = url == null;
-    });
-  }
-
-  Future<void> _copyJoinUrl() async {
-    final url = _joinUrl;
-    if (url == null) return;
-    await Clipboard.setData(ClipboardData(text: url));
-    _toast('加入链接已复制');
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _AddPlayerSheet(
+        onCopied: () => _toast('加入链接已复制'),
+      ),
+    );
   }
 
   Future<void> _end() async {
@@ -293,7 +292,6 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     return WillPopScope(
       onWillPop: _onWillPop,
       child: Scaffold(
-        key: _scaffoldKey,
         backgroundColor: AppTheme.background,
         appBar: AppBar(
           title: const Text('计分中'),
@@ -312,7 +310,6 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             ),
           ],
         ),
-        endDrawer: _addPlayerDrawer(),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           children: [
@@ -396,120 +393,6 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     );
   }
 
-  /// 新增玩家抽屉：二维码 + 最新加入链接 + 复制按钮。
-  /// 已开局后只能通过这个带口令 k 的链接加入，开局前发出去的历史链接会失效。
-  Widget _addPlayerDrawer() {
-    return Drawer(
-      backgroundColor: AppTheme.background,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.person_add_alt_1_rounded, size: 20, color: AppTheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '新增玩家',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.ink),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded),
-                    tooltip: '关闭',
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '本局已开始，新玩家只能通过下面的二维码或链接加入；开局前发出去的历史链接已失效。',
-                style: TextStyle(fontSize: 12, color: AppTheme.muted, height: 1.5),
-              ),
-              const SizedBox(height: 16),
-              Expanded(
-                child: Center(
-                  child: _joinUrl != null
-                      ? Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: AppTheme.hairline),
-                          ),
-                          child: QrCodeView(data: _joinUrl!, size: 190),
-                        )
-                      : _joinFailed
-                          ? Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '获取加入链接失败',
-                                  style: TextStyle(fontSize: 13, color: AppTheme.muted),
-                                ),
-                                const SizedBox(height: 8),
-                                TextButton(
-                                  onPressed: _loadJoinUrl,
-                                  child: const Text('重试'),
-                                ),
-                              ],
-                            )
-                          : const CircularProgressIndicator(),
-                ),
-              ),
-              if (_joinUrl != null) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppTheme.hairline),
-                  ),
-                  child: SelectableText(
-                    _joinUrl!,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppTheme.inkSoft,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    onPressed: _copyJoinUrl,
-                    icon: const Icon(Icons.copy_rounded, size: 17),
-                    label: const Text('复制链接'),
-                    style: ElevatedButton.styleFrom(
-                      primary: AppTheme.primary,
-                      onPrimary: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 13),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              Center(
-                child: Text(
-                  '需与房主连接同一个 Wi-Fi',
-                  style: TextStyle(fontSize: 11, color: AppTheme.faint),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   /// 给分面板：选人 → 滚轮/预设/输入分值 → 给分，App 与网页交互一致。
   Widget _giveCard() {
@@ -599,28 +482,42 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             ],
           ),
           const SizedBox(height: 4),
-          // 横向滚轮：左右滑动选分值，中心即选中。
+          // 横向滚轮：连续滚动 + 逐项吸附，中心即选中。
           SizedBox(
             height: 54,
             child: Stack(
               alignment: Alignment.center,
               children: [
-                PageView.builder(
-                  controller: _rulerController,
-                  itemCount: 99,
-                  onPageChanged: (i) => setState(() => _amount = i + 1),
-                  itemBuilder: (_, i) {
-                    final v = i + 1;
-                    final on = v == _amount;
-                    return Center(
-                      child: Text(
-                        '$v',
-                        style: TextStyle(
-                          fontSize: on ? 22 : 14,
-                          fontWeight: on ? FontWeight.w800 : FontWeight.w500,
-                          color: on ? AppTheme.ink : AppTheme.faint,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final side = (constraints.maxWidth - _rulerItemExtent) / 2;
+                    return NotificationListener<ScrollNotification>(
+                      onNotification: _onRulerScroll,
+                      child: ListView.builder(
+                        controller: _rulerController,
+                        scrollDirection: Axis.horizontal,
+                        physics: _RulerScrollPhysics(
+                          itemExtent: _rulerItemExtent,
+                          parent: const BouncingScrollPhysics(),
                         ),
+                        itemExtent: _rulerItemExtent,
+                        padding: EdgeInsets.symmetric(horizontal: side < 0 ? 0 : side),
+                        itemCount: 99,
+                        itemBuilder: (_, i) {
+                          final v = i + 1;
+                          final on = v == _amount;
+                          return Center(
+                            child: Text(
+                              '$v',
+                              style: TextStyle(
+                                fontSize: on ? 22 : 14,
+                                fontWeight: on ? FontWeight.w800 : FontWeight.w500,
+                                color: on ? AppTheme.ink : AppTheme.faint,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     );
                   },
@@ -1035,6 +932,230 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 新增玩家底部抽屉：二维码 + 带口令 k 的加入链接 + 复制按钮。
+/// 已开局后只能通过这个链接加入，开局前发出去的历史链接会失效。
+class _AddPlayerSheet extends StatefulWidget {
+  final VoidCallback onCopied;
+
+  const _AddPlayerSheet({required this.onCopied});
+
+  @override
+  State<_AddPlayerSheet> createState() => _AddPlayerSheetState();
+}
+
+class _AddPlayerSheetState extends State<_AddPlayerSheet> {
+  String? _joinUrl;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _joinUrl = null;
+      _failed = false;
+    });
+    final url = await ScoreNative.getJoinUrl();
+    if (!mounted) return;
+    setState(() {
+      _joinUrl = url;
+      _failed = url == null;
+    });
+  }
+
+  Future<void> _copy() async {
+    final url = _joinUrl;
+    if (url == null) return;
+    await Clipboard.setData(ClipboardData(text: url));
+    widget.onCopied();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxH = MediaQuery.of(context).size.height * 0.88;
+    return Container(
+      constraints: BoxConstraints(maxHeight: maxH),
+      decoration: BoxDecoration(
+        color: AppTheme.background,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppTheme.hairlineStrong,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Icon(Icons.person_add_alt_1_rounded, size: 20, color: AppTheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '新增玩家',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.ink),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded),
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '本局已开始，新玩家只能通过下面的二维码或链接加入；开局前发出去的历史链接已失效。',
+                style: TextStyle(fontSize: 12, color: AppTheme.muted, height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: _joinUrl != null
+                    ? Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppTheme.hairline),
+                        ),
+                        child: QrCodeView(data: _joinUrl!, size: 190),
+                      )
+                    : _failed
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '获取加入链接失败',
+                                style: TextStyle(fontSize: 13, color: AppTheme.muted),
+                              ),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: _load,
+                                child: const Text('重试'),
+                              ),
+                            ],
+                          )
+                        : const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 40),
+                            child: CircularProgressIndicator(),
+                          ),
+              ),
+              if (_joinUrl != null) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppTheme.hairline),
+                  ),
+                  child: SelectableText(
+                    _joinUrl!,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: AppTheme.inkSoft,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: _copy,
+                    icon: const Icon(Icons.copy_rounded, size: 17),
+                    label: const Text('复制链接'),
+                    style: ElevatedButton.styleFrom(
+                      primary: AppTheme.primary,
+                      onPrimary: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Center(
+                child: Text(
+                  '需与房主连接同一个 Wi-Fi',
+                  style: TextStyle(fontSize: 11, color: AppTheme.faint),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 横向滚轮吸附：自由惯性滚动，松手后平滑吸附到最近一格（48px），
+/// 比 PageView 一页一页翻动更顺滑。
+class _RulerScrollPhysics extends ScrollPhysics {
+  final double itemExtent;
+
+  const _RulerScrollPhysics({required this.itemExtent, ScrollPhysics? parent})
+      : super(parent: parent);
+
+  @override
+  _RulerScrollPhysics applyTo(ScrollPhysics? ancestor) {
+    return _RulerScrollPhysics(itemExtent: itemExtent, parent: buildParent(ancestor));
+  }
+
+  @override
+  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+    // 已到边界且继续往外拉：交给父级物理（回弹/边界）。
+    if ((velocity <= 0.0 && position.pixels <= position.minScrollExtent) ||
+        (velocity >= 0.0 && position.pixels >= position.maxScrollExtent)) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+    final tolerance = this.tolerance;
+    final test = super.createBallisticSimulation(position, velocity);
+    final naturalEnd = test?.x(double.infinity) ?? position.pixels;
+    // 自然惯性会停在边界：交给父级处理边界回弹。
+    if (test != null &&
+        (naturalEnd <= position.minScrollExtent ||
+            naturalEnd >= position.maxScrollExtent)) {
+      return super.createBallisticSimulation(position, velocity);
+    }
+    final span = position.maxScrollExtent - position.minScrollExtent;
+    final maxIndex = (span / itemExtent).round();
+    final index =
+        ((naturalEnd - position.minScrollExtent) / itemExtent).round().clamp(0, maxIndex);
+    final target = position.minScrollExtent + index * itemExtent;
+    if (velocity.abs() < tolerance.velocity &&
+        (target - position.pixels).abs() < tolerance.distance) {
+      return null;
+    }
+    return SpringSimulation(
+      spring,
+      position.pixels,
+      target,
+      velocity,
+      tolerance: tolerance,
     );
   }
 }

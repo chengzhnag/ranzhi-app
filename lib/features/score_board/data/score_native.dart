@@ -99,23 +99,14 @@ class ScoreNative {
     ].join(',');
   }
 
-  static ScoreSession _withTheme(ScoreSession s) {
-    return ScoreSession(
-      url: appendThemeParams(s.url, _themeValues()),
-      ip: s.ip,
-      port: s.port,
-      room: s.room,
-    );
-  }
-
   /// 已开局后新增玩家用的链接（带一次本局口令 k，历史链接无法再加入）。
-  /// 同样拼入主题参数，保证新加入的网页配色与 App 一致。
+  /// 主题由服务端直接注入网页，这里不再往链接追加 t 参数，地址更干净。
   static Future<String?> getJoinUrl() async {
     try {
       final raw = await _channel.invokeMethod<String>('getJoinUrl');
       final url = (raw ?? '').trim();
       if (url.isEmpty) return null;
-      return appendThemeParams(url, _themeValues());
+      return url;
     } on PlatformException catch (_) {
       return null;
     } on MissingPluginException catch (_) {
@@ -123,14 +114,15 @@ class ScoreNative {
     }
   }
 
-  /// 纯函数：在访问地址上追加主题参数，保留已有的房间号等查询参数。
-  /// 抽出来便于单测，确保二维码 URL 结构稳定（`?r=..&t=..`）。
+  /// 纯函数：在访问地址上追加主题参数（兼容旧链接的 ?t= 写法）。
+  /// 新版服务端已把主题直接写进网页，不再需要调用；保留便于旧链接与单测。
   static String appendThemeParams(String url, String theme) {
     final sep = url.contains('?') ? '&' : '?';
     return '$url${sep}t=$theme';
   }
 
-  /// 开启计分服务。
+  /// 开启计分服务。主题色一并传给服务端，由服务端直接写进网页，
+  /// 这样所有加入链接（含新增玩家）都不需要再带 t 参数。
   static Future<ScoreSession> startServer({
     required int playerCount,
     required bool hostIsPlayer,
@@ -143,9 +135,10 @@ class ScoreNative {
         'hostIsPlayer': hostIsPlayer,
         'hostName': hostName,
         'settleTemplate': settleTemplate.value,
+        'theme': _themeValues(),
       });
       if (res == null) throw const ScoreException('开启失败，请重试');
-      return _withTheme(ScoreSession.fromJson(Map<String, dynamic>.from(res)));
+      return ScoreSession.fromJson(Map<String, dynamic>.from(res));
     } on PlatformException catch (e) {
       throw ScoreException(_describe(e, '开启计分服务失败'));
     }
@@ -158,7 +151,7 @@ class ScoreNative {
       if (res == null) return null;
       final map = Map<String, dynamic>.from(res);
       if (map['running'] != true) return null;
-      return _withTheme(ScoreSession.fromJson(map));
+      return ScoreSession.fromJson(map);
     } on PlatformException catch (e) {
       throw ScoreException(_describe(e, '查询状态失败'));
     }
