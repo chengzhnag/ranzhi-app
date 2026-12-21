@@ -670,5 +670,27 @@ group('娱乐计分原生契约', () {
     expect(kt, contains('font-size:30px;font-weight:620'));
     expect(kt, contains('padding:12px 16px 11px'));
   });
+
+  test('结算页与网页结算卡片优化：冠军位、统计栏、我的最终成绩', () {
+    final result = File(
+      'lib/features/score_board/ui/score_result_page.dart',
+    ).readAsStringSync();
+    expect(result, contains('本局冠军'));
+    expect(result, contains('本局赢家'));
+    expect(result, contains('参与人数'));
+    expect(result, contains('分数变更'));
+    expect(result, contains('对局用时'));
+    expect(result, contains('_champion('));
+    expect(result, contains('同分并列'));
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('class="card end-hero"'));
+    expect(kt, contains('id="endMe"'));
+    expect(kt, contains('我的最终成绩'));
+    expect(kt, contains('id="endDate"'));
+    expect(kt, contains('class="erow'));
+    expect(kt, contains("byId('endMeRank').textContent=rankTxt"));
+  });
   });
 }

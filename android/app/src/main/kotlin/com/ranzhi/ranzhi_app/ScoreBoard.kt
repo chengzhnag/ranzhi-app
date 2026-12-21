@@ -1257,9 +1257,42 @@ h1{font-size:17px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
 .empty{text-align:center;color:var(--faint);font-size:10.5px;padding:20px 0}
 
 /* 结束与结算 */
-.end{text-align:center;padding:24px 18px 20px}
-.end-card{padding:16px 16px 12px}
-.end-foot{margin-top:10px;padding-top:10px;border-top:1px solid var(--line2);font-size:10px;color:var(--faint);text-align:center}
+.end-hero{background:linear-gradient(135deg,var(--bs),var(--be));color:#fff;border-color:transparent;
+  padding:15px 15px 13px;position:relative;overflow:hidden}
+.end-hero:after{content:'';position:absolute;right:-44px;top:-58px;width:150px;height:150px;border-radius:50%;
+  background:rgba(255,255,255,.08);pointer-events:none}
+.end-top{display:flex;align-items:center;gap:10px;position:relative;z-index:1}
+.end-mark{width:36px;height:36px;border-radius:12px;background:rgba(255,255,255,.18);
+  border:1px solid rgba(255,255,255,.26);display:flex;align-items:center;justify-content:center;
+  font-size:15px;font-weight:700;flex:none}
+.end-kicker{font-size:9px;letter-spacing:.16em;color:rgba(255,255,255,.62);line-height:1.2}
+.end-title{font-size:17px;font-weight:700;color:#fff;margin:2px 0 0;letter-spacing:-.01em;line-height:1.3}
+.end-chip{display:inline-block;font-size:8.5px;font-weight:650;letter-spacing:.04em;color:#fff;
+  background:rgba(255,255,255,.18);border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:2px}
+.end-me{margin-top:11px;padding:9px 12px;border-radius:13px;background:rgba(255,255,255,.13);
+  border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:space-between;
+  gap:10px;position:relative;z-index:1}
+.end-me-lbl{font-size:9px;letter-spacing:.12em;color:rgba(255,255,255,.62)}
+.end-me-rank{font-size:11.5px;font-weight:650;color:#fff;margin-top:3px}
+.end-me-score{font-size:29px;font-weight:750;line-height:1;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.end-meta{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:9px;color:rgba(255,255,255,.6);
+  position:relative;z-index:1}
+.end-card{padding:13px 14px 10px}
+.erow{display:flex;align-items:center;gap:9px;padding:8px 0;border-bottom:1px solid var(--line2)}
+.erow:last-child{border-bottom:none}
+.erow.me{background:var(--wash);margin:2px -8px;padding:8px;border-radius:11px;border-bottom-color:transparent}
+.erow.me .name{color:var(--p)}
+.erow.me .avatar{background:var(--p);color:#fff}
+.erow .rk{width:20px;height:20px;border-radius:7px;display:flex;align-items:center;justify-content:center;
+  font-size:9.5px;font-weight:750;color:var(--mut);background:var(--alt);flex:none;font-variant-numeric:tabular-nums}
+.erow .rk.gold{background:#F6D37A;color:#5B3D00}
+.erow .rk.silver{background:#E2E8F0;color:#3E4A57}
+.erow .rk.bronze{background:#EAB58B;color:#5A3217}
+.erow .avatar{width:30px;height:30px;font-size:11px}
+.erow .name{font-size:12px}
+.erow .score{font-size:19px;font-weight:750}
+.end-empty{text-align:center;color:var(--faint);font-size:10.5px;padding:22px 0}
+.end-foot{margin-top:9px;padding-top:9px;border-top:1px solid var(--line2);font-size:9.5px;color:var(--faint);text-align:center}
 
 /* Toast 与改名弹窗 */
 .toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(16px);
@@ -1357,13 +1390,25 @@ h1{font-size:17px;font-weight:680;letter-spacing:-.02em;margin:0 0 8px;line-heig
   </div>
 
   <div id="endView" class="hidden">
-    <div class="card end">
-      <div class="mark-sm">终</div>
-      <h1 style="font-size:15px">本局已结束</h1>
-      <p class="sub">最终成绩如下 &middot; 详细存档在房主手机上</p>
+    <div class="card end-hero">
+      <div class="end-top">
+        <span class="end-mark">终</span>
+        <div>
+          <div class="end-kicker">本局已结束</div>
+          <h1 class="end-title">本局结算<span class="end-chip" id="endTpl">按分数排名</span></h1>
+        </div>
+      </div>
+      <div class="end-me hidden" id="endMe">
+        <div>
+          <div class="end-me-lbl">我的最终成绩</div>
+          <div class="end-me-rank" id="endMeRank">—</div>
+        </div>
+        <div class="end-me-score" id="endMeScore">0</div>
+      </div>
+      <div class="end-meta"><span id="endDate"></span><span>&middot;</span><span id="endCount"></span></div>
     </div>
     <div class="card end-card">
-      <div class="sec"><b>本局结算</b><span class="hint" id="endTpl"></span></div>
+      <div class="sec"><b>最终排名</b><span class="hint" id="endHint"></span></div>
       <div id="endList"></div>
       <div class="end-foot" id="endFoot"></div>
     </div>
@@ -1564,24 +1609,55 @@ function renderRecords(r){
 
 /* 结束结算卡片：网页端也能看到最终排名（服务端结束前会广播 ended 快照） */
 function renderEnd(r){
+  try{window.scrollTo(0,0)}catch(e){}
   var box=byId('endList');if(!box)return;
   var tpl=r.settleTemplate||'rank';
-  var ps=(r.players||[]).slice();
+  var all=(r.players||[]).slice();
+  var ps=all.slice();
   if(tpl==='winner'){ps=ps.filter(function(p){return (p.score||0)>0})}
   if(tpl==='rank'||tpl==='winner'){ps.sort(function(a,b){return (b.score||0)-(a.score||0)})}
-  byId('endTpl').textContent=tpl==='winner'?'只看赢家':(tpl==='all'?'完整名单':'按分数排名');
-  if(!ps.length){box.innerHTML='<div class="empty">本局没有上榜玩家</div>'}
+  var tplTxt=tpl==='winner'?'只看赢家':(tpl==='all'?'完整名单':'按分数排名');
+  byId('endTpl').textContent=tplTxt;
+  byId('endHint').textContent=tpl==='winner'?'只展示正分玩家':(tpl==='all'?'按入座顺序':'按分数从高到低');
+  var d=r.endedAt?new Date(r.endedAt):new Date();
+  byId('endDate').textContent=(d.getMonth()+1)+'月'+d.getDate()+'日 '+('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2);
+  byId('endCount').textContent=ps.length+' 人上榜';
+  /* 同分并列：按分数排序时同分共享前一名次 */
+  var ranks=[],lastS=null,lastR=0;
+  for(var i=0;i<ps.length;i++){
+    var s=ps[i].score||0;
+    if(tpl!=='all'&&lastS!==null&&s===lastS){ranks.push(lastR)}
+    else{ranks.push(i+1);lastR=i+1}
+    lastS=s;
+  }
+  var mine=null,meIdx=-1;
+  for(var j=0;j<all.length;j++){if(all[j].id===myId){mine=all[j];break}}
+  for(var m=0;m<ps.length;m++){if(ps[m].id===myId){meIdx=m;break}}
+  var meBox=byId('endMe');
+  if(mine){
+    meBox.classList.remove('hidden');
+    var ms=mine.score||0;
+    var rankTxt='未上榜';
+    if(meIdx>=0){
+      rankTxt='第 '+ranks[meIdx]+(tpl==='all'?' 位':' 名')+(mine.isHost?' · 房主':'');
+    }
+    byId('endMeRank').textContent=rankTxt;
+    byId('endMeScore').textContent=(ms>0?'+':'')+ms;
+  }else{meBox.classList.add('hidden')}
+  if(!ps.length){box.innerHTML='<div class="end-empty">'+(tpl==='winner'?'本局没有正分玩家':'本局没有玩家')+'</div>'}
   else{box.innerHTML=ps.map(function(p,i){
-    var cls=p.score>0?'up':(p.score<0?'down':'flat');
-    var sign=p.score>0?'+':'';
-    var rkCls=i===0?' gold':(i===1?' silver':(i===2?' bronze':''));
-    return '<div class="row'+(p.id===myId?' me':'')+'">'+
-      '<span class="rk'+rkCls+'">'+(i+1)+'</span>'+
+    var sc=p.score||0;
+    var cls=sc>0?'up':(sc<0?'down':'flat');
+    var sign=sc>0?'+':'';
+    var rk=ranks[i];
+    var rkCls=rk===1?' gold':(rk===2?' silver':(rk===3?' bronze':''));
+    return '<div class="erow'+(p.id===myId?' me':'')+'">'+
+      '<span class="rk'+rkCls+'">'+rk+'</span>'+
       '<div class="avatar'+(p.isHost?' host':'')+'">'+esc((p.name||'?').slice(0,1))+'</div>'+
       '<div class="name">'+esc(p.name)+(p.isHost?'<span class="tag">房主</span>':'')+'</div>'+
-      '<span class="score '+cls+'">'+sign+p.score+'</span></div>';
+      '<span class="score '+cls+'">'+sign+sc+'</span></div>';
   }).join('')}
-  byId('endFoot').textContent='共 '+((r.records||[]).length)+' 次分数变更';
+  byId('endFoot').textContent='共 '+((r.records||[]).length)+' 次分数变更 · 详细存档在房主手机上';
 }
 
 /* 改名：等待页与计分页共用弹窗 */
