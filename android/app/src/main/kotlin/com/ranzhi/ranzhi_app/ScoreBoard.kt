@@ -1466,6 +1466,23 @@ function connect(){
   socket.onerror=function(){try{socket.close()}catch(e){}};
 }
 function schedule(){if(timer||DEMO||ended||(ws&&ws.readyState===0))return;timer=setTimeout(function(){timer=null;connect()},reconnectMs);reconnectMs=Math.min(Math.round(reconnectMs*1.6),8000)}
+/* 手机浏览器切到后台会冻结页面：旧连接可能变成「看着还开着、其实收不到消息」的僵尸连接，
+   重连定时器也会被暂停，回来要等服务端 30 秒心跳+60 秒超时才会重连刷新。
+   回到前台时主动丢弃旧连接并立即重连，join 会立刻带回最新快照。 */
+function resume(){
+  if(DEMO||ended)return;
+  // 还没点过加入且从未连接（停在名字输入页）：保持现状。
+  if(!myId&&!ws&&!timer)return;
+  // 正在握手：等这次连接结果即可，避免重复建连。
+  if(ws&&ws.readyState===0)return;
+  if(timer){clearTimeout(timer);timer=null}
+  if(ws){var old=ws;ws=null;try{old.onclose=null;old.close()}catch(e){}}
+  reconnectMs=800;
+  connect();
+}
+document.addEventListener('visibilitychange',function(){if(!document.hidden)resume()});
+window.addEventListener('pageshow',function(e){if(e.persisted)resume()});
+window.addEventListener('focus',function(){if(!document.hidden)resume()});
 
 function doJoin(){
   var n=byId('nameInput').value.trim();

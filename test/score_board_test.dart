@@ -339,6 +339,20 @@ group('娱乐计分原生契约', () {
     expect(kt, contains('if(ws&&ws.readyState===1){ws.send'));
   });
 
+  test('网页切回前台主动丢弃僵尸连接并立即重连，避免刷新延迟', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
+    ).readAsStringSync();
+    expect(kt, contains('function resume(){'));
+    expect(kt, contains("document.addEventListener('visibilitychange'"));
+    expect(kt, contains("window.addEventListener('focus'"));
+    expect(kt, contains("window.addEventListener('pageshow'"));
+    // 旧连接可能看着还开着但已收不到消息：解绑 onclose 后直接关闭重建。
+    expect(kt, contains('old.onclose=null;old.close()'));
+    // 重连后 join 会立刻带回服务端最新快照。
+    expect(kt, contains('reconnectMs=800;\n  connect();'));
+  });
+
   test('刷新重进同一席位时接管旧连接，已开局也能直接回到计分页', () {
     final kt = File(
       'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/ScoreBoard.kt',
