@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/moments_cloud_models.dart';
@@ -266,6 +267,7 @@ class MomentsTextField extends StatelessWidget {
   final bool obscure;
   final TextInputType keyboardType;
   final int maxLines;
+  final int? maxLength;
 
   const MomentsTextField({
     Key? key,
@@ -275,6 +277,7 @@ class MomentsTextField extends StatelessWidget {
     this.obscure = false,
     this.keyboardType = TextInputType.text,
     this.maxLines = 1,
+    this.maxLength,
   }) : super(key: key);
 
   @override
@@ -298,6 +301,13 @@ class MomentsTextField extends StatelessWidget {
           obscureText: obscure,
           keyboardType: keyboardType,
           maxLines: maxLines,
+          maxLength: maxLength,
+          // 有外部字数显示时隐藏系统自带计数器，避免重复。
+          buildCounter: maxLength == null
+              ? null
+              : (context,
+                  {required currentLength, maxLength, required isFocused}) =>
+                  null,
           style: TextStyle(fontSize: 13, color: AppTheme.ink),
           decoration: InputDecoration(
             hintText: hint,
@@ -332,6 +342,119 @@ String momentsMediaUrl(String baseUrl, String url) {
   return '$baseUrl${url.startsWith('/') ? '' : '/'}$url';
 }
 
+/// 通用头像：有可用地址就加载真实图片，加载中/失败都静默回退到文字首字母。
+///
+/// 用 CachedNetworkImage 做磁盘缓存，滚动列表复用时不会反复请求；
+/// 限制缓存宽度到头像显示尺寸，避免把大图整张解码进内存。
+class MomentsAvatar extends StatelessWidget {
+  final String? url;
+  final String name;
+  final double size;
+  final double radius;
+
+  const MomentsAvatar({
+    Key? key,
+    this.url,
+    required this.name,
+    this.size = 34,
+    this.radius = 12,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = _InitialAvatar(name: name, size: size, radius: radius);
+    final value = url;
+    if (value == null || value.isEmpty) return fallback;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: CachedNetworkImage(
+        imageUrl: value,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        // 头像最大也就几十像素，内存解码宽度限定为 2 倍像素密度足够清晰；
+        // 磁盘缓存原图，滚动复用时不再重复走网络。
+        memCacheWidth: (size * 2).round(),
+        fadeInDuration: const Duration(milliseconds: 160),
+        placeholder: (_, __) => fallback,
+        errorWidget: (_, __, ___) => fallback,
+      ),
+    );
+  }
+}
+
+/// 头像的文字兜底：品牌浅底 + 首字。
+class _InitialAvatar extends StatelessWidget {
+  final String name;
+  final double size;
+  final double radius;
+
+  const _InitialAvatar({
+    Key? key,
+    required this.name,
+    required this.size,
+    required this.radius,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = name.isEmpty ? '?' : name.substring(0, 1).toUpperCase();
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppTheme.primaryWash,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      child: Center(
+        child: Text(
+          initial,
+          style: TextStyle(
+            fontSize: size * 0.38,
+            fontWeight: FontWeight.w700,
+            color: AppTheme.primaryDeep,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 列表里的媒体缩略图：磁盘缓存 + 限宽，加载失败静默留白（不提示）。
+///
+/// 之所以要去提示：碎图图标在大面积网格里很扎眼，体验上宁可留一块干净的浅底。
+class MomentsThumb extends StatelessWidget {
+  final String url;
+  final double cacheWidth;
+  final BoxFit fit;
+
+  const MomentsThumb({
+    Key? key,
+    required this.url,
+    required this.cacheWidth,
+    this.fit = BoxFit.cover,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    if (url.isEmpty) {
+      return Container(color: AppTheme.surfaceAlt);
+    }
+    final width = cacheWidth.round();
+    return CachedNetworkImage(
+      imageUrl: url,
+      width: double.infinity,
+      height: double.infinity,
+      fit: fit,
+      memCacheWidth: width,
+      fadeInDuration: const Duration(milliseconds: 160),
+      placeholder: (_, __) => Container(color: AppTheme.surfaceAlt),
+      // 加载失败：只留干净的浅底，不显示碎图图标、不弹提示。
+      errorWidget: (_, __, ___) => Container(color: AppTheme.surfaceAlt),
+    );
+  }
+}
+
 /// 一条瞬间的展示卡：正文是唯一视觉重点，头像/图片/操作区依次退到次层级。
 ///
 /// 抽成独立组件后，记录流页面只负责数据与分页，卡片样式在一处维护，
@@ -342,6 +465,7 @@ class MomentsRecordCard extends StatelessWidget {
   final String domain;
   final VoidCallback onLike;
   final VoidCallback onComment;
+  final ValueChanged<String> onOpenVideo;
 
   const MomentsRecordCard({
     Key? key,
@@ -350,14 +474,13 @@ class MomentsRecordCard extends StatelessWidget {
     required this.domain,
     required this.onLike,
     required this.onComment,
+    required this.onOpenVideo,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     final liked = user != null && record.likedBy(user!.id);
-    final initial = record.creatorName.isEmpty
-        ? '?'
-        : record.creatorName.substring(0, 1).toUpperCase();
+    final creatorAvatar = momentsMediaUrl(domain, record.creatorAvatar ?? '');
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
@@ -372,23 +495,11 @@ class MomentsRecordCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryWash,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Center(
-                    child: Text(
-                      initial,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primaryDeep,
-                      ),
-                    ),
-                  ),
+                MomentsAvatar(
+                  url: creatorAvatar,
+                  name: record.creatorName,
+                  size: 34,
+                  radius: 12,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -429,6 +540,7 @@ class MomentsRecordCard extends StatelessWidget {
               _MediaGrid(
                 medias: record.medias,
                 domain: domain,
+                onVideo: (url) => onOpenVideo(url),
               ),
             ],
             const SizedBox(height: 8),
@@ -466,7 +578,8 @@ class MomentsRecordCard extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        // 加大触控区，满足约 44px 的最小点击高度。
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
         child: Row(
           children: [
             Icon(icon, size: 17, color: color),
@@ -482,7 +595,13 @@ class MomentsRecordCard extends StatelessWidget {
   }
 
   static String _shortTime(String value) {
-    if (value.length >= 16) return value.substring(5, 16);
+    // 把 ISO 时间 2026-12-20T15:30:00 显示成更清爽的 12-20 15:30，
+    // 直接 substring 会留下一个难看的 "T"。
+    if (value.length >= 16) {
+      final date = value.substring(5, 10); // 12-20
+      final time = value.substring(11, 16); // 15:30
+      return '$date $time';
+    }
     return value;
   }
 }
@@ -490,9 +609,14 @@ class MomentsRecordCard extends StatelessWidget {
 class _MediaGrid extends StatelessWidget {
   final List<MomentMedia> medias;
   final String domain;
+  final ValueChanged<String> onVideo;
 
-  const _MediaGrid({Key? key, required this.medias, required this.domain})
-      : super(key: key);
+  const _MediaGrid({
+    Key? key,
+    required this.medias,
+    required this.domain,
+    required this.onVideo,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -508,7 +632,7 @@ class _MediaGrid extends StatelessWidget {
             return GestureDetector(
               onTap: () {
                 if (media.isVideo) {
-                  openExternalUrl(url);
+                  onVideo(url);
                 } else if (url.isNotEmpty) {
                   showDialog(
                     context: context,
@@ -524,35 +648,12 @@ class _MediaGrid extends StatelessWidget {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      Image.network(
-                        media.isVideo && media.thumbnailUrl != null
+                      MomentsThumb(
+                        url: media.isVideo && media.thumbnailUrl != null
                             ? momentsMediaUrl(domain, media.thumbnailUrl!)
                             : url,
-                        fit: BoxFit.cover,
-                        loadingBuilder: (context, child, progress) {
-                          if (progress == null) return child;
-                          return Container(
-                            color: AppTheme.surfaceAlt,
-                            child: Center(
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: AppTheme.primary,
-                                value: progress.expectedTotalBytes == null
-                                    ? null
-                                    : progress.cumulativeBytesLoaded /
-                                        progress.expectedTotalBytes!,
-                              ),
-                            ),
-                          );
-                        },
-                        errorBuilder: (_, __, ___) => Container(
-                          color: AppTheme.surfaceAlt,
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            size: 22,
-                            color: AppTheme.faint,
-                          ),
-                        ),
+                        // 缩略图按实际显示宽度缓存，避免整张原图解码导致滚动卡顿。
+                        cacheWidth: size * (single ? 1.5 : 1),
                       ),
                       if (media.isVideo)
                         Center(
@@ -597,7 +698,19 @@ class MomentsImagePreview extends StatelessWidget {
         children: [
           Positioned.fill(
             child: InteractiveViewer(
-              child: Image.network(url, fit: BoxFit.contain),
+              child: CachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.contain,
+                fadeInDuration: const Duration(milliseconds: 160),
+                placeholder: (_, __) => const Center(
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                ),
+                // 全屏预览失败也静默留黑，不弹提示。
+                errorWidget: (_, __, ___) => const SizedBox.expand(),
+              ),
             ),
           ),
           Positioned(

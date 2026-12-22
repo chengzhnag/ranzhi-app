@@ -33,6 +33,13 @@ class _MomentsCloudComposePageState extends State<MomentsCloudComposePage> {
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    // 输入时实时刷新字数统计（否则数字会一直停在 0）。
+    _text.addListener(() => setState(() {}));
+  }
+
+  @override
   void dispose() {
     _text.dispose();
     super.dispose();
@@ -152,6 +159,7 @@ class _MomentsCloudComposePageState extends State<MomentsCloudComposePage> {
                   label: '内容',
                   hint: '分享你的瞬间…（最多 500 字）',
                   maxLines: 6,
+                  maxLength: 500,
                 ),
                 const SizedBox(height: 4),
                 Align(
@@ -207,7 +215,10 @@ class _MomentsCloudComposePageState extends State<MomentsCloudComposePage> {
             RzInfoNote(text: _error!, tone: RzNoteTone.warn),
           const SizedBox(height: 14),
           if (_busy)
-            const Center(child: CircularProgressIndicator(strokeWidth: 2))
+            Center(
+              child: CircularProgressIndicator(
+                  strokeWidth: 2, color: AppTheme.primary),
+            )
           else
             MomentsPrimaryButton(label: '发布', onPressed: _publish),
         ],

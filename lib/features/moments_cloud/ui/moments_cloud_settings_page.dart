@@ -56,19 +56,58 @@ class _MomentsCloudSettingsPageState extends State<MomentsCloudSettingsPage> {
             ),
             child: Column(
               children: [
+                // 当前登录用户：真实头像 + 昵称 + 角色，头像失败自动回退首字母。
+                if (user != null) ...[
+                  Row(
+                    children: [
+                      MomentsAvatar(
+                        url: momentsMediaUrl(
+                            _store.domain ?? '', user.avatar ?? ''),
+                        name: user.name,
+                        size: 44,
+                        radius: 14,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              user.name,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '${user.isAdmin ? '管理员' : '普通用户'} · @${user.account}',
+                              style: TextStyle(
+                                  fontSize: 11.5, color: AppTheme.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Divider(height: 1, color: AppTheme.hairline),
+                  const SizedBox(height: 14),
+                ],
                 _row(
                   icon: Icons.dns_outlined,
                   label: '服务域名',
                   value: _store.domain ?? '未配置',
                 ),
-                const SizedBox(height: 12),
-                _row(
-                  icon: Icons.person_outline_rounded,
-                  label: '当前账号',
-                  value: user == null
-                      ? '未登录'
-                      : '${user.name}（${user.isAdmin ? '管理员' : '普通用户'}）',
-                ),
+                if (user == null) ...[
+                  const SizedBox(height: 12),
+                  _row(
+                    icon: Icons.person_outline_rounded,
+                    label: '当前账号',
+                    value: '未登录',
+                  ),
+                ],
               ],
             ),
           ),

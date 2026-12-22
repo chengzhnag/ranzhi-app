@@ -201,6 +201,13 @@ class MomentRecord {
 
   bool likedBy(int userId) => likes.any((like) => like.userId == userId);
 
+  /// 发布瞬间时写入 extra_data.avatar 的创建者头像。
+  /// 记录列表接口不返回用户表头像，只能从记录自带的 extra_data 取。
+  String? get creatorAvatar {
+    final value = extraData['avatar'];
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
   /// 本地乐观更新用：只替换 extra_data，其余字段保持不变。
   MomentRecord copyWithExtra(Map<String, dynamic> extra) {
     return MomentRecord(

@@ -7,6 +7,7 @@ import '../data/moments_cloud_models.dart';
 import '../data/moments_cloud_store.dart';
 import 'moments_cloud_compose_page.dart';
 import 'moments_cloud_settings_page.dart';
+import 'moments_cloud_video_page.dart';
 import 'moments_cloud_widgets.dart';
 
 /// 记录流：分页浏览、点赞、评论、发布入口。
@@ -278,6 +279,11 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
       domain: _store.domain ?? '',
       onLike: () => _toggleLike(record),
       onComment: () => _openComments(record),
+      onOpenVideo: (url) => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => MomentsVideoPage(url: url),
+        ),
+      ),
     );
   }
 
@@ -435,25 +441,12 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                width: 30,
-                                height: 30,
-                                decoration: BoxDecoration(
-                                  color: AppTheme.primaryWash,
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    c.userName.isEmpty
-                                        ? '?'
-                                        : c.userName.substring(0, 1),
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppTheme.primaryDeep,
-                                    ),
-                                  ),
-                                ),
+                              MomentsAvatar(
+                                url: momentsMediaUrl(
+                                    _store.domain ?? '', c.avatar ?? ''),
+                                name: c.userName,
+                                size: 30,
+                                radius: 9,
                               ),
                               const SizedBox(width: 9),
                               Expanded(

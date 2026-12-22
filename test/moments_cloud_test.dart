@@ -7,6 +7,7 @@ import 'package:ranzhi_app/features/moments_cloud/data/moments_cloud_api.dart';
 import 'package:ranzhi_app/features/moments_cloud/data/moments_cloud_models.dart';
 import 'package:ranzhi_app/features/moments_cloud/ui/moments_cloud_login_page.dart';
 import 'package:ranzhi_app/features/moments_cloud/ui/moments_cloud_setup_page.dart';
+import 'package:ranzhi_app/features/moments_cloud/ui/moments_cloud_widgets.dart';
 
 void main() {
   group('云端瞬间 · 域名规范化', () {
@@ -182,11 +183,59 @@ void main() {
       final pubspec = File('pubspec.yaml').readAsStringSync();
       expect(pubspec, contains('file_picker:'));
       expect(pubspec, contains('url_launcher:'));
+      expect(pubspec, contains('cached_network_image:'),
+          reason: '列表图片需要磁盘缓存，避免反复加载');
+      expect(pubspec, contains('video_player:'),
+          reason: '视频需要 App 内播放，不能跳浏览器');
       final manifest = File('android/app/src/main/AndroidManifest.xml')
           .readAsStringSync();
       expect(manifest, contains('android.intent.action.VIEW'));
       final plist = File('ios/Runner/Info.plist').readAsStringSync();
       expect(plist, contains('NSPhotoLibraryUsageDescription'));
+    });
+
+    test('记录 extra_data.avatar 能解析为创建者头像', () {
+      final record = MomentRecord.fromJson(<String, dynamic>{
+        'id': 1,
+        'creator_name': '小明',
+        'content_text': '你好',
+        'extra_data': '{"avatar":"/api/file/avatar-key","likes":[],"comments":[]}',
+      });
+      expect(record.creatorAvatar, '/api/file/avatar-key');
+      final noAvatar = MomentRecord.fromJson(<String, dynamic>{
+        'id': 2,
+        'extra_data': <String, dynamic>{},
+      });
+      expect(noAvatar.creatorAvatar, isNull);
+    });
+
+    test('媒体列表走磁盘缓存缩略图与视频播放页，不再裸用 Image.network', () {
+      final widgets = File(
+        'lib/features/moments_cloud/ui/moments_cloud_widgets.dart',
+      ).readAsStringSync();
+      expect(widgets, contains('CachedNetworkImage'));
+      expect(widgets, contains('MomentsAvatar'));
+      expect(widgets, contains('onVideo'),
+          reason: '视频点击应回调 App 内播放，而不是跳浏览器');
+      expect(widgets, isNot(contains('Image.network')),
+          reason: '媒体加载不应再用裸 Image.network，会反复请求');
+      expect(widgets, isNot(contains('Icons.broken_image')),
+          reason: '图片加载失败不要碎图提示');
+      final video = File(
+        'lib/features/moments_cloud/ui/moments_cloud_video_page.dart',
+      ).readAsStringSync();
+      expect(video, contains('VideoPlayerController.network'));
+      expect(video, contains('VideoProgressIndicator'));
+      expect(video, contains('.dispose()'), reason: '退出播放器要释放控制器');
+    });
+
+    testWidgets('头像组件加载失败时静默回退到文字首字母', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: MomentsAvatar(name: '小明', size: 34),
+        ),
+      ));
+      expect(find.text('小'), findsOneWidget);
     });
   });
 }
