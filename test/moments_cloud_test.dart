@@ -157,6 +157,14 @@ void main() {
     });
 
     testWidgets('首次配置页与登录页可以正常渲染', (tester) async {
+      // 放大视口，确保信息卡展开后滚动区里的按钮也在树中。
+      tester.binding.window.physicalSizeTestValue = const Size(780, 2200);
+      tester.binding.window.devicePixelRatioTestValue = 2.0;
+      addTearDown(() {
+        tester.binding.window.clearPhysicalSizeTestValue();
+        tester.binding.window.clearDevicePixelRatioTestValue();
+      });
+
       await tester.pumpWidget(
         MaterialApp(home: MomentsCloudSetupPage(onDone: () {})),
       );

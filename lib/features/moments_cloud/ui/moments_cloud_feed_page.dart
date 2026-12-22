@@ -201,7 +201,9 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
 
   Widget _buildBody() {
     if (_loading && !_loadedOnce) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(
+        child: CircularProgressIndicator(color: AppTheme.primary, strokeWidth: 2),
+      );
     }
     if (_error != null && _records.isEmpty) {
       return Center(
@@ -233,9 +235,14 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
       itemBuilder: (context, index) {
         if (index == _records.length) {
           if (_moreLoading) {
-            return const Padding(
-              padding: EdgeInsets.symmetric(vertical: 18),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              child: Center(
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppTheme.primary,
+                ),
+              ),
             );
           }
           if (_page < _pages) {
@@ -265,222 +272,12 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
   }
 
   Widget _buildCard(MomentRecord record) {
-    final user = _user;
-    final liked = user != null && record.likedBy(user.id);
-    final initial = record.creatorName.isEmpty
-        ? '?'
-        : record.creatorName.substring(0, 1).toUpperCase();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      decoration: BoxDecoration(
-        color: AppTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppTheme.hairline),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(13, 13, 13, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppTheme.primaryWash,
-                    borderRadius: BorderRadius.circular(11),
-                  ),
-                  child: Center(
-                    child: Text(
-                      initial,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primaryDeep,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        record.creatorName.isEmpty ? '用户' : record.creatorName,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppTheme.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _shortTime(record.createdAt),
-                        style: TextStyle(fontSize: 10.5, color: AppTheme.faint),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (record.contentText.isNotEmpty) ...[
-              const SizedBox(height: 11),
-              Text(
-                record.contentText,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.6,
-                  color: AppTheme.ink,
-                ),
-              ),
-            ],
-            if (record.medias.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              _buildMediaGrid(record.medias),
-            ],
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                _actionButton(
-                  icon: liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                  label: '${record.likes.length}',
-                  active: liked,
-                  onTap: () => _toggleLike(record),
-                ),
-                const SizedBox(width: 16),
-                _actionButton(
-                  icon: Icons.chat_bubble_outline_rounded,
-                  label: '${record.comments.length}',
-                  active: false,
-                  onTap: () => _openComments(record),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _actionButton({
-    required IconData icon,
-    required String label,
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 17,
-              color: active ? Colors.red.shade500 : AppTheme.muted,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: active ? Colors.red.shade500 : AppTheme.muted,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMediaGrid(List<MomentMedia> medias) {
-    final base = _store.domain ?? '';
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final single = medias.length == 1;
-        final size = single
-            ? constraints.maxWidth
-            : (constraints.maxWidth - 16) / 3;
-        return Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: medias.map((media) {
-            final url = momentsMediaUrl(base, media.url);
-            return GestureDetector(
-              onTap: () {
-                if (media.isVideo) {
-                  openExternalUrl(url);
-                } else if (url.isNotEmpty) {
-                  showDialog(
-                    context: context,
-                    builder: (_) => MomentsImagePreview(url: url),
-                  );
-                }
-              },
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: size,
-                  height: single ? size * 0.72 : size,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image.network(
-                        media.isVideo && media.thumbnailUrl != null
-                            ? momentsMediaUrl(base, media.thumbnailUrl!)
-                            : url,
-                        fit: BoxFit.cover,
-                        loadingBuilder: (context, child, progress) {
-                          if (progress == null) return child;
-                          return Container(
-                            color: AppTheme.surfaceAlt,
-                            child: Center(
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                value: progress.expectedTotalBytes == null
-                                    ? null
-                                    : progress.cumulativeBytesLoaded /
-                                        progress.expectedTotalBytes!,
-                              ),
-                            ),
-                          );
-                        },
-                        errorBuilder: (_, __, ___) => Container(
-                          color: AppTheme.surfaceAlt,
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            size: 22,
-                            color: AppTheme.faint,
-                          ),
-                        ),
-                      ),
-                      if (media.isVideo)
-                        Center(
-                          child: Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: Colors.black54,
-                              borderRadius: BorderRadius.circular(17),
-                            ),
-                            child: const Icon(
-                              Icons.play_arrow_rounded,
-                              color: Colors.white,
-                              size: 22,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
-        );
-      },
+    return MomentsRecordCard(
+      record: record,
+      user: _user,
+      domain: _store.domain ?? '',
+      onLike: () => _toggleLike(record),
+      onComment: () => _openComments(record),
     );
   }
 
@@ -490,7 +287,7 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
       isScrollControlled: true,
       backgroundColor: AppTheme.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (_) => MomentsCommentsSheet(
         record: record,
@@ -498,46 +295,8 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
       ),
     );
   }
-
-  static String _shortTime(String value) {
-    if (value.length >= 16) return value.substring(5, 16);
-    return value;
-  }
 }
 
-/// 图片全屏预览（双指缩放）。
-class MomentsImagePreview extends StatelessWidget {
-  final String url;
-
-  const MomentsImagePreview({Key? key, required this.url}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.black,
-      insetPadding: EdgeInsets.zero,
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: InteractiveViewer(
-              child: Image.network(url, fit: BoxFit.contain),
-            ),
-          ),
-          Positioned(
-            top: MediaQuery.of(context).padding.top + 8,
-            right: 12,
-            child: IconButton(
-              icon: const Icon(Icons.close_rounded, color: Colors.white),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 评论弹窗：查看、发表、删除自己的评论（管理员可删任意评论）。
 class MomentsCommentsSheet extends StatefulWidget {
   final MomentRecord record;
   final ValueChanged<MomentRecord> onUpdated;
@@ -754,7 +513,7 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
                         contentPadding: const EdgeInsets.symmetric(
                             horizontal: 12, vertical: 9),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(12),
                           borderSide: BorderSide.none,
                         ),
                       ),
@@ -763,6 +522,7 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
                   const SizedBox(width: 8),
                   MomentsPrimaryButton(
                     label: '发送',
+                    compact: true,
                     loading: _busy,
                     onPressed: _send,
                   ),
