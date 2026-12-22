@@ -1,0 +1,184 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:ranzhi_app/features/moments_cloud/data/moments_cloud_api.dart';
+import 'package:ranzhi_app/features/moments_cloud/data/moments_cloud_models.dart';
+import 'package:ranzhi_app/features/moments_cloud/ui/moments_cloud_login_page.dart';
+import 'package:ranzhi_app/features/moments_cloud/ui/moments_cloud_setup_page.dart';
+
+void main() {
+  group('云端瞬间 · 域名规范化', () {
+    test('自动补 https 并去掉尾部斜杠', () {
+      expect(
+        MomentsCloudApi.normalizeBaseUrl('  m.example.com/api/  '),
+        'https://m.example.com/api',
+      );
+    });
+
+    test('保留用户显式填写的 http 与端口', () {
+      expect(
+        MomentsCloudApi.normalizeBaseUrl('http://192.168.1.9:8787/'),
+        'http://192.168.1.9:8787',
+      );
+    });
+
+    test('空地址被拒绝', () {
+      expect(
+        () => MomentsCloudApi.normalizeBaseUrl('   '),
+        throwsA(isA<MomentsCloudApiException>()),
+      );
+    });
+  });
+
+  group('云端瞬间 · 数据解析', () {
+    test('记录里的 JSON 字符串媒体与 extra_data 能解析成对象', () {
+      final record = MomentRecord.fromJson(<String, dynamic>{
+        'id': 3,
+        'creator_id': 2,
+        'creator_name': '小明',
+        'content_text': '今天很开心',
+        'content_media':
+            '[{"key":"1.png","url":"https://x/api/file/1.png","type":"image"}]',
+        'extra_data':
+            '{"likes":[{"userId":1,"userName":"我","timestamp":"t"}],'
+            '"comments":[{"id":9,"userId":1,"userName":"我","content":"赞","timestamp":"t"}]}',
+        'created_at': '2026-07-01 12:00:00',
+        'updated_at': '2026-07-01 12:00:00',
+      });
+      expect(record.id, 3);
+      expect(record.medias.length, 1);
+      expect(record.medias.first.isVideo, false);
+      expect(record.likes.length, 1);
+      expect(record.comments.length, 1);
+      expect(record.likedBy(1), true);
+      expect(record.likedBy(2), false);
+    });
+
+    test('数字 id 与字符串 id 都能正确解析', () {
+      final user = MomentUser.fromJson(<String, dynamic>{
+        'id': '12',
+        'account': 'admin',
+        'name': '管理员',
+        'role': 'admin',
+      });
+      expect(user.id, 12);
+      expect(user.isAdmin, true);
+    });
+
+    test('分页信息解析与 hasMore 判断', () {
+      final page = MomentPage.fromJson(<String, dynamic>{
+        'records': <dynamic>[],
+        'pagination': <String, dynamic>{
+          'page': 1,
+          'limit': 10,
+          'total': 25,
+          'pages': 3,
+        },
+      });
+      expect(page.total, 25);
+      expect(page.pages, 3);
+      expect(page.hasMore, true);
+    });
+
+    test('copyWithExtra 只替换互动数据', () {
+      final record = MomentRecord.fromJson(<String, dynamic>{
+        'id': 1,
+        'creator_id': 1,
+        'creator_name': '甲',
+        'content_text': '内容',
+        'created_at': 't',
+      });
+      final updated = record.copyWithExtra(<String, dynamic>{
+        'likes': <dynamic>[
+          <String, dynamic>{'userId': 7}
+        ],
+      });
+      expect(updated.id, record.id);
+      expect(updated.contentText, record.contentText);
+      expect(updated.likedBy(7), true);
+    });
+  });
+
+  group('云端瞬间 · 项目接入', () {
+    test('工具箱有独立入口且放在娱乐计分之后', () {
+      final home = File(
+        'lib/features/toolbox_home/ui/toolbox_home_page.dart',
+      ).readAsStringSync();
+      expect(home, contains('moments_cloud_home_page.dart'));
+      expect(home, contains('const MomentsCloudHomePage()'));
+      expect(home, contains("title: '云端瞬间'"));
+      expect(home, contains('_buildMomentsCloudTile()'));
+      expect(home.indexOf('_buildScoreTile()'),
+          lessThan(home.indexOf('_buildMomentsCloudTile()')));
+    });
+
+    test('模块入口按域名、登录态自动选择页面', () {
+      final entry = File(
+        'lib/features/moments_cloud/ui/moments_cloud_home_page.dart',
+      ).readAsStringSync();
+      expect(entry, contains('MomentsCloudSetupPage(onDone: _refresh)'));
+      expect(entry, contains('MomentsCloudLoginPage(onDone: _refresh)'));
+      expect(entry, contains('MomentsCloudFeedPage(onSessionChanged: _refresh)'));
+    });
+
+    test('首次打开展示开源项目信息与部署说明', () {
+      final setup = File(
+        'lib/features/moments_cloud/ui/moments_cloud_setup_page.dart',
+      ).readAsStringSync();
+      expect(setup, contains('MomentsProjectInfoCard()'));
+      expect(setup, contains('你的服务域名'));
+      expect(setup, contains('查看完整部署教程'));
+      final widgets = File(
+        'lib/features/moments_cloud/ui/moments_cloud_widgets.dart',
+      ).readAsStringSync();
+      expect(widgets, contains('moments-workers'));
+      expect(widgets, contains('https://github.com/chengzhnag/moments-workers'));
+      expect(widgets, contains('https://m.952737.xyz'));
+      expect(widgets, contains('怎么开始用'));
+    });
+
+    test('API 路径与开源项目后端一致', () {
+      final api = File(
+        'lib/features/moments_cloud/data/moments_cloud_api.dart',
+      ).readAsStringSync();
+      for (final path in [
+        '/api/auth/login',
+        '/api/auth/init-admin',
+        '/api/auth/me',
+        '/api/records',
+        '/api/upload-file',
+      ]) {
+        expect(api, contains(path), reason: '缺少接口 $path');
+      }
+      expect(api, contains('Authorization'));
+      expect(api, contains('multipart/form-data; boundary='));
+    });
+
+    testWidgets('首次配置页与登录页可以正常渲染', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(home: MomentsCloudSetupPage(onDone: () {})),
+      );
+      expect(find.text('连接并继续'), findsOneWidget);
+      expect(find.text('moments-workers'), findsWidgets);
+
+      await tester.pumpWidget(
+        MaterialApp(home: MomentsCloudLoginPage(onDone: () {})),
+      );
+      expect(find.text('登录'), findsOneWidget);
+      expect(find.text('首次使用？初始化管理员'), findsOneWidget);
+    });
+
+    test('依赖与双端外链/选图权限已配置', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      expect(pubspec, contains('file_picker:'));
+      expect(pubspec, contains('url_launcher:'));
+      final manifest = File('android/app/src/main/AndroidManifest.xml')
+          .readAsStringSync();
+      expect(manifest, contains('android.intent.action.VIEW'));
+      final plist = File('ios/Runner/Info.plist').readAsStringSync();
+      expect(plist, contains('NSPhotoLibraryUsageDescription'));
+    });
+  });
+}

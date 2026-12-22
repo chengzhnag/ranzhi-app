@@ -447,6 +447,40 @@ class SecureStore {
     }
   }
 
+  // ---- 云端瞬间（moments-workers 客户端）----
+  // 域名不算机密，但和登录凭证一起放在系统保险箱里，统一管理、退出登录时一起清。
+  static const String _kMomentsDomain = 'moments_cloud_domain';
+  static const String _kMomentsToken = 'moments_cloud_token';
+  static const String _kMomentsUser = 'moments_cloud_user';
+
+  static Future<String?> readMomentsDomain() => _storage.read(key: _kMomentsDomain);
+
+  static Future<void> saveMomentsDomain(String domain) =>
+      _storage.write(key: _kMomentsDomain, value: domain);
+
+  static Future<String?> readMomentsToken() => _storage.read(key: _kMomentsToken);
+
+  static Future<void> saveMomentsToken(String token) =>
+      _storage.write(key: _kMomentsToken, value: token);
+
+  static Future<Map<String, dynamic>?> readMomentsUser() async {
+    final raw = await _storage.read(key: _kMomentsUser);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> saveMomentsUser(Map<String, dynamic> user) =>
+      _storage.write(key: _kMomentsUser, value: jsonEncode(user));
+
+  static Future<void> clearMomentsAuth() async {
+    await _storage.delete(key: _kMomentsToken);
+    await _storage.delete(key: _kMomentsUser);
+  }
+
   /// 生成安全随机字节（Random.secure 来自系统熵源，不可预测）。
   static Uint8List _randomBytes(int length) {
     final random = Random.secure();

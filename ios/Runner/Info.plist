@@ -47,5 +47,9 @@
 	<true/>
 	<key>NSFaceIDUsageDescription</key>
 	<string>使用面容 ID 快速解锁密码库</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>选择图片或视频发布到云端瞬间</string>
+	<key>NSCameraUsageDescription</key>
+	<string>拍摄照片发布到云端瞬间</string>
 </dict>
 </plist>

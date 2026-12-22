@@ -8,6 +8,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../../moments/data/moments_store.dart';
 import '../../moments/ui/moments_home_page.dart';
+import '../../moments_cloud/ui/moments_cloud_home_page.dart';
 import '../../travel_guides/data/guide_store.dart';
 import '../../cast/data/cast_store.dart';
 import '../../cast/ui/cast_home_page.dart';
@@ -23,7 +24,7 @@ import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部七个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分），等权重呈现，
+/// 全部八个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分、云端瞬间），等权重呈现，
 /// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
 /// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
@@ -268,6 +269,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _openMomentsCloud() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const MomentsCloudHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.of(context).padding.top;
@@ -331,7 +339,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
             ),
           ),
           const SizedBox(height: 10),
-          // 娱乐计分：第 7 个模块，与其它模块一致占半行（两列网格左格）。
+          // 娱乐计分（07）与云端瞬间（08）凑满第四行，两列网格。
           RzReveal(
             delayMs: 260,
             child: Row(
@@ -339,7 +347,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
               children: [
                 Expanded(child: _buildScoreTile()),
                 const SizedBox(width: 10),
-                const Expanded(child: SizedBox(height: 132)),
+                Expanded(child: _buildMomentsCloudTile()),
               ],
             ),
           ),
@@ -698,6 +706,20 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       statValue: 'LAN',
       statUnit: '实时同步',
       onTap: _openScoreBoard,
+    );
+  }
+
+  /// 云端瞬间：第 8 个模块，moments-workers 开源项目的手机客户端。
+  Widget _buildMomentsCloudTile() {
+    return _buildTile(
+      accent: AppTheme.chartPalette[1],
+      icon: Icons.cloud_queue_rounded,
+      index: '08',
+      title: '云端瞬间',
+      subtitle: '连上自建服务，记录分享瞬间',
+      statValue: 'WEB',
+      statUnit: '自建服务',
+      onTap: _openMomentsCloud,
     );
   }
 

@@ -1,0 +1,322 @@
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../../shared/theme.dart';
+
+/// 开源项目信息卡：让第一次打开模块的用户明白"这个模块要连什么、域名从哪来"。
+class MomentsProjectInfoCard extends StatefulWidget {
+  const MomentsProjectInfoCard({Key? key}) : super(key: key);
+
+  @override
+  State<MomentsProjectInfoCard> createState() => _MomentsProjectInfoCardState();
+}
+
+class _MomentsProjectInfoCardState extends State<MomentsProjectInfoCard> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [AppTheme.brandStart, AppTheme.brandEnd],
+                    ),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(Icons.auto_awesome_rounded,
+                      size: 19, color: Colors.white),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'moments-workers',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '免费开源的瞬间记录与分享项目',
+                        style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => setState(() => _expanded = !_expanded),
+                  child: Icon(
+                    _expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded,
+                    size: 20,
+                    color: AppTheme.muted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '它部署在你自己的 Cloudflare 账号里，数据由你掌控；这个模块只是它的手机客户端，'
+              '所以需要你先填好自己部署的地址才能使用。',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.6,
+                color: AppTheme.inkSoft,
+              ),
+            ),
+            if (_expanded) ...[
+              const SizedBox(height: 12),
+              _bullet('支持注册登录、管理员与普通用户权限'),
+              _bullet('图文视频记录、点赞评论、分页浏览'),
+              _bullet('Cloudflare KV + D1 免费存储，可备份到 Telegram'),
+              const SizedBox(height: 10),
+              Text(
+                '怎么开始用',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.ink,
+                ),
+              ),
+              const SizedBox(height: 6),
+              _bullet('① 克隆项目仓库（不要 fork，配置里有密钥）', indent: true),
+              _bullet('② 在 Cloudflare 建 KV 和 D1，按 README 建表并填好配置', indent: true),
+              _bullet('③ 部署 Worker，拿到形如 https://xxx.workers.dev 的域名', indent: true),
+              _bullet('④ 在下面填入这个域名，首次使用可初始化管理员账号', indent: true),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _linkButton(
+                    icon: Icons.code_rounded,
+                    label: 'GitHub 项目',
+                    url: 'https://github.com/chengzhnag/moments-workers',
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _linkButton(
+                    icon: Icons.public_rounded,
+                    label: '在线演示',
+                    url: 'https://m.952737.xyz',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bullet(String text, {bool indent = false}) {
+    return Padding(
+      padding: EdgeInsets.only(left: indent ? 10 : 0, top: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Container(
+              width: 4,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppTheme.primary,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 11.5, height: 1.5, color: AppTheme.inkSoft),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _linkButton({
+    required IconData icon,
+    required String label,
+    required String url,
+  }) {
+    return OutlinedButton.icon(
+      onPressed: () => openExternalUrl(url),
+      icon: Icon(icon, size: 15),
+      label: Text(
+        label,
+        style: const TextStyle(fontSize: 11.5),
+        overflow: TextOverflow.ellipsis,
+      ),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(0, 34),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        side: BorderSide(color: AppTheme.hairlineStrong),
+        primary: AppTheme.inkSoft,
+      ),
+    );
+  }
+}
+
+/// 用系统浏览器打开外链（开源项目主页 / 在线演示 / 视频文件）。
+Future<void> openExternalUrl(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return;
+  try {
+    await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    // 打不开就静默：页面不会因此崩溃，用户可手动复制地址。
+  }
+}
+
+/// 统一的主按钮样式（品牌渐变底 + 白字）。
+class MomentsPrimaryButton extends StatelessWidget {
+  final String label;
+  final bool loading;
+  final VoidCallback? onPressed;
+
+  const MomentsPrimaryButton({
+    Key? key,
+    required this.label,
+    this.loading = false,
+    this.onPressed,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 44,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [AppTheme.brandStart, AppTheme.brandEnd],
+          ),
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(13),
+            onTap: loading ? null : onPressed,
+            child: Center(
+              child: loading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 统一的输入框样式。
+class MomentsTextField extends StatelessWidget {
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final bool obscure;
+  final TextInputType keyboardType;
+  final int maxLines;
+
+  const MomentsTextField({
+    Key? key,
+    required this.controller,
+    required this.label,
+    required this.hint,
+    this.obscure = false,
+    this.keyboardType = TextInputType.text,
+    this.maxLines = 1,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.inkSoft,
+            ),
+          ),
+        ),
+        TextField(
+          controller: controller,
+          obscureText: obscure,
+          keyboardType: keyboardType,
+          maxLines: maxLines,
+          style: TextStyle(fontSize: 13, color: AppTheme.ink),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.faint),
+            filled: true,
+            fillColor: AppTheme.surface,
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: AppTheme.hairlineStrong),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: AppTheme.hairlineStrong),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: AppTheme.primary, width: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 把服务端可能返回的相对文件地址拼成完整 URL。
+String momentsMediaUrl(String baseUrl, String url) {
+  if (url.startsWith('http://') || url.startsWith('https://')) return url;
+  if (url.isEmpty) return '';
+  return '$baseUrl${url.startsWith('/') ? '' : '/'}$url';
+}

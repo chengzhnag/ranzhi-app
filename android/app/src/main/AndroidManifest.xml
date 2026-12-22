@@ -32,6 +32,18 @@
     <!-- 文件快传：传递中前台服务（息屏 / 切后台继续提供下载） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
 
+    <!-- 云端瞬间：从 App 内打开项目主页 / 在线演示 / 视频文件（Android 11+ 需要声明可查询的意图） -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="http"/>
+        </intent>
+    </queries>
+
     <!-- 自定义 Application 只保留原生未捕获异常的兜底日志（私有目录，不需要权限） -->
     <application
         android:label="然之"
