@@ -100,4 +100,14 @@ dependencies {
     implementation "androidx.camera:camera-camera2:$camerax_version"
     implementation "androidx.camera:camera-lifecycle:$camerax_version"
     implementation "androidx.camera:camera-view:$camerax_version"
+    // 显式引入完整 guava：既提供相机需要的 ListenableFuture，也满足 ExoPlayer 运行时。
+    implementation 'com.google.guava:guava:31.0.1-android'
+}
+
+// 云端瞬间引入 video_player(ExoPlayer) 后，其 guava 依赖与 CameraX 的
+// listenablefuture 空壳都提供 com.google.common.util.concurrent.ListenableFuture，
+// 造成 Duplicate class 或空壳无类导致 Kotlin 编译 MomentCameraActivity 失败。
+// 统一用完整 guava（它已含 ListenableFuture 且 API 兼容 CameraX），排除空壳。
+configurations.all {
+    exclude group: 'com.google.guava', module: 'listenablefuture'
 }
