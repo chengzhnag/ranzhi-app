@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data/moments_cloud_download.dart';
 import '../data/moments_cloud_models.dart';
 import '../../../shared/theme.dart';
+import 'moments_cloud_fullscreen.dart';
 
 /// 开源项目信息卡：让第一次打开模块的用户明白"这个模块要连什么、域名从哪来"。
 class MomentsProjectInfoCard extends StatefulWidget {
@@ -270,6 +272,7 @@ class MomentsTextField extends StatelessWidget {
   final int? minLines;
   final int? maxLines;
   final int? maxLength;
+  final EdgeInsetsGeometry? contentPadding;
 
   const MomentsTextField({
     Key? key,
@@ -282,6 +285,7 @@ class MomentsTextField extends StatelessWidget {
     this.minLines,
     this.maxLines = 1,
     this.maxLength,
+    this.contentPadding,
   }) : super(key: key);
 
   @override
@@ -320,7 +324,7 @@ class MomentsTextField extends StatelessWidget {
             hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.faint),
             filled: true,
             fillColor: AppTheme.surface,
-            contentPadding:
+            contentPadding: contentPadding ??
                 const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
@@ -659,10 +663,7 @@ class _MediaGrid extends StatelessWidget {
                 if (media.isVideo) {
                   onVideo(url);
                 } else if (url.isNotEmpty) {
-                  showDialog(
-                    context: context,
-                    builder: (_) => MomentsImagePreview(url: url),
-                  );
+                  openMomentsImagePreview(context, url);
                 }
               },
               child: ClipRRect(
@@ -708,23 +709,58 @@ class _MediaGrid extends StatelessWidget {
   }
 }
 
-/// 图片全屏预览（双指缩放）。
-class MomentsImagePreview extends StatelessWidget {
+/// 打开真正全屏的图片预览：隐藏系统状态栏、不预留顶部安全区，支持下载到相册。
+Future<void> openMomentsImagePreview(BuildContext context, String url) {
+  MomentsFullscreen.enter();
+  return Navigator.of(context).push<void>(
+    MomentsFullscreen.fadeRoute<void>(MomentsImagePreview(url: url)),
+  ).whenComplete(MomentsFullscreen.leave);
+}
+
+/// 图片全屏预览（双指缩放 + 下载到相册）。
+class MomentsImagePreview extends StatefulWidget {
   final String url;
 
   const MomentsImagePreview({Key? key, required this.url}) : super(key: key);
 
   @override
+  State<MomentsImagePreview> createState() => _MomentsImagePreviewState();
+}
+
+class _MomentsImagePreviewState extends State<MomentsImagePreview> {
+  bool _downloading = false;
+
+  Future<void> _download() async {
+    if (_downloading) return;
+    setState(() => _downloading = true);
+    try {
+      await MomentsCloudDownload.saveToGallery(widget.url, isVideo: false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已保存到相册')),
+        );
+      }
+    } on MomentsCloudDownloadException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.black,
-      insetPadding: EdgeInsets.zero,
+    return Material(
+      color: Colors.black,
       child: Stack(
         children: [
           Positioned.fill(
             child: InteractiveViewer(
               child: CachedNetworkImage(
-                imageUrl: url,
+                imageUrl: widget.url,
                 fit: BoxFit.contain,
                 fadeInDuration: const Duration(milliseconds: 160),
                 placeholder: (_, __) => const Center(
@@ -739,14 +775,139 @@ class MomentsImagePreview extends StatelessWidget {
             ),
           ),
           Positioned(
-            top: MediaQuery.of(context).padding.top + 8,
+            top: 12,
             right: 12,
-            child: IconButton(
-              icon: const Icon(Icons.close_rounded, color: Colors.white),
-              onPressed: () => Navigator.of(context).pop(),
+            child: Row(
+              children: [
+                _roundButton(
+                  // 状态栏已隐藏，按钮直接贴顶部，不再预留安全区。
+                  child: _downloading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded,
+                          color: Colors.white, size: 22),
+                  onTap: _downloading ? null : _download,
+                ),
+                const SizedBox(width: 8),
+                _roundButton(
+                  child: const Icon(Icons.close_rounded,
+                      color: Colors.white, size: 24),
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _roundButton({required Widget child, VoidCallback? onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: const BoxDecoration(
+          color: Colors.black45,
+          shape: BoxShape.circle,
+        ),
+        child: Center(child: child),
+      ),
+    );
+  }
+}
+
+/// 发布评论时的骨架占位：等待服务端返回期间先占住位置，列表不会突然跳动。
+class MomentsCommentSkeleton extends StatefulWidget {
+  const MomentsCommentSkeleton({Key? key}) : super(key: key);
+
+  @override
+  State<MomentsCommentSkeleton> createState() => _MomentsCommentSkeletonState();
+}
+
+class _MomentsCommentSkeletonState extends State<MomentsCommentSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, __) => Opacity(
+        opacity: 0.45 + 0.55 * _controller.value,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: AppTheme.hairlineStrong,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 62,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: AppTheme.hairlineStrong,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: AppTheme.hairlineStrong,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      width: 130,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: AppTheme.hairlineStrong,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

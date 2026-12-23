@@ -59,6 +59,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val FILESHARE_CHANNEL = "com.ranzhi.app/fileshare"
     private val COLLAGE_CHANNEL = "com.ranzhi.app/collage"
     private val SCORE_CHANNEL = "com.ranzhi.app/score"
+    private val MOMENTS_CLOUD_CHANNEL = "com.ranzhi.app/moments_cloud"
 
     private val REQ_EXPORT = 4201
     private val REQ_IMPORT = 4202
@@ -227,6 +228,102 @@ class MainActivity : FlutterFragmentActivity() {
         val score = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SCORE_CHANNEL)
         ScoreBridge.channel = score
         score.setMethodCallHandler { call, result -> handleScoreCall(call, result) }
+
+        val momentsCloud =
+            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MOMENTS_CLOUD_CHANNEL)
+        momentsCloud.setMethodCallHandler { call, result ->
+            handleMomentsCloudCall(call, result)
+        }
+    }
+
+    /** 云端瞬间：把从服务端下载好的图片/视频写入系统相册或影库。 */
+    private fun handleMomentsCloudCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "saveMedia" -> {
+                val path = call.argument<String>("path")
+                val name = call.argument<String>("displayName") ?: "moment"
+                val isVideo = call.argument<Boolean>("isVideo") == true
+                val mime = call.argument<String>("mimeType")
+                    ?: if (isVideo) "video/mp4" else "image/jpeg"
+                if (path.isNullOrBlank()) {
+                    result.error("BAD_ARGS", "缺少媒体文件", null)
+                    return
+                }
+                // Android 9 及以下写公共目录需要存储权限；Android 10+ 走 MediaStore 免权限。
+                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                    checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissions(
+                        arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                        REQ_COLLAGE_STORAGE,
+                    )
+                    result.error("NEED_PERMISSION", "请先授予存储权限后再试", null)
+                    return
+                }
+                try {
+                    result.success(saveMediaToGallery(path, name, mime, isVideo))
+                } catch (e: Throwable) {
+                    val msg = e.message?.takeIf { it.isNotBlank() } ?: "保存到相册失败"
+                    result.error("SAVE_FAILED", msg, null)
+                }
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    /** 通过 MediaStore 保存图片/视频：图片进 Pictures/然之瞬间，视频进 Movies/然之瞬间视频。 */
+    private fun saveMediaToGallery(
+        path: String,
+        displayName: String,
+        mimeType: String,
+        isVideo: Boolean,
+    ): String {
+        val source = File(path)
+        if (!source.exists()) throw IllegalStateException("媒体文件不存在")
+        val folder = if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
+        val subDir = if (isVideo) "然之瞬间视频" else "然之瞬间"
+        val collection = if (isVideo) {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/$subDir")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            } else {
+                @Suppress("DEPRECATION")
+                val publicDir = Environment.getExternalStoragePublicDirectory(folder)
+                val dir = File(publicDir, subDir)
+                dir.mkdirs()
+                @Suppress("DEPRECATION")
+                put(MediaStore.MediaColumns.DATA, File(dir, displayName).absolutePath)
+            }
+        }
+        val resolver = contentResolver
+        val uri = resolver.insert(collection, values)
+            ?: throw IllegalStateException("无法创建媒体条目，请检查相册写入权限")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                source.inputStream().use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("无法写入媒体文件")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val done = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(uri, done, null, null)
+            }
+        } catch (e: Throwable) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+            throw e
+        }
+        return uri.toString()
     }
 
     /** 多人计分：房主 App 侧通道（开服务 / 开始 / 改分 / 改名 / 结束）。 */

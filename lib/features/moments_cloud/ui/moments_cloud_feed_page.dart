@@ -6,6 +6,7 @@ import '../data/moments_cloud_api.dart';
 import '../data/moments_cloud_models.dart';
 import '../data/moments_cloud_store.dart';
 import 'moments_cloud_compose_page.dart';
+import 'moments_cloud_fullscreen.dart';
 import 'moments_cloud_settings_page.dart';
 import 'moments_cloud_video_page.dart';
 import 'moments_cloud_widgets.dart';
@@ -280,9 +281,7 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
       onLike: () => _toggleLike(record),
       onComment: () => _openComments(record),
       onOpenVideo: (url) => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => MomentsVideoPage(url: url),
-        ),
+        MomentsFullscreen.fadeRoute<void>(MomentsVideoPage(url: url)),
       ),
       onDelete: _user?.isAdmin == true ? () => _confirmDelete(record) : null,
     );
@@ -380,7 +379,9 @@ class MomentsCommentsSheet extends StatefulWidget {
 class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
   final TextEditingController _input = TextEditingController();
   late MomentRecord _record;
-  bool _busy = false;
+  // 发送与删除各自独立：发评论时显示骨架占位，删评论时只让对应那条的删除按钮转圈。
+  bool _sending = false;
+  dynamic _deletingId;
 
   MomentsCloudStore get _store => MomentsCloudStore.instance;
 
@@ -396,10 +397,17 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
     super.dispose();
   }
 
-  Future<void> _save(Map<String, dynamic> extra) async {
+  Future<void> _save(
+    Map<String, dynamic> extra, {
+    bool sending = false,
+    dynamic deletingId,
+  }) async {
     final api = _store.api;
     if (api == null) return;
-    setState(() => _busy = true);
+    setState(() {
+      if (sending) _sending = true;
+      if (deletingId != null) _deletingId = deletingId;
+    });
     try {
       final updated = await api.updateExtraData(_record.id, extra);
       if (mounted) {
@@ -415,11 +423,19 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          if (sending) _sending = false;
+          if (deletingId != null && _deletingId == deletingId) {
+            _deletingId = null;
+          }
+        });
+      }
     }
   }
 
   Future<void> _send() async {
+    if (_sending) return;
     final text = _input.text.trim();
     final user = _store.user;
     if (text.isEmpty || user == null) return;
@@ -435,10 +451,11 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
     });
     extra['comments'] = comments;
     _input.clear();
-    await _save(extra);
+    await _save(extra, sending: true);
   }
 
   Future<void> _delete(MomentComment comment) async {
+    if (_deletingId != null || _sending) return;
     final user = _store.user;
     if (user == null) return;
     if (comment.userId != user.id && !user.isAdmin) return;
@@ -448,7 +465,7 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
         .map((c) => c.toJson())
         .toList();
     extra['comments'] = comments;
-    await _save(extra);
+    await _save(extra, deletingId: comment.id);
   }
 
   @override
@@ -456,13 +473,14 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
     final comments = _record.comments;
     final mq = MediaQuery.of(context);
     final keyboard = mq.viewInsets.bottom;
-    // 键盘弹起时按「屏幕剩余可见高度」计算抽屉高度，避免抽屉顶得太高、
-    // 评论列表和输入框被挤到屏幕外；收起键盘时仍保持原来的 68% 高度。
-    final sheetHeight =
-        (mq.size.height - keyboard) * (keyboard > 0 ? 0.62 : 0.68);
+    // 始终按「屏幕可见高度」用同一比例计算，配合 AnimatedContainer 过渡，
+    // 键盘收起时高度平滑回落，不再因为比例切换而「跳一下」。
+    final sheetHeight = (mq.size.height - keyboard) * 0.66;
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
-      child: SizedBox(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
         height: sheetHeight,
         child: Column(
           children: [
@@ -487,7 +505,7 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
               ),
             ),
             Expanded(
-              child: comments.isEmpty
+              child: comments.isEmpty && !_sending
                   ? const RzEmptyState(
                       icon: Icons.chat_bubble_outline_rounded,
                       title: '还没有评论',
@@ -495,8 +513,11 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      itemCount: comments.length,
+                      itemCount: comments.length + (_sending ? 1 : 0),
                       itemBuilder: (context, index) {
+                        if (index == comments.length) {
+                          return const MomentsCommentSkeleton();
+                        }
                         final c = comments[index];
                         final user = _store.user;
                         final canDelete = user != null &&
@@ -539,11 +560,25 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
                                 ),
                               ),
                               if (canDelete)
-                                IconButton(
-                                  icon: Icon(Icons.delete_outline_rounded,
-                                      size: 17, color: AppTheme.faint),
-                                  onPressed: _busy ? null : () => _delete(c),
-                                ),
+                                _deletingId != null && _deletingId == c.id
+                                    ? Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: SizedBox(
+                                          width: 17,
+                                          height: 17,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: AppTheme.faint,
+                                          ),
+                                        ),
+                                      )
+                                    : IconButton(
+                                        icon: Icon(Icons.delete_outline_rounded,
+                                            size: 17, color: AppTheme.faint),
+                                        onPressed: _deletingId != null || _sending
+                                            ? null
+                                            : () => _delete(c),
+                                      ),
                             ],
                           ),
                         );
@@ -581,7 +616,7 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
                   MomentsPrimaryButton(
                     label: '发送',
                     compact: true,
-                    loading: _busy,
+                    loading: _sending,
                     onPressed: _send,
                   ),
                 ],

@@ -258,7 +258,7 @@ void main() {
       ).readAsStringSync();
       expect(compose, contains('TextInputType.multiline'));
       expect(compose, contains('TextInputAction.newline'));
-      expect(compose, contains('minLines: 4'));
+      expect(compose, contains('minLines: 8'));
       expect(compose, contains('maxLines: null'));
 
       final widgets = File(
@@ -305,6 +305,85 @@ void main() {
       expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
       await tester.tap(find.byIcon(Icons.delete_outline_rounded));
       expect(deleted, true);
+    });
+
+    test('图片视频预览真正全屏、带下载按钮且关闭不闪跳', () {
+      final widgets = File(
+        'lib/features/moments_cloud/ui/moments_cloud_widgets.dart',
+      ).readAsStringSync();
+      expect(widgets, contains('openMomentsImagePreview'));
+      expect(widgets, contains('Icons.download_rounded'));
+      expect(widgets, contains('MomentsCloudDownload.saveToGallery'));
+      expect(widgets, isNot(contains('Dialog(')),
+          reason: '图片预览不再用 Dialog，避免预留状态栏');
+      expect(widgets, isNot(contains('MediaQuery.of(context).padding.top')),
+          reason: '全屏预览不应给关闭按钮预留状态栏高度');
+
+      final video = File(
+        'lib/features/moments_cloud/ui/moments_cloud_video_page.dart',
+      ).readAsStringSync();
+      expect(video, contains('Icons.download_rounded'));
+      expect(video, contains('MomentsCloudDownload.saveToGallery'));
+      expect(video, contains('MomentsFullscreen.enter()'));
+      expect(video, contains('MomentsFullscreen.leave()'));
+
+      final fullscreen = File(
+        'lib/features/moments_cloud/ui/moments_cloud_fullscreen.dart',
+      ).readAsStringSync();
+      expect(fullscreen, contains('SystemUiMode.immersiveSticky'));
+      expect(fullscreen, contains('FadeTransition'),
+          reason: '淡入淡出转场避免从左侧闪一下');
+      expect(fullscreen, contains('Duration(milliseconds: 320)'),
+          reason: '退出动画结束后再恢复系统栏');
+
+      final feed = File(
+        'lib/features/moments_cloud/ui/moments_cloud_feed_page.dart',
+      ).readAsStringSync();
+      expect(feed, contains('MomentsFullscreen.fadeRoute'));
+    });
+
+    test('下载能力已打通原生相册保存', () {
+      final dart = File(
+        'lib/features/moments_cloud/data/moments_cloud_download.dart',
+      ).readAsStringSync();
+      expect(dart, contains("MethodChannel('com.ranzhi.app/moments_cloud')"));
+      expect(dart, contains("invokeMethod<void>('saveMedia'"));
+      final main = File(
+        'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/MainActivity.kt',
+      ).readAsStringSync();
+      expect(main, contains('MOMENTS_CLOUD_CHANNEL'));
+      expect(main, contains('saveMediaToGallery'));
+      expect(main, contains('MediaStore.Video.Media.EXTERNAL_CONTENT_URI'));
+    });
+
+    test('评论骨架占位与发送/删除独立 loading', () {
+      final compose = File(
+        'lib/features/moments_cloud/ui/moments_cloud_compose_page.dart',
+      ).readAsStringSync();
+      expect(compose, contains('minLines: 8'), reason: '发布内容区起始高度更大');
+      final widgets = File(
+        'lib/features/moments_cloud/ui/moments_cloud_widgets.dart',
+      ).readAsStringSync();
+      expect(widgets, contains('class MomentsCommentSkeleton'));
+      final feed = File(
+        'lib/features/moments_cloud/ui/moments_cloud_feed_page.dart',
+      ).readAsStringSync();
+      expect(feed, contains('bool _sending = false;'));
+      expect(feed, contains('dynamic _deletingId;'));
+      expect(feed, contains('const MomentsCommentSkeleton()'));
+      expect(feed, contains('loading: _sending'));
+      expect(feed, contains('AnimatedContainer'),
+          reason: '键盘收起时抽屉高度平滑过渡');
+      expect(feed, isNot(contains('keyboard > 0 ?')),
+          reason: '不再按键盘状态切换高度比例，避免收起时跳一下');
+    });
+
+    testWidgets('评论骨架占位可以正常渲染', (tester) async {
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(body: MomentsCommentSkeleton()),
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(MomentsCommentSkeleton), findsOneWidget);
     });
   });
 }

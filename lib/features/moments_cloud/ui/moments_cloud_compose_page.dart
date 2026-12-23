@@ -145,7 +145,7 @@ class _MomentsCloudComposePageState extends State<MomentsCloudComposePage> {
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
           Container(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: AppTheme.surface,
               borderRadius: BorderRadius.circular(16),
@@ -158,12 +158,14 @@ class _MomentsCloudComposePageState extends State<MomentsCloudComposePage> {
                   controller: _text,
                   label: '内容',
                   hint: '分享你的瞬间…（最多 500 字，可换行）',
-                  // 多行输入 + 回车换行，输入区随行数自动增高。
+                  // 多行输入 + 回车换行；起始给足 8 行高度，输入区随内容继续增高。
                   keyboardType: TextInputType.multiline,
                   textInputAction: TextInputAction.newline,
-                  minLines: 4,
+                  minLines: 8,
                   maxLines: null,
                   maxLength: 500,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
                 ),
                 const SizedBox(height: 4),
                 Align(

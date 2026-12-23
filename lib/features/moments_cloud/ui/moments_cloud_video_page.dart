@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
-/// App 内视频播放页：不再跳系统浏览器，全屏播放、点击显隐控制条。
+import '../data/moments_cloud_download.dart';
+import 'moments_cloud_fullscreen.dart';
+
+/// App 内视频播放页：不再跳系统浏览器，全屏播放、点击显隐控制条、支持下载到相册。
 ///
 /// 服务端文件接口是公开的（无需登录），这里直接用完整 URL 初始化控制器。
 /// 页面退出时释放控制器，避免占用解码资源。
@@ -20,12 +22,13 @@ class _MomentsVideoPageState extends State<MomentsVideoPage> {
   bool _initializing = true;
   bool _failed = false;
   bool _showControls = true;
+  bool _downloading = false;
 
   @override
   void initState() {
     super.initState();
     // 进入全屏播放，隐藏系统状态栏，观感更沉浸。
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    MomentsFullscreen.enter();
     _init();
   }
 
@@ -49,12 +52,30 @@ class _MomentsVideoPageState extends State<MomentsVideoPage> {
   @override
   void dispose() {
     _controller?.dispose();
-    // 离开播放器恢复系统状态栏。
-    SystemChrome.setEnabledSystemUIMode(
-      SystemUiMode.edgeToEdge,
-      overlays: SystemUiOverlay.values,
-    );
+    // 离开播放器后延迟恢复系统栏，避免关闭瞬间画面闪跳。
+    MomentsFullscreen.leave();
     super.dispose();
+  }
+
+  Future<void> _download() async {
+    if (_downloading) return;
+    setState(() => _downloading = true);
+    try {
+      await MomentsCloudDownload.saveToGallery(widget.url, isVideo: true);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已保存到相册')),
+        );
+      }
+    } on MomentsCloudDownloadException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
   }
 
   void _togglePlay() {
@@ -73,6 +94,22 @@ class _MomentsVideoPageState extends State<MomentsVideoPage> {
     final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
     final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$m:$s';
+  }
+
+  Widget _roundButton({required Widget child, VoidCallback? onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(22),
+      child: Container(
+        width: 44,
+        height: 44,
+        decoration: const BoxDecoration(
+          color: Colors.black45,
+          shape: BoxShape.circle,
+        ),
+        child: Center(child: child),
+      ),
+    );
   }
 
   @override
@@ -103,15 +140,34 @@ class _MomentsVideoPageState extends State<MomentsVideoPage> {
               ),
             ),
           ),
-          // 顶部关闭按钮。
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: IconButton(
-                icon: const Icon(Icons.close_rounded,
-                    color: Colors.white, size: 26),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
+          // 顶部关闭 / 下载按钮：状态栏已隐藏，直接贴顶部，不预留安全区。
+          Positioned(
+            top: 12,
+            left: 12,
+            right: 12,
+            child: Row(
+              children: [
+                _roundButton(
+                  child: const Icon(Icons.close_rounded,
+                      color: Colors.white, size: 24),
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+                const Spacer(),
+                _roundButton(
+                  child: _downloading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.download_rounded,
+                          color: Colors.white, size: 22),
+                  onTap: _downloading ? null : _download,
+                ),
+              ],
             ),
           ),
           // 底部控制条：播放/暂停 + 进度 + 时间。
