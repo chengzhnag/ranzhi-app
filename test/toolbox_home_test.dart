@@ -184,6 +184,23 @@ void main() {
       tester.getCenter(find.text('时光记')).dx,
       lessThan(tester.getCenter(find.text('行迹攻略')).dx),
     );
+
+    // 长按整行并纵向拖动：不能再出现「必须横滑才能触发拖拽」的问题。
+    await tester.tap(find.text('排序'));
+    await tester.pumpAndSettle();
+    final rowText = find.descendant(
+      of: find.byType(ReorderableListView),
+      matching: find.text('时光记'),
+    );
+    final gesture = await tester.startGesture(tester.getCenter(rowText));
+    await tester.pump(const Duration(milliseconds: 650));
+    await gesture.moveBy(const Offset(0, 130));
+    await tester.pump(const Duration(milliseconds: 50));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(HomeOrderStore.instance.order.first, isNot('moments'));
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
 

@@ -1131,7 +1131,7 @@ class _HomeOrderSheetState extends State<_HomeOrderSheet> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  '拖动左侧手柄排序，或点右侧箭头上下移动',
+                  '长按整行拖动排序，或点右侧箭头上下移动',
                   style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
                 ),
               ],
@@ -1187,20 +1187,23 @@ class _HomeOrderSheetState extends State<_HomeOrderSheet> {
 
   Widget _buildOrderRow(String id, int index) {
     final meta = _kOrderItems.firstWhere((e) => e.id == id);
-    return Container(
+    // 整行用长按识别器：长按后优先于列表纵向滚动手势，按住即可上下拖动；
+    // 若只在小手柄上用 Immediate 识别器，纵向拖动会被滚动手势抢走，
+    // 必须横滑才能触发（用户遇到的「长按右滑才能拖」）。
+    return ReorderableDelayedDragStartListener(
       key: ValueKey<String>(id),
-      height: 54,
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceAlt,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppTheme.hairline),
-      ),
-      child: Row(
-        children: [
-          ReorderableDragStartListener(
-            index: index,
-            child: Padding(
+      index: index,
+      child: Container(
+        height: 54,
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceAlt,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppTheme.hairline),
+        ),
+        child: Row(
+          children: [
+            Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
               child: Icon(
                 Icons.drag_indicator_rounded,
@@ -1208,50 +1211,53 @@ class _HomeOrderSheetState extends State<_HomeOrderSheet> {
                 color: AppTheme.faint,
               ),
             ),
-          ),
-          Container(
-            width: 32,
-            height: 32,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppTheme.primaryWash,
-              borderRadius: BorderRadius.circular(9),
+            Container(
+              width: 32,
+              height: 32,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppTheme.primaryWash,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: Icon(meta.icon, size: 16, color: AppTheme.primary),
             ),
-            child: Icon(meta.icon, size: 16, color: AppTheme.primary),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              meta.label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.ink,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                meta.label,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.ink,
+                ),
               ),
             ),
-          ),
-          IconButton(
-            tooltip: '上移${meta.label}',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.keyboard_arrow_up_rounded,
-              size: 20,
-              color: index == 0 ? AppTheme.faint : AppTheme.muted,
+            IconButton(
+              tooltip: '上移${meta.label}',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.keyboard_arrow_up_rounded,
+                size: 20,
+                color: index == 0 ? AppTheme.faint : AppTheme.muted,
+              ),
+              onPressed: index == 0 ? null : () => _move(index, index - 1),
             ),
-            onPressed: index == 0 ? null : () => _move(index, index - 1),
-          ),
-          IconButton(
-            tooltip: '下移${meta.label}',
-            visualDensity: VisualDensity.compact,
-            icon: Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 20,
-              color: index == _order.length - 1 ? AppTheme.faint : AppTheme.muted,
+            IconButton(
+              tooltip: '下移${meta.label}',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 20,
+                color: index == _order.length - 1
+                    ? AppTheme.faint
+                    : AppTheme.muted,
+              ),
+              onPressed: index == _order.length - 1
+                  ? null
+                  : () => _move(index, index + 1),
             ),
-            onPressed:
-                index == _order.length - 1 ? null : () => _move(index, index + 1),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
