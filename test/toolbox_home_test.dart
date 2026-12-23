@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
 import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
 
@@ -92,11 +93,98 @@ void main() {
     );
     expect(find.text('05'), findsOneWidget);
     expect(find.text('06'), findsOneWidget);
-    expect(find.text('07'), findsNWidgets(2));
+    expect(find.text('07'), findsOneWidget);
+    expect(find.text('08'), findsNWidgets(2));
+    expect(find.text('排序'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
+  });
+
+  testWidgets('首页模块可调整顺序并恢复默认', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const secureChannel =
+        MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+    final box = <String, String>{};
+    messenger.setMockMethodCallHandler(secureChannel, (call) async {
+      final args = call.arguments as Map<dynamic, dynamic>?;
+      final key = args?['key'] as String?;
+      switch (call.method) {
+        case 'read':
+          return key == null ? null : box[key];
+        case 'write':
+          if (key != null) box[key] = (args?['value'] ?? '').toString();
+          return null;
+        case 'delete':
+          if (key != null) box.remove(key);
+          return null;
+        default:
+          return null;
+      }
+    });
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => throw PlatformException(code: 'unavailable'),
+    );
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('com.ranzhi.app/cast'),
+      (call) async => true,
+    );
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(secureChannel, null);
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        null,
+      );
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('com.ranzhi.app/cast'),
+        null,
+      );
+    });
+
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await HomeOrderStore.instance.reset();
+    await tester.pumpWidget(
+      MaterialApp(theme: AppTheme.light, home: const ToolboxHomePage()),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.text('时光记')).dx,
+      lessThan(tester.getCenter(find.text('行迹攻略')).dx),
+    );
+
+    await tester.tap(find.text('排序'));
+    await tester.pumpAndSettle();
+    expect(find.text('调整模块顺序'), findsOneWidget);
+    await tester.tap(find.byTooltip('下移时光记'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+
+    expect(HomeOrderStore.instance.order.first, 'guides');
+    expect(box['home_module_order'], startsWith('guides,moments'));
+    expect(
+      tester.getCenter(find.text('行迹攻略')).dx,
+      lessThan(tester.getCenter(find.text('时光记')).dx),
+    );
+
+    await tester.tap(find.text('排序'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('恢复默认'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(HomeOrderStore.instance.order.first, 'moments');
+    expect(
+      tester.getCenter(find.text('时光记')).dx,
+      lessThan(tester.getCenter(find.text('行迹攻略')).dx),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   test('启动图标使用品牌资源名，避免系统沿用旧缓存图标', () {

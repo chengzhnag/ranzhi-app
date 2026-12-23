@@ -6,6 +6,7 @@ import '../../../core/storage/vault_database.dart';
 import '../../../core/utils/app_lock_watcher.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
+import '../data/home_order_store.dart';
 import '../../moments/data/moments_store.dart';
 import '../../moments/ui/moments_home_page.dart';
 import '../../moments_cloud/ui/moments_cloud_home_page.dart';
@@ -36,6 +37,7 @@ class ToolboxHomePage extends StatefulWidget {
 }
 
 class _ToolboxHomePageState extends State<ToolboxHomePage> {
+  final HomeOrderStore _orderStore = HomeOrderStore.instance;
   VaultRepository? _repo;
   int? _count;
 
@@ -54,6 +56,9 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _loadMoments();
     _loadGuides();
     _loadCast();
+    _orderStore.ensureLoaded().then((_) {
+      if (mounted) setState(() {});
+    });
     // 自动锁定（切后台超时）会在任意页面触发，这里同步清掉首页的会话状态。
     Session.lockTick.addListener(_onLocked);
     // 从密码库列表回到首页（含解锁后直接进入列表再返回）时刷新记录数。
@@ -288,69 +293,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
           const SizedBox(height: 16),
           RzReveal(delayMs: 80, child: _buildSectionHeader()),
           const SizedBox(height: 10),
-          RzReveal(
-            delayMs: 130,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: AnimatedBuilder(
-                    animation: MomentsStore.instance,
-                    builder: (context, _) => _buildMomentsTile(),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: AnimatedBuilder(
-                    animation: TravelGuideStore.instance,
-                    builder: (context, _) => _buildGuidesTile(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          RzReveal(
-            delayMs: 175,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: AnimatedBuilder(
-                    animation: CastStore.instance,
-                    builder: (context, _) => _buildCastTile(),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: _buildVaultTile()),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          RzReveal(
-            delayMs: 220,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _buildFileShareTile()),
-                const SizedBox(width: 10),
-                Expanded(child: _buildPhotoCollageTile()),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          // 娱乐计分（07）与云端瞬间（08）凑满第四行，两列网格。
-          RzReveal(
-            delayMs: 260,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _buildScoreTile()),
-                const SizedBox(width: 10),
-                Expanded(child: _buildMomentsCloudTile()),
-              ],
-            ),
-          ),
+          _buildModuleGrid(),
         ],
       ),
     );
@@ -581,7 +524,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '07',
+                '08',
                 style: TextStyle(
                   fontFamily: AppTheme.mono,
                   fontSize: 7,
@@ -589,6 +532,30 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                   color: AppTheme.primary,
                   height: 1.2,
                   letterSpacing: 0.4,
+                ),
+              ),
+            ),
+            const Spacer(),
+            InkWell(
+              onTap: _openOrderSheet,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.reorder_rounded,
+                        size: 14, color: AppTheme.muted),
+                    const SizedBox(width: 4),
+                    Text(
+                      '排序',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -600,16 +567,103 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     );
   }
 
+  /// 按保存的顺序两列排布模块；卡片右上角编号随展示位置重新编号，
+  /// 让调整后的网格始终保持 01、02… 的整齐顺序。
+  Widget _buildModuleGrid() {
+    final ids = _orderStore.order;
+    final rows = <Widget>[];
+    for (int i = 0; i < ids.length; i += 2) {
+      final left = ids[i];
+      final right = i + 1 < ids.length ? ids[i + 1] : null;
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(top: rows.isEmpty ? 0 : 10),
+          child: RzReveal(
+            delayMs: 130 + (i ~/ 2) * 45,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: _tileFor(left, i + 1)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: right != null
+                      ? _tileFor(right, i + 2)
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
+    );
+  }
+
+  Widget _tileFor(String id, int position) {
+    final index = position.toString().padLeft(2, '0');
+    switch (id) {
+      case 'moments':
+        return AnimatedBuilder(
+          animation: MomentsStore.instance,
+          builder: (_, __) => _buildMomentsTile(index: index),
+        );
+      case 'guides':
+        return AnimatedBuilder(
+          animation: TravelGuideStore.instance,
+          builder: (_, __) => _buildGuidesTile(index: index),
+        );
+      case 'cast':
+        return AnimatedBuilder(
+          animation: CastStore.instance,
+          builder: (_, __) => _buildCastTile(index: index),
+        );
+      case 'vault':
+        return _buildVaultTile(index: index);
+      case 'file_share':
+        return _buildFileShareTile(index: index);
+      case 'photo_collage':
+        return _buildPhotoCollageTile(index: index);
+      case 'score':
+        return _buildScoreTile(index: index);
+      case 'moments_cloud':
+        return _buildMomentsCloudTile(index: index);
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  Future<void> _openOrderSheet() async {
+    await _orderStore.ensureLoaded();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppTheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _HomeOrderSheet(
+        initialOrder: _orderStore.order,
+        onOrderChanged: (next) async {
+          await _orderStore.saveOrder(next);
+          if (mounted) setState(() {});
+        },
+      ),
+    );
+  }
+
   // ── 模块卡片 ──────────────────────────────────────────────────────────
 
   /// 时光记：2×2 网格卡。
-  Widget _buildMomentsTile() {
+  Widget _buildMomentsTile({required String index}) {
     final store = MomentsStore.instance;
     final themeCount = store.loaded ? store.themes.length : 0;
     return _buildTile(
       accent: AppTheme.primary,
       icon: Icons.photo_camera_back_outlined,
-      index: '01',
+      index: index,
       title: '时光记',
       subtitle: '拍下变化，照片留本机',
       statValue: '$themeCount',
@@ -619,13 +673,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   /// 行迹攻略：2×2 网格卡。
-  Widget _buildGuidesTile() {
+  Widget _buildGuidesTile({required String index}) {
     final store = TravelGuideStore.instance;
     final count = store.loaded ? store.guides.length : 0;
     return _buildTile(
       accent: AppTheme.chartPalette[2],
       icon: Icons.map_outlined,
-      index: '02',
+      index: index,
       title: '行迹攻略',
       subtitle: '粘贴攻略，点选景点',
       statValue: '$count',
@@ -635,14 +689,14 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   /// 投屏排播：2×2 网格卡。
-  Widget _buildCastTile() {
+  Widget _buildCastTile({required String index}) {
     final store = CastStore.instance;
     final videoCount = store.loaded ? store.videos.length : 0;
     final adCount = store.loaded ? store.ads.length : 0;
     return _buildTile(
       accent: AppTheme.chartPalette[1],
       icon: Icons.cast_connected_rounded,
-      index: '03',
+      index: index,
       title: '投屏排播',
       subtitle:
           videoCount > 0 ? '$videoCount 个视频 · $adCount 条广告' : '多视频连播，自动插广告',
@@ -653,12 +707,12 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   /// 密码库：2×2 网格卡，与其他模块一致的样式，不展示任何未解锁状态。
-  Widget _buildVaultTile() {
+  Widget _buildVaultTile({required String index}) {
     final count = _count;
     return _buildTile(
       accent: AppTheme.chartPalette[3],
       icon: Icons.key_rounded,
-      index: '04',
+      index: index,
       title: '密码库',
       subtitle: '本地加密，点开查看',
       statValue: count != null ? '$count' : '—',
@@ -668,11 +722,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   /// 文件快传：2×2 网格卡（第 5 个模块，与前面卡片同宽）。
-  Widget _buildFileShareTile() {
+  Widget _buildFileShareTile({required String index}) {
     return _buildTile(
       accent: AppTheme.chartPalette[4],
       icon: Icons.swap_horiz_rounded,
-      index: '05',
+      index: index,
       title: '文件快传',
       subtitle: '选文件开服务，局域网下载',
       statValue: 'Wi-Fi',
@@ -682,11 +736,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   /// 拼图工坊：第 6 个模块，补到第三行右格，凑满 2×3 网格。
-  Widget _buildPhotoCollageTile() {
+  Widget _buildPhotoCollageTile({required String index}) {
     return _buildTile(
       accent: AppTheme.chartPalette[5],
       icon: Icons.auto_awesome_rounded,
-      index: '06',
+      index: index,
       title: '拼图工坊',
       subtitle: '多图拼接，九宫格长图',
       statValue: '8',
@@ -696,11 +750,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   /// 娱乐计分：第 7 个模块，与其它模块同款的半宽标准卡。
-  Widget _buildScoreTile() {
+  Widget _buildScoreTile({required String index}) {
     return _buildTile(
       accent: AppTheme.chartPalette[3],
       icon: Icons.scoreboard_rounded,
-      index: '07',
+      index: index,
       title: '娱乐计分',
       subtitle: '同一 Wi-Fi 扫码实时计分',
       statValue: 'LAN',
@@ -710,11 +764,11 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   }
 
   /// 云端瞬间：第 8 个模块，moments-workers 开源项目的手机客户端。
-  Widget _buildMomentsCloudTile() {
+  Widget _buildMomentsCloudTile({required String index}) {
     return _buildTile(
       accent: AppTheme.chartPalette[1],
       icon: Icons.cloud_queue_rounded,
-      index: '08',
+      index: index,
       title: '云端瞬间',
       subtitle: '连上自建服务，记录分享瞬间',
       statValue: 'WEB',
@@ -983,6 +1037,221 @@ class _PressTileState extends State<_PressTile> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _OrderItem {
+  final String id;
+  final String label;
+  final IconData icon;
+  const _OrderItem(this.id, this.label, this.icon);
+}
+
+const _kOrderItems = <_OrderItem>[
+  _OrderItem('moments', '时光记', Icons.photo_camera_back_outlined),
+  _OrderItem('guides', '行迹攻略', Icons.map_outlined),
+  _OrderItem('cast', '投屏排播', Icons.cast_connected_rounded),
+  _OrderItem('vault', '密码库', Icons.key_rounded),
+  _OrderItem('file_share', '文件快传', Icons.swap_horiz_rounded),
+  _OrderItem('photo_collage', '拼图工坊', Icons.auto_awesome_rounded),
+  _OrderItem('score', '娱乐计分', Icons.scoreboard_rounded),
+  _OrderItem('moments_cloud', '云端瞬间', Icons.cloud_queue_rounded),
+];
+
+/// 首页模块排序抽屉：拖动排序，或用右侧上下箭头微调；改动即时保存并生效。
+class _HomeOrderSheet extends StatefulWidget {
+  final List<String> initialOrder;
+  final ValueChanged<List<String>> onOrderChanged;
+
+  const _HomeOrderSheet({
+    Key? key,
+    required this.initialOrder,
+    required this.onOrderChanged,
+  }) : super(key: key);
+
+  @override
+  State<_HomeOrderSheet> createState() => _HomeOrderSheetState();
+}
+
+class _HomeOrderSheetState extends State<_HomeOrderSheet> {
+  late List<String> _order;
+
+  @override
+  void initState() {
+    super.initState();
+    _order = List<String>.from(widget.initialOrder);
+  }
+
+  void _apply(List<String> next) {
+    setState(() => _order = next);
+    widget.onOrderChanged(_order);
+  }
+
+  void _move(int from, int to) {
+    if (to < 0 || to >= _order.length) return;
+    final next = List<String>.from(_order);
+    final item = next.removeAt(from);
+    next.insert(to, item);
+    _apply(next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).padding.bottom;
+    return SizedBox(
+      height: MediaQuery.of(context).size.height * 0.75,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 10),
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppTheme.hairlineStrong,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '调整模块顺序',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ink,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '拖动左侧手柄排序，或点右侧箭头上下移动',
+                  style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ReorderableListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              itemCount: _order.length,
+              buildDefaultDragHandles: false,
+              onReorder: (oldIndex, newIndex) {
+                if (newIndex > oldIndex) newIndex -= 1;
+                final next = List<String>.from(_order);
+                final item = next.removeAt(oldIndex);
+                next.insert(newIndex, item);
+                _apply(next);
+              },
+              itemBuilder: (_, index) => _buildOrderRow(_order[index], index),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, bottom + 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(44),
+                      primary: AppTheme.inkSoft,
+                      side: BorderSide(color: AppTheme.hairlineStrong),
+                    ),
+                    onPressed: () => _apply(HomeOrderStore.defaultOrder),
+                    child: const Text('恢复默认'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(44),
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('完成'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOrderRow(String id, int index) {
+    final meta = _kOrderItems.firstWhere((e) => e.id == id);
+    return Container(
+      key: ValueKey<String>(id),
+      height: 54,
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceAlt,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: Row(
+        children: [
+          ReorderableDragStartListener(
+            index: index,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Icon(
+                Icons.drag_indicator_rounded,
+                size: 18,
+                color: AppTheme.faint,
+              ),
+            ),
+          ),
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: AppTheme.primaryWash,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(meta.icon, size: 16, color: AppTheme.primary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              meta.label,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.ink,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: '上移${meta.label}',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.keyboard_arrow_up_rounded,
+              size: 20,
+              color: index == 0 ? AppTheme.faint : AppTheme.muted,
+            ),
+            onPressed: index == 0 ? null : () => _move(index, index - 1),
+          ),
+          IconButton(
+            tooltip: '下移${meta.label}',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              size: 20,
+              color: index == _order.length - 1 ? AppTheme.faint : AppTheme.muted,
+            ),
+            onPressed:
+                index == _order.length - 1 ? null : () => _move(index, index + 1),
+          ),
+        ],
       ),
     );
   }

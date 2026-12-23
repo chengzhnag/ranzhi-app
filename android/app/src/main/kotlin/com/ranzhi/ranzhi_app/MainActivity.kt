@@ -104,6 +104,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingCollageSavePath: String? = null
     private var pendingCollageSaveName: String? = null
     @Volatile private var updateDownloading = false
+    @Volatile private var updateCancelRequested = false
+    @Volatile private var updateConn: HttpURLConnection? = null
     // 网络变化监听：连上 Wi-Fi 后通知 Flutter 补跑时光记自动备份。
     private var networkReceiverRegistered = false
     private val networkReceiver = object : BroadcastReceiver() {
@@ -834,20 +836,39 @@ class MainActivity : FlutterFragmentActivity() {
                     return
                 }
                 updateDownloading = true
+                updateCancelRequested = false
                 momentsExecutor.execute {
                     try {
                         val file = downloadUpdateApk(url, fileName)
                         mainHandler.post {
                             updateDownloading = false
+                            updateConn = null
                             result.success(file.absolutePath)
                         }
                     } catch (e: Exception) {
                         mainHandler.post {
                             updateDownloading = false
-                            result.error("DOWNLOAD_FAILED", "下载更新失败：${e.message ?: "网络异常"}", null)
+                            updateConn = null
+                            if (updateCancelRequested) {
+                                result.error("CANCELLED", "已取消下载", null)
+                            } else {
+                                result.error("DOWNLOAD_FAILED", "下载更新失败：${e.message ?: "网络异常"}", null)
+                            }
                         }
                     }
                 }
+            }
+            "cancelUpdateDownload" -> {
+                if (!updateDownloading) {
+                    result.success(false)
+                    return
+                }
+                updateCancelRequested = true
+                try {
+                    updateConn?.disconnect()
+                } catch (_: Exception) {
+                }
+                result.success(true)
             }
             "installApk" -> {
                 val path = call.argument<String>("path")
@@ -913,6 +934,7 @@ class MainActivity : FlutterFragmentActivity() {
         var conn: HttpURLConnection? = null
         var redirects = 0
         while (true) {
+            if (updateCancelRequested) throw IOException("已取消下载")
             val c = (current.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 30000
@@ -920,6 +942,8 @@ class MainActivity : FlutterFragmentActivity() {
                 setRequestProperty("User-Agent", "RanzhiApp-Android")
                 setRequestProperty("Accept", "application/vnd.github+json, application/octet-stream")
             }
+            updateConn = c
+            if (updateCancelRequested) throw IOException("已取消下载")
             val code = c.responseCode
             if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
                 val loc = c.getHeaderField("Location")
@@ -945,7 +969,9 @@ class MainActivity : FlutterFragmentActivity() {
                     var done = 0L
                     var lastReport = 0L
                     while (true) {
+                        if (updateCancelRequested) throw IOException("已取消下载")
                         val n = input.read(buf)
+                        if (updateCancelRequested) throw IOException("已取消下载")
                         if (n <= 0) break
                         output.write(buf, 0, n)
                         done += n
@@ -953,6 +979,7 @@ class MainActivity : FlutterFragmentActivity() {
                             lastReport = done
                             val pct = (done.toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
                             mainHandler.post {
+                                if (updateCancelRequested) return@post
                                 try {
                                     updateChannel?.invokeMethod("updateDownloadProgress", pct)
                                 } catch (_: Exception) {
@@ -969,6 +996,7 @@ class MainActivity : FlutterFragmentActivity() {
                 part.delete()
             }
             mainHandler.post {
+                if (updateCancelRequested) return@post
                 try {
                     updateChannel?.invokeMethod("updateDownloadProgress", 1.0)
                 } catch (_: Exception) {
@@ -976,6 +1004,7 @@ class MainActivity : FlutterFragmentActivity() {
             }
             return out
         } finally {
+            updateConn = null
             try {
                 c.disconnect()
             } catch (_: Exception) {

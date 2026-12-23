@@ -132,7 +132,8 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
         _downloading = false;
         _progress = 0;
       });
-      _toast(e.message);
+      // 用户主动点「取消下载」时静默恢复，不弹错误提示。
+      if (e.code != 'CANCELLED') _toast(e.message);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -141,6 +142,13 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
       });
       _toast('下载更新失败：$e');
     }
+  }
+
+  /// 取消正在进行的下载：原生层会断开连接并清理临时文件，
+  /// 上面的 await 会以 CANCELLED 结束，界面随之恢复可再次下载。
+  Future<void> _cancelDownload() async {
+    if (!_downloading) return;
+    await AppUpdateService.cancelDownload();
   }
 
   Future<void> _install(String path) async {
@@ -379,15 +387,32 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _progress > 0
-                          ? '正在下载 ${(_progress * 100).clamp(0, 100).toStringAsFixed(0)}%'
-                          : '正在连接下载服务器…',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppTheme.muted,
-                      ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _progress > 0
+                                ? '正在下载 ${(_progress * 100).clamp(0, 100).toStringAsFixed(0)}%'
+                                : '正在连接下载服务器…',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppTheme.muted,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: _cancelDownload,
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 30),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            primary: AppTheme.inkSoft,
+                            textStyle: const TextStyle(fontSize: 12),
+                          ),
+                          child: const Text('取消下载'),
+                        ),
+                      ],
                     ),
                   ],
                 ),

@@ -49,6 +49,14 @@ class SecureStore {
     await _storage.write(key: _kThemeId, value: id);
   }
 
+  // ---- 首页模块排序 ----
+  static const String _kHomeOrder = 'home_module_order';
+
+  static Future<String?> readHomeOrder() => _storage.read(key: _kHomeOrder);
+
+  static Future<void> saveHomeOrder(String value) =>
+      _storage.write(key: _kHomeOrder, value: value);
+
   // ---- 安全设置 ----
   static const String _kAutoLockSec = 'vault_auto_lock_sec'; // -1=不自动锁
   static const String _kFailedAttempts = 'vault_failed_attempts';

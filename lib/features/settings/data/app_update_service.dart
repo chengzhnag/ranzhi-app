@@ -259,6 +259,16 @@ class AppUpdateService {
     }
   }
 
+  /// 取消正在进行的更新包下载（打断原生连接并清理临时文件）。
+  /// 取消会令 [downloadApk] 抛出 code = CANCELLED 的 [AppUpdateException]。
+  static Future<void> cancelDownload() async {
+    try {
+      await _channel.invokeMethod<bool>('cancelUpdateDownload');
+    } catch (_) {
+      // 取消失败不影响页面状态恢复。
+    }
+  }
+
   /// 调起系统安装器安装已下载的 APK。
   /// 若缺「安装未知应用」权限会抛出 code = NEED_INSTALL_PERMISSION。
   static Future<void> installApk(String path) async {

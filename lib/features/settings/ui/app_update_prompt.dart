@@ -69,14 +69,15 @@ class AppUpdateDialog extends StatelessWidget {
         ? release.publishedAt.substring(0, 10)
         : release.publishedAt;
     return AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-      titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+      // 弹窗整体收窄、左右留白更多，视觉上更聚焦，不占满整屏宽度。
+      insetPadding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(16, 15, 16, 0),
+      contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
       title: Row(
         children: [
-          const RzIconBadge(icon: Icons.system_update_rounded, size: 40),
-          const SizedBox(width: 11),
+          const RzIconBadge(icon: Icons.system_update_rounded, size: 34),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -106,9 +107,12 @@ class AppUpdateDialog extends StatelessWidget {
           ),
         ],
       ),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
+      // 限制内容宽度，平板等大屏下弹窗也不会被撑得过宽。
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 268),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -120,7 +124,7 @@ class AppUpdateDialog extends StatelessWidget {
                 border: Border.all(color: AppTheme.hairline),
               ),
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+                padding: const EdgeInsets.fromLTRB(10, 9, 10, 9),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -195,6 +199,7 @@ class AppUpdateDialog extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
       actions: [

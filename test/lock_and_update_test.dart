@@ -1,7 +1,12 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:ranzhi_app/features/settings/data/app_update_service.dart';
+import 'package:ranzhi_app/features/settings/ui/app_update_page.dart';
 import 'package:ranzhi_app/features/settings/ui/app_update_prompt.dart';
 import 'package:ranzhi_app/shared/theme.dart';
 import 'package:ranzhi_app/core/utils/app_lock_watcher.dart';
@@ -56,6 +61,14 @@ void main() {
     expect(find.textContaining('v1.7.2'), findsWidgets);
     expect(find.text('立即更新'), findsOneWidget);
     expect(find.text('暂不更新'), findsOneWidget);
+    // 弹窗卡片收窄、左右留白更多，不占满整屏。
+    final card = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byWidgetPredicate(
+        (w) => w is Material && w.type == MaterialType.card,
+      ),
+    );
+    expect(tester.getRect(card).width, lessThan(300));
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.text('立即更新'));
@@ -100,5 +113,74 @@ void main() {
     ));
     await tester.pumpAndSettle();
     expect(observer.isInVault, isFalse);
+  });
+
+  testWidgets('更新页下载中可取消，取消后恢复可再次下载', (tester) async {
+    // installHandler 会占用该通道的 Dart 侧 handler，先注册一次再挂 mock。
+    AppUpdateService.installHandler();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const channel = MethodChannel('com.ranzhi.app/update');
+    final gate = Completer<void>();
+    bool cancelCalled = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'getVersion':
+          return {'versionName': '1.0.0', 'versionCode': 1};
+        case 'downloadApk':
+          await gate.future;
+          throw PlatformException(code: 'CANCELLED', message: '已取消下载');
+        case 'cancelUpdateDownload':
+          cancelCalled = true;
+          if (!gate.isCompleted) gate.complete();
+          return true;
+        default:
+          return null;
+      }
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    const release = AppRelease(
+      version: '1.7.2',
+      tagName: 'v1.7.2',
+      releaseUrl: '',
+      publishedAt: '',
+      apkUrl: 'https://example.com/a.apk',
+      apkSize: 100,
+      notes: ['测试更新点'],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const AppUpdatePage(initialRelease: release),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('下载并安装更新'), findsOneWidget);
+
+    await tester.tap(find.text('下载并安装更新'));
+    // 下载中按钮含无限转圈动画，不能用 pumpAndSettle。
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('取消下载'), findsOneWidget);
+
+    await tester.tap(find.text('取消下载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump();
+    expect(cancelCalled, isTrue);
+    expect(find.text('下载并安装更新'), findsOneWidget);
+    // 主动取消不弹错误提示。
+    expect(find.text('已取消下载'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('原生下载实现支持取消并清理连接', () {
+    final kt = File(
+      'android/app/src/main/kotlin/com/ranzhi/ranzhi_app/MainActivity.kt',
+    ).readAsStringSync();
+    expect(kt, contains('"cancelUpdateDownload"'));
+    expect(kt, contains('updateCancelRequested'));
+    expect(kt, contains('updateConn?.disconnect()'));
+    expect(kt, contains('result.error("CANCELLED"'));
   });
 }

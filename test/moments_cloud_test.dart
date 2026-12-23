@@ -110,9 +110,12 @@ void main() {
       expect(home, contains('moments_cloud_home_page.dart'));
       expect(home, contains('const MomentsCloudHomePage()'));
       expect(home, contains("title: '云端瞬间'"));
-      expect(home, contains('_buildMomentsCloudTile()'));
-      expect(home.indexOf('_buildScoreTile()'),
-          lessThan(home.indexOf('_buildMomentsCloudTile()')));
+      expect(home, contains('_buildMomentsCloudTile('));
+      final order = File(
+        'lib/features/toolbox_home/data/home_order_store.dart',
+      ).readAsStringSync();
+      expect(order.indexOf("'score'"),
+          lessThan(order.indexOf("'moments_cloud'")));
     });
 
     test('模块入口按域名、登录态自动选择页面', () {
