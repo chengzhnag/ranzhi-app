@@ -157,8 +157,12 @@ class _MomentsCloudComposePageState extends State<MomentsCloudComposePage> {
                 MomentsTextField(
                   controller: _text,
                   label: '内容',
-                  hint: '分享你的瞬间…（最多 500 字）',
-                  maxLines: 6,
+                  hint: '分享你的瞬间…（最多 500 字，可换行）',
+                  // 多行输入 + 回车换行，输入区随行数自动增高。
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  minLines: 4,
+                  maxLines: null,
                   maxLength: 500,
                 ),
                 const SizedBox(height: 4),

@@ -266,7 +266,9 @@ class MomentsTextField extends StatelessWidget {
   final String hint;
   final bool obscure;
   final TextInputType keyboardType;
-  final int maxLines;
+  final TextInputAction? textInputAction;
+  final int? minLines;
+  final int? maxLines;
   final int? maxLength;
 
   const MomentsTextField({
@@ -276,6 +278,8 @@ class MomentsTextField extends StatelessWidget {
     required this.hint,
     this.obscure = false,
     this.keyboardType = TextInputType.text,
+    this.textInputAction,
+    this.minLines,
     this.maxLines = 1,
     this.maxLength,
   }) : super(key: key);
@@ -300,6 +304,8 @@ class MomentsTextField extends StatelessWidget {
           controller: controller,
           obscureText: obscure,
           keyboardType: keyboardType,
+          textInputAction: textInputAction,
+          minLines: minLines,
           maxLines: maxLines,
           maxLength: maxLength,
           // 有外部字数显示时隐藏系统自带计数器，避免重复。
@@ -372,9 +378,9 @@ class MomentsAvatar extends StatelessWidget {
         width: size,
         height: size,
         fit: BoxFit.cover,
-        // 头像最大也就几十像素，内存解码宽度限定为 2 倍像素密度足够清晰；
-        // 磁盘缓存原图，滚动复用时不再重复走网络。
-        memCacheWidth: (size * 2).round(),
+        // 按屏幕物理像素密度解码，避免高分屏（2x/3x）头像发糊；
+        // 磁盘缓存仍是原图，滚动复用时不再重复走网络。
+        memCacheWidth: (size * MediaQuery.of(context).devicePixelRatio).round(),
         fadeInDuration: const Duration(milliseconds: 160),
         placeholder: (_, __) => fallback,
         errorWidget: (_, __, ___) => fallback,
@@ -420,9 +426,11 @@ class _InitialAvatar extends StatelessWidget {
   }
 }
 
-/// 列表里的媒体缩略图：磁盘缓存 + 限宽，加载失败静默留白（不提示）。
+/// 列表里的媒体缩略图：磁盘缓存 + 按屏幕像素密度解码，加载失败静默留白（不提示）。
 ///
 /// 之所以要去提示：碎图图标在大面积网格里很扎眼，体验上宁可留一块干净的浅底。
+/// [cacheWidth] 传的是逻辑显示宽度，内部会乘以 devicePixelRatio 得到物理像素，
+/// 否则高分屏上解码宽度只有所需的一半甚至三分之一，缩略图会明显发糊。
 class MomentsThumb extends StatelessWidget {
   final String url;
   final double cacheWidth;
@@ -440,7 +448,7 @@ class MomentsThumb extends StatelessWidget {
     if (url.isEmpty) {
       return Container(color: AppTheme.surfaceAlt);
     }
-    final width = cacheWidth.round();
+    final width = (cacheWidth * MediaQuery.of(context).devicePixelRatio).round();
     return CachedNetworkImage(
       imageUrl: url,
       width: double.infinity,
@@ -467,6 +475,9 @@ class MomentsRecordCard extends StatelessWidget {
   final VoidCallback onComment;
   final ValueChanged<String> onOpenVideo;
 
+  /// 仅管理员传入：显示右上角删除按钮。
+  final VoidCallback? onDelete;
+
   const MomentsRecordCard({
     Key? key,
     required this.record,
@@ -475,6 +486,7 @@ class MomentsRecordCard extends StatelessWidget {
     required this.onLike,
     required this.onComment,
     required this.onOpenVideo,
+    this.onDelete,
   }) : super(key: key);
 
   @override
@@ -522,6 +534,19 @@ class MomentsRecordCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (onDelete != null)
+                  InkWell(
+                    onTap: onDelete,
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.all(9),
+                      child: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: AppTheme.faint,
+                      ),
+                    ),
+                  ),
               ],
             ),
             if (record.contentText.isNotEmpty) ...[
@@ -652,8 +677,8 @@ class _MediaGrid extends StatelessWidget {
                         url: media.isVideo && media.thumbnailUrl != null
                             ? momentsMediaUrl(domain, media.thumbnailUrl!)
                             : url,
-                        // 缩略图按实际显示宽度缓存，避免整张原图解码导致滚动卡顿。
-                        cacheWidth: size * (single ? 1.5 : 1),
+                        // 按实际显示宽度 × 屏幕像素密度解码，兼顾清晰度与内存。
+                        cacheWidth: size,
                       ),
                       if (media.isVideo)
                         Center(

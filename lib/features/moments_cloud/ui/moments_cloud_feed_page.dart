@@ -284,7 +284,67 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
           builder: (_) => MomentsVideoPage(url: url),
         ),
       ),
+      onDelete: _user?.isAdmin == true ? () => _confirmDelete(record) : null,
     );
+  }
+
+  Future<void> _confirmDelete(MomentRecord record) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(
+          '删除这条瞬间？',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.ink),
+        ),
+        content: Text(
+          '删除后无法恢复，确定要继续吗？',
+          style: TextStyle(fontSize: 13, color: AppTheme.inkSoft),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text('取消', style: TextStyle(fontSize: 13, color: AppTheme.muted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(
+              '删除',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.error,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final api = _store.api;
+    if (api == null) return;
+    try {
+      await api.deleteRecord(record.id);
+      if (!mounted) return;
+      setState(() => _records.removeWhere((r) => r.id == record.id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已删除')),
+      );
+    } on MomentsCloudApiException catch (e) {
+      if (e.isUnauthorized) {
+        _store.invalidateToken();
+        widget.onSessionChanged();
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('删除失败：$e')),
+        );
+      }
+    }
   }
 
   void _openComments(MomentRecord record) {
@@ -394,11 +454,16 @@ class _MomentsCommentsSheetState extends State<MomentsCommentsSheet> {
   @override
   Widget build(BuildContext context) {
     final comments = _record.comments;
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final mq = MediaQuery.of(context);
+    final keyboard = mq.viewInsets.bottom;
+    // 键盘弹起时按「屏幕剩余可见高度」计算抽屉高度，避免抽屉顶得太高、
+    // 评论列表和输入框被挤到屏幕外；收起键盘时仍保持原来的 68% 高度。
+    final sheetHeight =
+        (mq.size.height - keyboard) * (keyboard > 0 ? 0.62 : 0.68);
     return Padding(
-      padding: EdgeInsets.only(bottom: bottom),
+      padding: EdgeInsets.only(bottom: keyboard),
       child: SizedBox(
-        height: MediaQuery.of(context).size.height * 0.68,
+        height: sheetHeight,
         child: Column(
           children: [
             Padding(

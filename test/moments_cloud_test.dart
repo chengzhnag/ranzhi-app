@@ -237,5 +237,74 @@ void main() {
       ));
       expect(find.text('小'), findsOneWidget);
     });
+
+    test('删除瞬间接口与管理员入口已接入', () {
+      final api = File(
+        'lib/features/moments_cloud/data/moments_cloud_api.dart',
+      ).readAsStringSync();
+      expect(api, contains('Future<void> deleteRecord(int id)'));
+      expect(api, contains("'DELETE', '/api/records/\$id'"));
+      final feed = File(
+        'lib/features/moments_cloud/ui/moments_cloud_feed_page.dart',
+      ).readAsStringSync();
+      expect(feed, contains('deleteRecord(record.id)'));
+      expect(feed, contains('删除这条瞬间？'));
+      expect(feed, contains('_user?.isAdmin == true'));
+    });
+
+    test('新建瞬间可换行、缩略图按像素密度解码、评论抽屉随键盘收缩', () {
+      final compose = File(
+        'lib/features/moments_cloud/ui/moments_cloud_compose_page.dart',
+      ).readAsStringSync();
+      expect(compose, contains('TextInputType.multiline'));
+      expect(compose, contains('TextInputAction.newline'));
+      expect(compose, contains('minLines: 4'));
+      expect(compose, contains('maxLines: null'));
+
+      final widgets = File(
+        'lib/features/moments_cloud/ui/moments_cloud_widgets.dart',
+      ).readAsStringSync();
+      expect(widgets, contains('cacheWidth * MediaQuery.of(context).devicePixelRatio'));
+      expect(widgets, contains('size * MediaQuery.of(context).devicePixelRatio'));
+
+      final feed = File(
+        'lib/features/moments_cloud/ui/moments_cloud_feed_page.dart',
+      ).readAsStringSync();
+      expect(feed, contains('(mq.size.height - keyboard)'));
+      expect(feed, contains('mq.viewInsets.bottom'));
+    });
+
+    testWidgets('卡片多行正文正常显示，删除按钮只在外传入时出现', (tester) async {
+      final record = MomentRecord.fromJson(<String, dynamic>{
+        'id': 1,
+        'creator_id': 1,
+        'creator_name': '小明',
+        'content_text': '第一行\n第二行',
+        'created_at': '2026-12-20 12:00:00',
+      });
+      Widget buildCard(VoidCallback? onDelete) => MaterialApp(
+            home: Scaffold(
+              body: MomentsRecordCard(
+                record: record,
+                user: null,
+                domain: '',
+                onLike: () {},
+                onComment: () {},
+                onOpenVideo: (_) {},
+                onDelete: onDelete,
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(buildCard(null));
+      expect(find.text('第一行\n第二行'), findsOneWidget);
+      expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
+
+      var deleted = false;
+      await tester.pumpWidget(buildCard(() => deleted = true));
+      expect(find.byIcon(Icons.delete_outline_rounded), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+      expect(deleted, true);
+    });
   });
 }

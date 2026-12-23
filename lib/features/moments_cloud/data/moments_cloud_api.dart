@@ -152,6 +152,11 @@ class MomentsCloudApi {
     return MomentRecord.fromJson(_asMap(res.data));
   }
 
+  /// 删除记录：与服务端 records.delete('/:id') 对应，仅管理员可用。
+  Future<void> deleteRecord(int id) async {
+    await _send('DELETE', '/api/records/$id');
+  }
+
   /// 上传文件：multipart/form-data，字段名 file，与网页版一致。
   Future<MomentUploadedFile> uploadFile(String path) async {
     final bytes = await File(path).readAsBytes();
