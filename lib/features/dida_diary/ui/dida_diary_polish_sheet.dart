@@ -219,9 +219,13 @@ class _DidaPolishSheetState extends State<DidaPolishSheet> {
               ),
               const SizedBox(height: 12),
               if (_result == null) ...[
-                _buildModeSwitch(),
-                const SizedBox(height: 14),
-                if (_preset) _buildPresets() else _buildCustom(),
+                if (_polishing)
+                  _buildPolishing()
+                else ...[
+                  _buildModeSwitch(),
+                  const SizedBox(height: 14),
+                  if (_preset) _buildPresets() else _buildCustom(),
+                ],
               ] else
                 _buildResult(),
             ],
@@ -229,6 +233,22 @@ class _DidaPolishSheetState extends State<DidaPolishSheet> {
         ),
       ),
     );
+  }
+
+  /// 润色中的呼吸骨架占位：避免等 AI 返回时界面看起来「没反应」。
+  Widget _buildPolishing() {
+    return _DidaPolishSkeleton(
+      label: _preset
+          ? 'AI 正在按「${_styleName(_selectedStyleId)}」润色…'
+          : 'AI 正在按自定义提示词润色…',
+    );
+  }
+
+  String _styleName(String id) {
+    for (final s in _styles) {
+      if (s.id == id) return s.name;
+    }
+    return '所选风格';
   }
 
   Widget _buildModeSwitch() {
@@ -305,9 +325,23 @@ class _DidaPolishSheetState extends State<DidaPolishSheet> {
                   strokeWidth: 2, color: AppTheme.primary),
             ),
           )
-        else if (_stylesError != null)
-          RzInfoNote(text: _stylesError!, tone: RzNoteTone.warn)
-        else ...[
+        else if (_stylesError != null) ...[
+          RzInfoNote(text: _stylesError!, tone: RzNoteTone.warn),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _loadStyles,
+            icon:
+                Icon(Icons.refresh_rounded, size: 16, color: AppTheme.primary),
+            label: Text(
+              '重试',
+              style: TextStyle(fontSize: 12.5, color: AppTheme.primary),
+            ),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 40),
+              side: BorderSide(color: AppTheme.hairlineStrong),
+            ),
+          ),
+        ] else ...[
           ..._styles.map(
             (style) => Padding(
               padding: const EdgeInsets.only(bottom: 8),
@@ -574,6 +608,85 @@ class _DidaPolishSheetState extends State<DidaPolishSheet> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// 润色等待时的呼吸骨架，与「云端瞬间」评论骨架同款节奏。
+class _DidaPolishSkeleton extends StatefulWidget {
+  final String label;
+
+  const _DidaPolishSkeleton({Key? key, required this.label}) : super(key: key);
+
+  @override
+  State<_DidaPolishSkeleton> createState() => _DidaPolishSkeletonState();
+}
+
+class _DidaPolishSkeletonState extends State<_DidaPolishSkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (_, __) => Opacity(
+        opacity: 0.45 + 0.55 * _controller.value,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: AppTheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  widget.label,
+                  style: TextStyle(fontSize: 12.5, color: AppTheme.inkSoft),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            ...List<Widget>.generate(
+              4,
+              (i) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Container(
+                  height: 12,
+                  width: i == 3
+                      ? MediaQuery.of(context).size.width * 0.48
+                      : double.infinity,
+                  decoration: BoxDecoration(
+                    color: AppTheme.hairlineStrong,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

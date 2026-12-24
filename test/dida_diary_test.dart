@@ -336,12 +336,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('AI 润色'), findsOneWidget);
     expect(find.text('预览'), findsOneWidget);
+    // 顶部右上角快捷保存 + 底部主按钮，长文无需滚到底。
+    expect(find.byTooltip('保存日记'), findsOneWidget);
+    // 正文为空时 AI 润色按钮禁用，不出现字数统计。
+    expect(find.text('0 字'), findsNothing);
 
     await tester.enterText(
       find.byWidgetPredicate(
         (w) => w is TextField && w.maxLines == null,
       ),
       '# 今日小结\n\n**加粗**正文',
+    );
+    await tester.pump();
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            w.data != null &&
+            w.data!.endsWith('字') &&
+            w.data!.contains(' '),
+      ),
+      findsWidgets,
     );
     await tester.tap(find.text('预览'));
     await tester.pumpAndSettle();
@@ -365,6 +380,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('导出备份'), findsOneWidget);
     expect(find.text('导入恢复'), findsOneWidget);
+    // 分组标题让备份与站点操作层次更清晰。
+    expect(find.text('数据备份'), findsOneWidget);
+    expect(find.text('站点与账号'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -142,7 +142,11 @@ class _DidaDiarySettingsPageState extends State<DidaDiarySettingsPage> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
+          const RzSectionTitle(
+            title: '数据备份',
+            subtitle: '把日记存成 JSON 文件，或从备份找回',
+          ),
           RzMenuRow(
             icon: Icons.download_rounded,
             title: '导出备份',
@@ -158,7 +162,11 @@ class _DidaDiarySettingsPageState extends State<DidaDiarySettingsPage> {
                 _busy == 'import' ? '正在恢复日记…' : '从本地 JSON 备份文件恢复日记（与网页版格式通用）',
             onTap: _busy == null ? _import : null,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
+          const RzSectionTitle(
+            title: '站点与账号',
+            subtitle: '切换服务或退出当前登录',
+          ),
           RzMenuRow(
             icon: Icons.edit_rounded,
             title: '重新配置域名',
@@ -171,6 +179,7 @@ class _DidaDiarySettingsPageState extends State<DidaDiarySettingsPage> {
             title: '退出登录',
             subtitle: '保留域名，下次重新输入管理密码与时光锁密码',
             onTap: _logout,
+            danger: true,
           ),
           const SizedBox(height: 18),
           const DidaProjectInfoCard(),

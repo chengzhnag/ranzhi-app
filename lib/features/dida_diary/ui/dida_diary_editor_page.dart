@@ -44,6 +44,8 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
   @override
   void initState() {
     super.initState();
+    // 正文输入时实时刷新字数统计与 AI 润色按钮可用态。
+    _content.addListener(_onContentChanged);
     final entry = widget.entry;
     if (entry != null) {
       _title.text = entry.title == '无题' ? '' : entry.title;
@@ -58,8 +60,13 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
     }
   }
 
+  void _onContentChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _content.removeListener(_onContentChanged);
     _title.dispose();
     _content.dispose();
     _categories.dispose();
@@ -211,13 +218,22 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
       eyebrow: 'DIDA DIARY',
       caption: _date,
       actions: [
-        if (_isEdit)
+        // 长文不必滚到底也能随手保存，与底部主按钮等价。
+        RzHeaderButton(
+          icon: Icons.check_rounded,
+          tooltip: '保存日记',
+          color: AppTheme.primary,
+          onTap: _saving || _deleting ? null : _save,
+        ),
+        if (_isEdit) ...[
+          const SizedBox(width: 8),
           RzHeaderButton(
             icon: Icons.delete_outline_rounded,
             tooltip: '删除日记',
             color: AppTheme.error,
             onTap: _deleting || _saving ? null : _confirmDelete,
           ),
+        ],
       ],
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -245,6 +261,8 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
                 if (_preview)
                   Container(
                     width: double.infinity,
+                    // 给预览区一个最小高度，切换编辑/预览时页面不会明显跳动。
+                    constraints: const BoxConstraints(minHeight: 210),
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: AppTheme.surfaceAlt,
@@ -327,10 +345,19 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
           ),
         ),
         const Spacer(),
+        if (_content.text.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(
+              '${_content.text.trim().length} 字',
+              style: TextStyle(fontSize: 11, color: AppTheme.faint),
+            ),
+          ),
         _toolButton(
           icon: Icons.auto_awesome_rounded,
           label: 'AI 润色',
           highlight: true,
+          enabled: _content.text.trim().isNotEmpty,
           onTap: _openPolish,
         ),
         const SizedBox(width: 6),
@@ -348,28 +375,35 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
     required String label,
     required VoidCallback onTap,
     bool highlight = false,
+    bool enabled = true,
   }) {
+    final color = !enabled
+        ? AppTheme.faint
+        : highlight
+            ? AppTheme.primary
+            : AppTheme.muted;
     return InkWell(
       borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
+      onTap: enabled ? onTap : null,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
         decoration: BoxDecoration(
-          color: highlight ? AppTheme.primaryWash : AppTheme.surfaceAlt,
+          color: enabled
+              ? (highlight ? AppTheme.primaryWash : AppTheme.surfaceAlt)
+              : AppTheme.surfaceAlt,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon,
-                size: 14, color: highlight ? AppTheme.primary : AppTheme.muted),
+            Icon(icon, size: 14, color: color),
             const SizedBox(width: 4),
             Text(
               label,
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: highlight ? AppTheme.primary : AppTheme.inkSoft,
+                color: color,
               ),
             ),
           ],

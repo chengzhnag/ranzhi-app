@@ -287,6 +287,8 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
     return TextField(
       controller: _search,
       textInputAction: TextInputAction.search,
+      // 输入时实时刷新清除按钮，避免输完字后 ✕ 一直不出现。
+      onChanged: (_) => setState(() {}),
       onSubmitted: (value) {
         _activeQuery = value.trim().isEmpty ? null : value.trim();
         _load(reset: true);

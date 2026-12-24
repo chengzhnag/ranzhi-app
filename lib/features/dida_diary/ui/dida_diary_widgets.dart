@@ -85,7 +85,7 @@ class _DidaProjectInfoCardState extends State<DidaProjectInfoCard> {
             ),
             if (_expanded) ...[
               const SizedBox(height: 12),
-              _bullet('支持 Markdown 写作、分类与标签、按日期回看与搜索'),
+              _bullet('支持 Markdown 写作与实时预览、AI 润色、分类与标签、按日期回看与搜索'),
               _bullet('双重密码：管理密码登录 + 时光锁查看日记，两道保护'),
               _bullet('可一键导出 JSON 备份，支持从备份恢复'),
               const SizedBox(height: 10),
