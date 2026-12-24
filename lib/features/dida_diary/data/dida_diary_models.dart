@@ -64,6 +64,53 @@ class DiaryEntry {
       };
 }
 
+/// AI 润色可选风格（来自 GET /api/polish-styles）。
+class PolishStyle {
+  final String id;
+  final String name;
+  final String description;
+
+  const PolishStyle({
+    required this.id,
+    required this.name,
+    this.description = '',
+  });
+
+  factory PolishStyle.fromJson(Map<String, dynamic> json) => PolishStyle(
+        id: (json['id'] ?? '').toString(),
+        name: (json['name'] ?? '').toString(),
+        description: (json['description'] ?? '').toString(),
+      );
+}
+
+/// AI 润色结果（POST /api/polish 返回）。
+class PolishResult {
+  final String original;
+  final String polished;
+  final String? styleId;
+  final String styleName;
+  final int wordCountBefore;
+  final int wordCountAfter;
+
+  const PolishResult({
+    required this.original,
+    required this.polished,
+    this.styleId,
+    this.styleName = '',
+    this.wordCountBefore = 0,
+    this.wordCountAfter = 0,
+  });
+
+  factory PolishResult.fromJson(Map<String, dynamic> json) => PolishResult(
+        original: (json['original'] ?? '').toString(),
+        polished: (json['polished'] ?? '').toString(),
+        styleId: json['styleId']?.toString(),
+        styleName: (json['styleName'] ?? '').toString(),
+        wordCountBefore: _asInt(json['wordCountBefore']),
+        wordCountAfter: _asInt(json['wordCountAfter']),
+      );
+}
+
 /// 分页日记列表。
 class DiaryPage {
   final List<DiaryEntry> items;

@@ -156,6 +156,9 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
           onSessionChanged: () {
             if (mounted) widget.onSessionChanged();
           },
+          onDataChanged: () {
+            if (mounted) _load(reset: true);
+          },
         ),
       ),
     );

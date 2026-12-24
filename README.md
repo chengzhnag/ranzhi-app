@@ -85,6 +85,9 @@
 - 双重密码保护：管理密码（`ADMIN_PASS`）登录换取 7 天有效的凭证，时光锁密码（`DIARY_PASS`）解锁日记列表，后者仅本会话有效
 - 日记列表按日期倒序，支持关键词搜索（标题 / 正文 / 标签 / 分类）、日期区间筛选、下拉刷新与分页加载
 - 新建 / 编辑 / 删除日记，多行正文、日期选择、Markdown 格式开关、分类与标签
+- AI 润色：6 种预设风格（简洁有力 / 诗意优美 / 专业正式 / 轻松自然 / 温暖感性 / 幽默趣味）与自定义提示词，润色结果可复制或一键回填正文（需在服务端绑定 Cloudflare AI）
+- 轻量 Markdown 渲染预览：编辑页可随时切换查看标题、加粗、列表、引用、代码块与链接的实际效果
+- JSON 备份导入导出：一键导出全部日记到文件通过系统分享保存，或从本地 `.json` 备份恢复，与网页版备份格式通用
 - 单站点配置，域名 / 登录凭证存系统保险箱，可在设置页退出登录或重新配置域名
 
 ### 设置与更新
@@ -123,7 +126,7 @@
 | 拼图工坊 | 纯 Dart 拼图画布（`RepaintBoundary` 截图导出 PNG）、几何布局与形状掩码；复用系统照片选择器，Kotlin 用 MediaStore 保存到相册 |
 | 娱乐计分 | Kotlin 原生手写 WebSocket 服务 + 单文件 HTML 网页（由服务端注入主题变量），心跳保活与前台重连；Dart 侧负责页面与本地存档 |
 | 云端瞬间 | 纯 Dart REST 客户端（`dart:io` HttpClient），对接自建 moments-workers 的登录、记录、上传与删除接口；登录凭证存系统保险箱 |
-| 滴答日记 | 纯 Dart REST 客户端，对接自建 dida-diary 的双重鉴权、日记增删改查、搜索与日期筛选接口；域名与凭证存系统保险箱，时光锁仅本会话有效 |
+| 滴答日记 | 纯 Dart REST 客户端，对接自建 dida-diary 的双重鉴权、日记增删改查、搜索与日期筛选、AI 润色与 JSON 备份接口；内建轻量 Markdown 渲染预览，域名与凭证存系统保险箱，时光锁仅本会话有效 |
 
 主要依赖：`pointycastle`（AES-GCM）、`crypto`、`local_auth`（生物识别）、`flutter_secure_storage`、`path_provider`、`path`、`file_picker`（选图选视频）、`cached_network_image`（图片磁盘缓存）、`video_player`（App 内视频播放）、`url_launcher`（打开外链）。
 
@@ -196,7 +199,7 @@ lib/
 │   ├── photo_collage/            # 拼图工坊（几何布局、形状模板、画布渲染、选图页、结果页）
 │   ├── score_board/              # 娱乐计分（开局、等待、计分、结算、存档、原生桥接）
 │   ├── moments_cloud/            # 云端瞬间（域名配置、登录、API、记录流、发布、评论、视频播放）
-│   ├── dida_diary/               # 滴答日记（域名配置、管理锁、时光锁、日记列表与编辑、API）
+│   ├── dida_diary/               # 滴答日记（域名配置、双重鉴权、列表与编辑、AI 润色、Markdown 预览、JSON 备份、API）
 │   ├── sync/                     # WebDAV 账号、客户端、密码库同步
 │   └── settings/                 # 设置、App 更新
 └── shared/                       # 主题令牌、通用 UI 组件（Rz*）

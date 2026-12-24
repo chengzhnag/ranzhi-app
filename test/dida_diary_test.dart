@@ -6,6 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ranzhi_app/features/dida_diary/data/dida_diary_api.dart';
 import 'package:ranzhi_app/features/dida_diary/data/dida_diary_models.dart';
 import 'package:ranzhi_app/features/dida_diary/ui/dida_diary_editor_page.dart';
+import 'package:ranzhi_app/features/dida_diary/ui/dida_diary_markdown.dart';
+import 'package:ranzhi_app/features/dida_diary/ui/dida_diary_polish_sheet.dart';
+import 'package:ranzhi_app/features/dida_diary/ui/dida_diary_settings_page.dart';
 import 'package:ranzhi_app/features/dida_diary/ui/dida_diary_login_page.dart';
 import 'package:ranzhi_app/features/dida_diary/ui/dida_diary_setup_page.dart';
 import 'package:ranzhi_app/features/dida_diary/ui/dida_diary_verify_page.dart';
@@ -46,6 +49,34 @@ void main() {
       expect(entry.createdAt, 1766540000000);
       expect(entry.summary, contains('晒着太阳读书'));
       expect(entry.summary, isNot(contains('##')));
+    });
+
+    test('正确解析 AI 润色风格与结果', () {
+      const style = PolishStyle(
+        id: 'concise',
+        name: '简洁有力',
+        description: '删除冗余表述',
+      );
+      final styleFromJson = PolishStyle.fromJson(<String, dynamic>{
+        'id': 'concise',
+        'name': '简洁有力',
+        'description': '删除冗余表述',
+      });
+      expect(styleFromJson.id, style.id);
+      expect(styleFromJson.name, style.name);
+
+      final result = PolishResult.fromJson(<String, dynamic>{
+        'original': '今天天气不错',
+        'polished': '晴。',
+        'styleId': 'concise',
+        'styleName': '简洁有力',
+        'wordCountBefore': 6,
+        'wordCountAfter': 2,
+      });
+      expect(result.polished, '晴。');
+      expect(result.styleName, '简洁有力');
+      expect(result.wordCountBefore, 6);
+      expect(result.wordCountAfter, 2);
     });
 
     test('分页结果解析与 hasMore', () {
@@ -253,6 +284,102 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Markdown 预览渲染标题、加粗、列表与引用', (tester) async {
+    const md = '# 今日小结\n\n**开心**的一天，写点 *随笔* 与 `代码`。\n\n'
+        '> 引用一句话\n\n- 第一项\n- 第二项\n\n---\n\n```\nfinal a = 1;\n```';
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            child: DidaMarkdownView(markdown: md),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('今日小结'), findsOneWidget);
+    // 引用与行内加粗都走 RichText 的 TextSpan，按纯文本查找。
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains('引用一句话'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains('第一项'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is RichText && w.text.toPlainText().contains('第二项'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('final a = 1;'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('编辑页提供 AI 润色与 Markdown 预览切换', (tester) async {
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: DidaDiaryEditorPage(onUnauthorized: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('AI 润色'), findsOneWidget);
+    expect(find.text('预览'), findsOneWidget);
+
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) => w is TextField && w.maxLines == null,
+      ),
+      '# 今日小结\n\n**加粗**正文',
+    );
+    await tester.tap(find.text('预览'));
+    await tester.pumpAndSettle();
+    expect(find.text('今日小结'), findsOneWidget);
+    expect(find.text('继续编辑'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('设置页提供 JSON 导出备份与导入恢复入口', (tester) async {
+    tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+    tester.binding.window.devicePixelRatioTestValue = 1.0;
+    addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+    addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: DidaDiarySettingsPage(onSessionChanged: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('导出备份'), findsOneWidget);
+    expect(find.text('导入恢复'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('AI 润色抽屉内置 3 个自定义提示词示例', () {
+    expect(kDidaPolishExamples.length, 3);
+    expect(kDidaPolishExamples.map((e) => e['title']), [
+      '古文言风格',
+      '科技术语风格',
+      '儿童故事风格',
+    ]);
+    for (final example in kDidaPolishExamples) {
+      expect(example['prompt'], contains('仅输出重写后的内容'));
+    }
+  });
+
   group('滴答日记 API 全流程（本地模拟服务）', () {
     test('健康检查、管理锁、时光锁、列表、新建、编辑、删除', () async {
       // flutter_test 默认把所有 HttpClient 请求拦成 400；这里在独立 zone 中
@@ -266,9 +393,7 @@ void main() {
 
         server.listen((req) async {
           final raw = await utf8.decoder.bind(req).join();
-          final body = raw.isEmpty
-              ? <String, dynamic>{}
-              : jsonDecode(raw) as Map<String, dynamic>;
+          final body = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
           final authorized =
               req.headers.value('authorization') == 'Bearer $jwt';
           dynamic data;
@@ -340,6 +465,70 @@ void main() {
             final id = req.uri.path.split('/').last;
             entries.remove(id);
             data = <String, dynamic>{'id': id, 'deleted': true};
+          } else if (req.method == 'GET' &&
+              req.uri.path == '/api/polish-styles') {
+            data = [
+              <String, dynamic>{
+                'id': 'concise',
+                'name': '简洁有力',
+                'description': '删除冗余表述',
+              },
+              <String, dynamic>{
+                'id': 'poetic',
+                'name': '诗意优美',
+                'description': '提升文字意境',
+              },
+            ];
+          } else if (req.method == 'POST' && req.uri.path == '/api/polish') {
+            final text = (body['content'] ?? '').toString();
+            final custom = body['customSystemPrompt']?.toString();
+            final styleId = body['styleId']?.toString();
+            if (text.isEmpty) {
+              status = 400;
+              error = '缺少必要参数：content';
+            } else if (text.length > 5000) {
+              status = 400;
+              error = '内容过长，请限制在5000字以内';
+            } else if (custom == null && styleId == null) {
+              status = 400;
+              error = '必须提供 styleId 或 customSystemPrompt';
+            } else {
+              final polished =
+                  custom != null ? '【自定义】$text' : '【$styleId】$text';
+              data = <String, dynamic>{
+                'original': text,
+                'polished': polished,
+                'styleId': styleId,
+                'styleName': custom != null ? '自定义风格' : '简洁有力',
+                'wordCountBefore': text.length,
+                'wordCountAfter': polished.length,
+              };
+            }
+          } else if (req.method == 'GET' &&
+              req.uri.path == '/api/diaries-export') {
+            data = entries.values.toList();
+          } else if (req.method == 'POST' &&
+              req.uri.path == '/api/diaries/import') {
+            if (body is! List) {
+              status = 400;
+              error = '无效的数据格式';
+            } else {
+              for (final it in body) {
+                final id = 'import-${entries.length + 1}';
+                entries[id] = <String, dynamic>{
+                  'id': id,
+                  'title': it['title'] ?? '无题',
+                  'content': it['content'] ?? '',
+                  'isMarkdown': it['isMarkdown'] ?? 0,
+                  'tags': it['tags'] ?? '[]',
+                  'categories': it['categories'] ?? '[]',
+                  'date': it['date'] ?? '2026-12-24',
+                  'createdAt': 1766540000000,
+                  'isLocked': 1,
+                };
+              }
+              data = <String, dynamic>{'count': body.length};
+            }
           } else {
             status = 404;
             error = 'Not Found';
@@ -403,7 +592,37 @@ void main() {
         });
         expect(updated?.title, '改了标题');
 
-        await api.deleteDiary(created.id);
+        // V2：AI 润色风格与预设 / 自定义润色。
+        final styles = await api.fetchPolishStyles();
+        expect(styles.length, 2);
+        expect(styles.first.name, '简洁有力');
+        final preset = await api.polish(
+          content: '今天天气很好',
+          styleId: 'concise',
+        );
+        expect(preset.polished, '【concise】今天天气很好');
+        expect(preset.styleName, '简洁有力');
+        expect(preset.wordCountBefore, 6);
+        final custom = await api.polish(
+          content: '今天天气很好',
+          customSystemPrompt: '用文言重写',
+        );
+        expect(custom.polished, '【自定义】今天天气很好');
+        expect(custom.styleName, '自定义风格');
+
+        // V2：导出与导入 JSON 备份（服务端直接接收数组）。
+        final exported = await api.exportDiaries();
+        expect(exported.length, 1);
+        expect(exported.first.title, '改了标题');
+        final count = await api.importDiaries(exported);
+        expect(count, 1);
+        final afterImport = await api.fetchDiaries();
+        expect(afterImport.total, 2);
+
+        // 清理全部日记，验证删除生效。
+        for (final item in afterImport.items) {
+          await api.deleteDiary(item.id);
+        }
         final empty = await api.fetchDiaries();
         expect(empty.items, isEmpty);
         api.close();

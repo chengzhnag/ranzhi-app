@@ -149,12 +149,57 @@ class DidaDiaryApi {
     await _send('DELETE', '/api/diaries/$id');
   }
 
+  /// V2：拉取服务端提供的 AI 润色风格列表（6 种预设）。
+  Future<List<PolishStyle>> fetchPolishStyles() async {
+    final data = await _send('GET', '/api/polish-styles');
+    if (data is! List) return const <PolishStyle>[];
+    return data
+        .whereType<Map>()
+        .map((e) => PolishStyle.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// V2：AI 润色正文。二选一传 styleId（预设风格）或 customSystemPrompt（自定义提示词）。
+  /// 服务端要求正文不超过 5000 字，且需已在 Cloudflare 绑定 AI 能力。
+  Future<PolishResult> polish({
+    required String content,
+    String? styleId,
+    String? customSystemPrompt,
+  }) async {
+    final payload = <String, dynamic>{'content': content};
+    if (customSystemPrompt != null && customSystemPrompt.trim().isNotEmpty) {
+      payload['customSystemPrompt'] = customSystemPrompt.trim();
+    } else if (styleId != null && styleId.isNotEmpty) {
+      payload['styleId'] = styleId;
+    }
+    final data = await _send('POST', '/api/polish', body: payload);
+    return PolishResult.fromJson(_asMap(data));
+  }
+
+  /// V2：导出全部日记（JSON 数组，用于本地备份）。
+  Future<List<DiaryEntry>> exportDiaries() async {
+    final data = await _send('GET', '/api/diaries-export');
+    if (data is! List) return const <DiaryEntry>[];
+    return data
+        .whereType<Map>()
+        .map((e) => DiaryEntry.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// V2：从备份文件恢复日记。注意服务端该接口直接接收 JSON 数组，不做 {success,data} 包装。
+  Future<int> importDiaries(List<DiaryEntry> items) async {
+    final payload = items.map((e) => e.toJson()).toList();
+    final data = await _send('POST', '/api/diaries/import', body: payload);
+    final count = _asMap(data)['count'];
+    return count is num ? count.toInt() : items.length;
+  }
+
   // ── 底层请求 ──────────────────────────────────────────────────────
   Future<dynamic> _send(
     String method,
     String path, {
     Map<String, String>? query,
-    Map<String, dynamic>? body,
+    Object? body,
     bool auth = true,
   }) async {
     final uri = Uri.parse('$baseUrl$path').replace(

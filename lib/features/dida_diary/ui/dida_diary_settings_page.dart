@@ -2,17 +2,21 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
+import '../data/dida_diary_api.dart';
+import '../data/dida_diary_backup.dart';
 import '../data/dida_diary_store.dart';
 import 'dida_diary_setup_page.dart';
 import 'dida_diary_widgets.dart';
 
-/// 设置页：查看当前站点与登录状态、重新配置域名、退出登录。
+/// 设置页：查看当前站点与登录状态、JSON 备份导入导出、重新配置域名、退出登录。
 class DidaDiarySettingsPage extends StatefulWidget {
   final VoidCallback onSessionChanged;
+  final VoidCallback? onDataChanged;
 
   const DidaDiarySettingsPage({
     Key? key,
     required this.onSessionChanged,
+    this.onDataChanged,
   }) : super(key: key);
 
   @override
@@ -20,7 +24,63 @@ class DidaDiarySettingsPage extends StatefulWidget {
 }
 
 class _DidaDiarySettingsPageState extends State<DidaDiarySettingsPage> {
+  String? _busy;
   DidaDiaryStore get _store => DidaDiaryStore.instance;
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _export() async {
+    final api = _store.api;
+    if (api == null || _busy != null) return;
+    setState(() => _busy = 'export');
+    try {
+      final count = await DidaDiaryBackup.export(api);
+      if (count == 0) {
+        _toast('暂无日记可备份');
+      } else {
+        _toast('已导出 $count 篇日记，可在分享面板保存');
+      }
+    } on DidaDiaryApiException catch (e) {
+      if (e.isUnauthorized) {
+        widget.onSessionChanged();
+      } else {
+        _toast(e.message);
+      }
+    } on DidaDiaryBackupException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast('导出备份失败，请稍后重试');
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Future<void> _import() async {
+    final api = _store.api;
+    if (api == null || _busy != null) return;
+    setState(() => _busy = 'import');
+    try {
+      final count = await DidaDiaryBackup.import(api);
+      if (count == null) return;
+      _toast('成功恢复 $count 篇日记');
+      widget.onDataChanged?.call();
+    } on DidaDiaryApiException catch (e) {
+      if (e.isUnauthorized) {
+        widget.onSessionChanged();
+      } else {
+        _toast(e.message);
+      }
+    } on DidaDiaryBackupException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast('导入失败，请检查备份文件格式');
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
 
   Future<void> _logout() async {
     await _store.logout();
@@ -81,6 +141,22 @@ class _DidaDiarySettingsPageState extends State<DidaDiarySettingsPage> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+          RzMenuRow(
+            icon: Icons.download_rounded,
+            title: '导出备份',
+            subtitle:
+                _busy == 'export' ? '正在导出全部日记…' : '把全部日记打包成 JSON 文件，通过分享面板保存',
+            onTap: _busy == null ? _export : null,
+          ),
+          const SizedBox(height: 8),
+          RzMenuRow(
+            icon: Icons.upload_rounded,
+            title: '导入恢复',
+            subtitle:
+                _busy == 'import' ? '正在恢复日记…' : '从本地 JSON 备份文件恢复日记（与网页版格式通用）',
+            onTap: _busy == null ? _import : null,
           ),
           const SizedBox(height: 16),
           RzMenuRow(

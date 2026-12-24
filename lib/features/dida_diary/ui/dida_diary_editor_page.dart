@@ -5,6 +5,8 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../data/dida_diary_api.dart';
 import '../data/dida_diary_models.dart';
 import '../data/dida_diary_store.dart';
+import 'dida_diary_markdown.dart';
+import 'dida_diary_polish_sheet.dart';
 import 'dida_diary_widgets.dart';
 
 /// 日记编辑页：新建与编辑复用同一页。
@@ -32,6 +34,7 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
   late bool _isMarkdown;
   bool _saving = false;
   bool _deleting = false;
+  bool _preview = false;
   String? _error;
 
   DidaDiaryStore get _store => DidaDiaryStore.instance;
@@ -237,15 +240,29 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
                 const SizedBox(height: 14),
                 _buildDateRow(),
                 const SizedBox(height: 16),
-                DidaTextField(
-                  controller: _content,
-                  label: '正文',
-                  hint: '写下此刻的心情…（可换行）',
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
-                  minLines: 8,
-                  maxLines: null,
-                ),
+                _buildContentToolbar(),
+                const SizedBox(height: 8),
+                if (_preview)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.surfaceAlt,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppTheme.hairline),
+                    ),
+                    child: DidaMarkdownView(markdown: _content.text),
+                  )
+                else
+                  DidaTextField(
+                    controller: _content,
+                    label: '正文',
+                    hint: '写下此刻的心情…（可换行，支持 Markdown）',
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    minLines: 8,
+                    maxLines: null,
+                  ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -291,6 +308,91 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
           ),
         ],
       ),
+    );
+  }
+
+  /// 正文区工具条：AI 润色 + Markdown 预览切换（V2）。
+  Widget _buildContentToolbar() {
+    return Row(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2),
+          child: Text(
+            '正文',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.inkSoft,
+            ),
+          ),
+        ),
+        const Spacer(),
+        _toolButton(
+          icon: Icons.auto_awesome_rounded,
+          label: 'AI 润色',
+          highlight: true,
+          onTap: _openPolish,
+        ),
+        const SizedBox(width: 6),
+        _toolButton(
+          icon: _preview ? Icons.edit_note_rounded : Icons.visibility_outlined,
+          label: _preview ? '继续编辑' : '预览',
+          onTap: () => setState(() => _preview = !_preview),
+        ),
+      ],
+    );
+  }
+
+  Widget _toolButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    bool highlight = false,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: BoxDecoration(
+          color: highlight ? AppTheme.primaryWash : AppTheme.surfaceAlt,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon,
+                size: 14, color: highlight ? AppTheme.primary : AppTheme.muted),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: highlight ? AppTheme.primary : AppTheme.inkSoft,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPolish() async {
+    final api = _store.api;
+    if (api == null) return;
+    await showDidaPolishSheet(
+      context,
+      content: _content.text,
+      api: api,
+      onApply: (polished) {
+        setState(() {
+          _content.text = polished;
+          _preview = false;
+          _error = null;
+        });
+      },
+      onUnauthorized: widget.onUnauthorized,
     );
   }
 
