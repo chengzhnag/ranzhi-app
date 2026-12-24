@@ -1,0 +1,333 @@
+import 'package:flutter/material.dart';
+
+import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
+import '../data/dida_diary_api.dart';
+import '../data/dida_diary_models.dart';
+import '../data/dida_diary_store.dart';
+import 'dida_diary_widgets.dart';
+
+/// 日记编辑页：新建与编辑复用同一页。
+/// 保存或删除成功后返回 true，列表页据此刷新。
+class DidaDiaryEditorPage extends StatefulWidget {
+  final DiaryEntry? entry;
+  final VoidCallback onUnauthorized;
+
+  const DidaDiaryEditorPage({
+    Key? key,
+    this.entry,
+    required this.onUnauthorized,
+  }) : super(key: key);
+
+  @override
+  State<DidaDiaryEditorPage> createState() => _DidaDiaryEditorPageState();
+}
+
+class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
+  final TextEditingController _title = TextEditingController();
+  final TextEditingController _content = TextEditingController();
+  final TextEditingController _categories = TextEditingController();
+  final TextEditingController _tags = TextEditingController();
+  late String _date;
+  late bool _isMarkdown;
+  bool _saving = false;
+  bool _deleting = false;
+  String? _error;
+
+  DidaDiaryStore get _store => DidaDiaryStore.instance;
+
+  bool get _isEdit => widget.entry != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final entry = widget.entry;
+    if (entry != null) {
+      _title.text = entry.title == '无题' ? '' : entry.title;
+      _content.text = entry.content;
+      _categories.text = entry.categories.join('，');
+      _tags.text = entry.tags.join('，');
+      _date = entry.date.isNotEmpty ? entry.date : _today();
+      _isMarkdown = entry.isMarkdown;
+    } else {
+      _date = _today();
+      _isMarkdown = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _content.dispose();
+    _categories.dispose();
+    _tags.dispose();
+    super.dispose();
+  }
+
+  static String _today() {
+    final now = DateTime.now();
+    return '${now.year.toString().padLeft(4, '0')}-'
+        '${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
+  }
+
+  List<String> _split(String raw) {
+    return raw
+        .split(RegExp(r'[,，、\s]+'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList();
+  }
+
+  Future<void> _pickDate() async {
+    final parsed = DateTime.tryParse(_date);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: parsed ?? DateTime.now(),
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _date = '${picked.year.toString().padLeft(4, '0')}-'
+          '${picked.month.toString().padLeft(2, '0')}-'
+          '${picked.day.toString().padLeft(2, '0')}';
+    });
+  }
+
+  Future<void> _save() async {
+    final content = _content.text.trim();
+    final title = _title.text.trim();
+    if (title.isEmpty && content.isEmpty) {
+      setState(() => _error = '写点什么再保存吧');
+      return;
+    }
+    final api = _store.api;
+    if (api == null) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final payload = <String, dynamic>{
+      'title': title.isEmpty ? '无题' : title,
+      'content': content,
+      'isMarkdown': _isMarkdown,
+      'tags': _split(_tags.text),
+      'categories': _split(_categories.text),
+      'date': _date,
+      'isLocked': true,
+    };
+    try {
+      if (_isEdit) {
+        await api.updateDiary(widget.entry!.id, payload);
+      } else {
+        await api.createDiary(
+          title: payload['title'] as String,
+          content: payload['content'] as String,
+          isMarkdown: _isMarkdown,
+          tags: payload['tags'] as List<String>,
+          categories: payload['categories'] as List<String>,
+          date: _date,
+        );
+      }
+      if (mounted) Navigator.of(context).pop(true);
+    } on DidaDiaryApiException catch (e) {
+      if (e.isUnauthorized) {
+        widget.onUnauthorized();
+      } else if (mounted) {
+        setState(() => _error = e.message);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _confirmDelete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: Text(
+          '删除这篇日记？',
+          style: TextStyle(
+              fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.ink),
+        ),
+        content: Text(
+          '删除后无法恢复，确定要继续吗？',
+          style: TextStyle(fontSize: 13, color: AppTheme.inkSoft),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text('取消',
+                style: TextStyle(fontSize: 13, color: AppTheme.muted)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text(
+              '删除',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.error,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final api = _store.api;
+    if (api == null) return;
+    setState(() {
+      _deleting = true;
+      _error = null;
+    });
+    try {
+      await api.deleteDiary(widget.entry!.id);
+      if (mounted) Navigator.of(context).pop(true);
+    } on DidaDiaryApiException catch (e) {
+      if (e.isUnauthorized) {
+        widget.onUnauthorized();
+      } else if (mounted) {
+        setState(() => _error = e.message);
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RzScaffold(
+      title: _isEdit ? '编辑日记' : '写日记',
+      eyebrow: 'DIDA DIARY',
+      caption: _date,
+      actions: [
+        if (_isEdit)
+          RzHeaderButton(
+            icon: Icons.delete_outline_rounded,
+            tooltip: '删除日记',
+            color: AppTheme.error,
+            onTap: _deleting || _saving ? null : _confirmDelete,
+          ),
+      ],
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppTheme.hairline),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DidaTextField(
+                  controller: _title,
+                  label: '标题',
+                  hint: '给今天起个名字（留空为「无题」）',
+                ),
+                const SizedBox(height: 14),
+                _buildDateRow(),
+                const SizedBox(height: 16),
+                DidaTextField(
+                  controller: _content,
+                  label: '正文',
+                  hint: '写下此刻的心情…（可换行）',
+                  keyboardType: TextInputType.multiline,
+                  textInputAction: TextInputAction.newline,
+                  minLines: 8,
+                  maxLines: null,
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Icon(Icons.text_format_rounded,
+                        size: 15, color: AppTheme.muted),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Markdown 格式',
+                      style: TextStyle(fontSize: 12, color: AppTheme.inkSoft),
+                    ),
+                    const Spacer(),
+                    Switch(
+                      value: _isMarkdown,
+                      onChanged: (v) => setState(() => _isMarkdown = v),
+                      activeColor: AppTheme.primary,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                DidaTextField(
+                  controller: _categories,
+                  label: '分类',
+                  hint: '多个用逗号分隔，例如 生活，随笔',
+                ),
+                const SizedBox(height: 14),
+                DidaTextField(
+                  controller: _tags,
+                  label: '标签',
+                  hint: '多个用逗号分隔，例如 心情，旅行',
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 12),
+                  RzInfoNote(text: _error!, tone: RzNoteTone.warn),
+                ],
+                const SizedBox(height: 18),
+                DidaPrimaryButton(
+                  label: _deleting ? '删除中…' : (_isEdit ? '保存修改' : '保存日记'),
+                  loading: _saving || _deleting,
+                  onPressed: _saving || _deleting ? null : _save,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDateRow() {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: _pickDate,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceAlt,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.calendar_today_outlined,
+                size: 16, color: AppTheme.primary),
+            const SizedBox(width: 8),
+            Text(
+              '日期',
+              style: TextStyle(fontSize: 12, color: AppTheme.inkSoft),
+            ),
+            const Spacer(),
+            Text(
+              _date,
+              style: TextStyle(
+                fontFamily: AppTheme.mono,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.ink,
+              ),
+            ),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 17, color: AppTheme.faint),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -10,6 +10,7 @@ import '../data/home_order_store.dart';
 import '../../moments/data/moments_store.dart';
 import '../../moments/ui/moments_home_page.dart';
 import '../../moments_cloud/ui/moments_cloud_home_page.dart';
+import '../../dida_diary/ui/dida_diary_home_page.dart';
 import '../../travel_guides/data/guide_store.dart';
 import '../../cast/data/cast_store.dart';
 import '../../cast/ui/cast_home_page.dart';
@@ -277,6 +278,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   Future<void> _openMomentsCloud() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const MomentsCloudHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openDidaDiary() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const DidaDiaryHomePage()),
     );
     if (mounted) setState(() {});
   }
@@ -630,6 +638,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         return _buildScoreTile(index: index);
       case 'moments_cloud':
         return _buildMomentsCloudTile(index: index);
+      case 'dida_diary':
+        return _buildDidaDiaryTile(index: index);
       default:
         return const SizedBox.shrink();
     }
@@ -774,6 +784,20 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       statValue: 'WEB',
       statUnit: '自建服务',
       onTap: _openMomentsCloud,
+    );
+  }
+
+  /// 滴答日记：第 9 个模块，dida-diary 开源项目的手机客户端。
+  Widget _buildDidaDiaryTile({required String index}) {
+    return _buildTile(
+      accent: AppTheme.chartPalette[0],
+      icon: Icons.menu_book_rounded,
+      index: index,
+      title: '滴答日记',
+      subtitle: '双重密码，记下每一天',
+      statValue: 'D1',
+      statUnit: '私人日记',
+      onTap: _openDidaDiary,
     );
   }
 
@@ -1058,6 +1082,7 @@ const _kOrderItems = <_OrderItem>[
   _OrderItem('photo_collage', '拼图工坊', Icons.auto_awesome_rounded),
   _OrderItem('score', '娱乐计分', Icons.scoreboard_rounded),
   _OrderItem('moments_cloud', '云端瞬间', Icons.cloud_queue_rounded),
+  _OrderItem('dida_diary', '滴答日记', Icons.menu_book_rounded),
 ];
 
 /// 首页模块排序抽屉：拖动排序，或用右侧上下箭头微调；改动即时保存并生效。

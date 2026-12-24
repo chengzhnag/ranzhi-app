@@ -1,0 +1,131 @@
+import 'dart:convert';
+
+/// 滴答日记（dida-diary）客户端数据模型。
+///
+/// 字段与开源项目后端 D1 表 / API 返回保持一致：
+///  - DiaryEntry：id / title / content / isMarkdown / tags / categories / date / createdAt / isLocked
+///  - 服务端把 tags、categories 存成 JSON 字符串，这里统一解析成 List<String>。
+class DiaryEntry {
+  final String id;
+  final String title;
+  final String content;
+  final bool isMarkdown;
+  final List<String> tags;
+  final List<String> categories;
+  final String date; // yyyy-MM-dd
+  final int createdAt; // 毫秒时间戳
+  final bool isLocked;
+
+  const DiaryEntry({
+    required this.id,
+    required this.title,
+    required this.content,
+    this.isMarkdown = false,
+    this.tags = const <String>[],
+    this.categories = const <String>[],
+    required this.date,
+    required this.createdAt,
+    this.isLocked = true,
+  });
+
+  /// 列表里展示的正文摘要：去掉 Markdown 符号与多余空白，压成一行。
+  String get summary {
+    final clean = content
+        .replaceAll(RegExp(r'[#*`>_\-\[\]()]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return clean.isEmpty ? '（无正文）' : clean;
+  }
+
+  factory DiaryEntry.fromJson(Map<String, dynamic> json) {
+    return DiaryEntry(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      content: (json['content'] ?? '').toString(),
+      isMarkdown: _asBool(json['isMarkdown']),
+      tags: _asStringList(json['tags']),
+      categories: _asStringList(json['categories']),
+      date: (json['date'] ?? '').toString(),
+      createdAt: _asInt(json['createdAt']),
+      isLocked: json['isLocked'] == null ? true : _asBool(json['isLocked']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'title': title,
+        'content': content,
+        'isMarkdown': isMarkdown,
+        'tags': tags,
+        'categories': categories,
+        'date': date,
+        'createdAt': createdAt,
+        'isLocked': isLocked,
+      };
+}
+
+/// 分页日记列表。
+class DiaryPage {
+  final List<DiaryEntry> items;
+  final int total;
+  final int page;
+  final int limit;
+  final bool hasMore;
+
+  const DiaryPage({
+    required this.items,
+    required this.total,
+    required this.page,
+    required this.limit,
+    required this.hasMore,
+  });
+
+  factory DiaryPage.fromJson(Map<String, dynamic> json) {
+    final raw = json['items'];
+    return DiaryPage(
+      items: raw is List
+          ? raw
+              .whereType<Map>()
+              .map((e) => DiaryEntry.fromJson(Map<String, dynamic>.from(e)))
+              .toList()
+          : const <DiaryEntry>[],
+      total: _asInt(json['total']),
+      page: _asInt(json['page']),
+      limit: _asInt(json['limit']),
+      hasMore: _asBool(json['hasMore']),
+    );
+  }
+}
+
+// ── 解析小工具 ─────────────────────────────────────────────────────
+bool _asBool(dynamic value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) return value == '1' || value.toLowerCase() == 'true';
+  return false;
+}
+
+int _asInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value) ?? 0;
+  return 0;
+}
+
+List<String> _asStringList(dynamic value) {
+  final raw = value is String ? _tryDecode(value) : value;
+  if (raw is! List) return const <String>[];
+  return raw
+      .map((e) => e.toString().trim())
+      .where((e) => e.isNotEmpty)
+      .toList();
+}
+
+dynamic _tryDecode(String text) {
+  if (text.isEmpty) return null;
+  try {
+    return jsonDecode(text);
+  } catch (_) {
+    return null;
+  }
+}

@@ -489,6 +489,24 @@ class SecureStore {
     await _storage.delete(key: _kMomentsUser);
   }
 
+  // ---- 滴答日记（dida-diary 客户端）----
+  // 域名与 JWT token 一同放系统保险箱；时光锁密码不落盘，仅存内存会话。
+  static const String _kDidaDomain = 'dida_diary_domain';
+  static const String _kDidaToken = 'dida_diary_token';
+
+  static Future<String?> readDidaDomain() => _storage.read(key: _kDidaDomain);
+
+  static Future<void> saveDidaDomain(String domain) =>
+      _storage.write(key: _kDidaDomain, value: domain);
+
+  static Future<String?> readDidaToken() => _storage.read(key: _kDidaToken);
+
+  static Future<void> saveDidaToken(String token) =>
+      _storage.write(key: _kDidaToken, value: token);
+
+  static Future<void> clearDidaAuth() =>
+      _storage.delete(key: _kDidaToken);
+
   /// 生成安全随机字节（Random.secure 来自系统熵源，不可预测）。
   static Uint8List _randomBytes(int length) {
     final random = Random.secure();
