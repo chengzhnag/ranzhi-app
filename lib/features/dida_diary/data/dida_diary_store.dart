@@ -7,7 +7,7 @@ import 'dida_diary_api.dart';
 ///
 /// 与云端瞬间一致：域名、token 放系统保险箱；API 客户端按当前域名/token 重建。
 /// 不同之处：时光锁（日记列表访问密码）仅保存在本会话内存中，
-/// 退出登录或重开 App 都需要重新验证，贴合原网页的双重密码设计。
+/// 每次退出模块、退出登录或重开 App 都需要重新验证，贴合原网页的双重密码设计。
 class DidaDiaryStore extends ChangeNotifier {
   DidaDiaryStore._();
 
@@ -109,11 +109,12 @@ class DidaDiaryStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 手动锁回时光锁（供设置页使用，保留管理锁 token）。
-  void lockList() {
+  /// 锁回时光锁（退出模块 / 设置页手动锁定，保留管理锁 token）。
+  /// 退出模块发生在 widget dispose 阶段，此时传 notify: false 避免多余的监听通知。
+  void lockList({bool notify = true}) {
     if (!_unlocked) return;
     _unlocked = false;
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 
   void _rebuildApi() {

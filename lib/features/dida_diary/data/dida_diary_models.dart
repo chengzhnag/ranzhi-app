@@ -28,6 +28,18 @@ class DiaryEntry {
     this.isLocked = true,
   });
 
+  /// 与网页版 EditorPage 一致的默认标题：标题留空时按所选日期命名为「yyyy-MM-dd日记」。
+  static String defaultTitle(String date) {
+    final d = date.trim();
+    return d.isEmpty ? '无题' : '$d日记';
+  }
+
+  /// 列表与编辑回显统一使用的标题：空标题回退为默认标题，避免出现空白行。
+  String get displayTitle {
+    final t = title.trim();
+    return t.isNotEmpty ? t : defaultTitle(date);
+  }
+
   /// 列表里展示的正文摘要：去掉 Markdown 符号与多余空白，压成一行。
   String get summary {
     final clean = content

@@ -190,6 +190,52 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
       _startDate != null ||
       _endDate != null;
 
+  void _clearFilters() {
+    _search.clear();
+    _activeQuery = null;
+    _startDate = null;
+    _endDate = null;
+    _load(reset: true);
+  }
+
+  Widget _buildEmptyState() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 36, 16, 32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RzEmptyState(
+            icon: Icons.menu_book_outlined,
+            title: _hasFilter ? '没有符合条件的日记' : '还没有日记',
+            hint: _hasFilter
+                ? '换个关键词或清空日期筛选试试'
+                : '把今天的心情记下来，慢慢攒成一本',
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: _hasFilter
+                ? OutlinedButton(
+                    onPressed: _clearFilters,
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      side: BorderSide(color: AppTheme.hairlineStrong),
+                    ),
+                    child: Text(
+                      '清空筛选',
+                      style: TextStyle(fontSize: 13, color: AppTheme.inkSoft),
+                    ),
+                  )
+                : DidaPrimaryButton(
+                    label: '写第一篇日记',
+                    onPressed: () => _openEditor(),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return RzScaffold(
@@ -224,31 +270,23 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
             _buildSearchBar(),
             const SizedBox(height: 10),
             _buildFilterBar(),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             if (_error != null) ...[
               RzInfoNote(text: _error!, tone: RzNoteTone.warn),
               const SizedBox(height: 12),
             ],
-            if (_loading && _items.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 60),
-                child: Center(
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              )
-            else if (_items.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 48),
-                child: RzEmptyState(
-                  icon: Icons.menu_book_outlined,
-                  title: _hasFilter ? '没有符合条件的日记' : '还没有日记',
-                  hint: _hasFilter ? '换个关键词或清空筛选试试' : '点右下角「写日记」记下第一篇',
-                ),
-              )
+            if (_loading && _items.isEmpty) ...[
+              const DidaDiaryCardSkeleton(),
+              const SizedBox(height: 12),
+              const DidaDiaryCardSkeleton(),
+              const SizedBox(height: 12),
+              const DidaDiaryCardSkeleton(),
+            ] else if (_items.isEmpty)
+              _buildEmptyState()
             else ...[
               ..._items.map(
                 (entry) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.only(bottom: 12),
                   child: DidaDiaryCard(
                     entry: entry,
                     onTap: () => _openEditor(entry),
@@ -256,24 +294,49 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
                 ),
               ),
               if (_loadingMore)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 14),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
                   child: Center(
-                    child: SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppTheme.primary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '加载更多日记…',
+                          style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
+                        ),
+                      ],
                     ),
                   ),
                 )
               else if (!_hasMore)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  child: Center(
-                    child: Text(
-                      '已经到底了',
-                      style: TextStyle(fontSize: 11, color: AppTheme.faint),
-                    ),
+                  padding: const EdgeInsets.symmetric(vertical: 18),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Divider(height: 1, color: AppTheme.hairline),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: Text(
+                          '已全部加载 · 共 $_total 篇',
+                          style:
+                              TextStyle(fontSize: 11, color: AppTheme.faint),
+                        ),
+                      ),
+                      Expanded(
+                        child: Divider(height: 1, color: AppTheme.hairline),
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -298,9 +361,9 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
         hintText: '搜索标题、内容或标签…',
         hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.faint),
         filled: true,
-        fillColor: AppTheme.surface,
+        fillColor: AppTheme.surfaceAlt,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         prefixIcon: Icon(Icons.search_rounded, size: 18, color: AppTheme.faint),
         suffixIcon: _search.text.isEmpty
             ? null
@@ -314,15 +377,15 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
                 },
               ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: AppTheme.hairlineStrong),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Colors.transparent),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: AppTheme.hairlineStrong),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: Colors.transparent),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: AppTheme.primary, width: 1.5),
         ),
       ),
@@ -335,11 +398,13 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
         : '日期筛选';
     return Row(
       children: [
-        _filterChip(
-          icon: Icons.calendar_today_outlined,
-          label: dateLabel,
-          active: _startDate != null || _endDate != null,
-          onTap: _openDateFilter,
+        Flexible(
+          child: _filterChip(
+            icon: Icons.calendar_today_outlined,
+            label: dateLabel,
+            active: _startDate != null || _endDate != null,
+            onTap: _openDateFilter,
+          ),
         ),
         if (_hasFilter) ...[
           const SizedBox(width: 8),
@@ -347,15 +412,18 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
             icon: Icons.clear_rounded,
             label: '清空筛选',
             active: false,
-            onTap: () {
-              _search.clear();
-              _activeQuery = null;
-              _startDate = null;
-              _endDate = null;
-              _load(reset: true);
-            },
+            onTap: _clearFilters,
           ),
         ],
+        const Spacer(),
+        Text(
+          _loading && _items.isEmpty ? '加载中…' : '$_total 篇',
+          style: TextStyle(
+            fontFamily: AppTheme.mono,
+            fontSize: 11.5,
+            color: AppTheme.faint,
+          ),
+        ),
       ],
     );
   }
@@ -367,13 +435,14 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
     required VoidCallback onTap,
   }) {
     return InkWell(
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: active ? AppTheme.primaryWash : AppTheme.surfaceAlt,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -381,11 +450,14 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
             Icon(icon,
                 size: 14, color: active ? AppTheme.primary : AppTheme.muted),
             const SizedBox(width: 5),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: active ? AppTheme.primary : AppTheme.inkSoft,
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: active ? AppTheme.primary : AppTheme.inkSoft,
+                ),
               ),
             ),
           ],

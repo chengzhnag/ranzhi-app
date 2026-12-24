@@ -350,7 +350,8 @@ class DidaTextField extends StatelessWidget {
   }
 }
 
-/// 日记列表卡片：左侧日期块（日 + 月份），右侧标题、正文摘要、分类与标签。
+/// 日记列表卡片：左侧日期锚点（月 / 日 / 星期），右侧标题、正文摘要、分类与标签。
+/// 视觉层级：标题 > 摘要 > 元信息，日期块作为回看锚点，整卡可点并有轻微按压反馈。
 class DidaDiaryCard extends StatelessWidget {
   final DiaryEntry entry;
   final VoidCallback onTap;
@@ -368,6 +369,9 @@ class DidaDiaryCard extends StatelessWidget {
     final month = parts.length >= 2 && parts[1].isNotEmpty
         ? '${int.tryParse(parts[1]) ?? parts[1]}月'
         : '';
+    final weekday = _weekday(entry.date);
+    final summary = entry.summary;
+    final hasSummary = summary != '（无正文）';
     return Material(
       color: AppTheme.surface,
       borderRadius: BorderRadius.circular(16),
@@ -375,7 +379,7 @@ class DidaDiaryCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(13, 13, 13, 13),
+          padding: const EdgeInsets.fromLTRB(12, 14, 13, 14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: AppTheme.hairline),
@@ -383,32 +387,42 @@ class DidaDiaryCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 日期块
+              // 日期锚点：月 / 日 / 星期，跨日期回看时一眼可辨。
               Container(
-                width: 46,
-                padding: const EdgeInsets.symmetric(vertical: 7),
+                width: 50,
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
                   color: AppTheme.primaryWash,
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (month.isNotEmpty)
+                      Text(
+                        month,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.primaryDeep,
+                        ),
+                      ),
+                    const SizedBox(height: 1),
                     Text(
                       day,
                       style: TextStyle(
                         fontFamily: AppTheme.mono,
-                        fontSize: 19,
+                        fontSize: 21,
                         fontWeight: FontWeight.w700,
                         color: AppTheme.primary,
-                        height: 1.1,
+                        height: 1.15,
                       ),
                     ),
-                    if (month.isNotEmpty) ...[
-                      const SizedBox(height: 2),
+                    if (weekday != null) ...[
+                      const SizedBox(height: 1),
                       Text(
-                        month,
-                        style: TextStyle(fontSize: 10, color: AppTheme.muted),
+                        weekday,
+                        style: TextStyle(fontSize: 9.5, color: AppTheme.muted),
                       ),
                     ],
                   ],
@@ -419,38 +433,51 @@ class DidaDiaryCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      entry.title.isEmpty ? '无题' : entry.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.ink,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            entry.displayTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              height: 1.35,
+                              color: AppTheme.ink,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.chevron_right_rounded,
+                            size: 16, color: AppTheme.faint),
+                      ],
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 6),
                     Text(
-                      entry.summary,
+                      summary,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.5,
-                        color: AppTheme.inkSoft,
+                        fontSize: 12,
+                        height: 1.55,
+                        color: hasSummary ? AppTheme.inkSoft : AppTheme.faint,
                       ),
                     ),
                     if (entry.categories.isNotEmpty ||
-                        entry.tags.isNotEmpty) ...[
-                      const SizedBox(height: 9),
+                        entry.tags.isNotEmpty ||
+                        entry.isMarkdown) ...[
+                      const SizedBox(height: 10),
                       Wrap(
                         spacing: 6,
-                        runSpacing: 5,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           ...entry.categories.map(
                             (c) => _chip('分类 · $c', filled: true),
                           ),
                           ...entry.tags.map((t) => _chip('#$t')),
+                          if (entry.isMarkdown) _chip('MD', subtle: true),
                         ],
                       ),
                     ],
@@ -464,7 +491,14 @@ class DidaDiaryCard extends StatelessWidget {
     );
   }
 
-  Widget _chip(String text, {bool filled = false}) {
+  static String? _weekday(String date) {
+    final parsed = DateTime.tryParse(date);
+    if (parsed == null) return null;
+    const names = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+    return names[parsed.weekday - 1];
+  }
+
+  Widget _chip(String text, {bool filled = false, bool subtle = false}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
@@ -475,8 +509,65 @@ class DidaDiaryCard extends StatelessWidget {
         text,
         style: TextStyle(
           fontSize: 10,
-          color: filled ? AppTheme.primary : AppTheme.muted,
+          color: filled
+              ? AppTheme.primary
+              : subtle
+                  ? AppTheme.faint
+                  : AppTheme.muted,
         ),
+      ),
+    );
+  }
+}
+
+/// 列表首屏加载骨架：与 DidaDiaryCard 同尺寸节奏，避免加载完成时页面跳动。
+class DidaDiaryCardSkeleton extends StatelessWidget {
+  const DidaDiaryCardSkeleton({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 14, 13, 14),
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _block(width: 50, height: 62, radius: 12),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _block(width: 150, height: 14, radius: 5),
+                const SizedBox(height: 10),
+                _block(width: double.infinity, height: 11, radius: 5),
+                const SizedBox(height: 6),
+                _block(width: 190, height: 11, radius: 5),
+                const SizedBox(height: 10),
+                _block(width: 74, height: 18, radius: 6),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _block({
+    required double width,
+    required double height,
+    required double radius,
+  }) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceSunken,
+        borderRadius: BorderRadius.circular(radius),
       ),
     );
   }

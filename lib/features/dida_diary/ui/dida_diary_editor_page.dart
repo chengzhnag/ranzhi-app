@@ -48,7 +48,8 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
     _content.addListener(_onContentChanged);
     final entry = widget.entry;
     if (entry != null) {
-      _title.text = entry.title == '无题' ? '' : entry.title;
+      // 与网页版 EditorPage 一致：标题原样回填，不做「无题」特判。
+      _title.text = entry.title;
       _content.text = entry.content;
       _categories.text = entry.categories.join('，');
       _tags.text = entry.tags.join('，');
@@ -120,7 +121,7 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
       _error = null;
     });
     final payload = <String, dynamic>{
-      'title': title.isEmpty ? '无题' : title,
+      'title': title.isEmpty ? DiaryEntry.defaultTitle(_date) : title,
       'content': content,
       'isMarkdown': _isMarkdown,
       'tags': _split(_tags.text),
@@ -219,18 +220,21 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
       caption: _date,
       actions: [
         // 长文不必滚到底也能随手保存，与底部主按钮等价。
-        RzHeaderButton(
+        // 保存与删除各自显示独立 loading，互不干扰。
+        _EditorHeaderButton(
           icon: Icons.check_rounded,
           tooltip: '保存日记',
           color: AppTheme.primary,
+          loading: _saving,
           onTap: _saving || _deleting ? null : _save,
         ),
         if (_isEdit) ...[
           const SizedBox(width: 8),
-          RzHeaderButton(
+          _EditorHeaderButton(
             icon: Icons.delete_outline_rounded,
             tooltip: '删除日记',
             color: AppTheme.error,
+            loading: _deleting,
             onTap: _deleting || _saving ? null : _confirmDelete,
           ),
         ],
@@ -251,7 +255,7 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
                 DidaTextField(
                   controller: _title,
                   label: '标题',
-                  hint: '给今天起个名字（留空为「无题」）',
+                  hint: '留空则自动命名为「${DiaryEntry.defaultTitle(_date)}」',
                 ),
                 const SizedBox(height: 14),
                 _buildDateRow(),
@@ -317,8 +321,9 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
                 ],
                 const SizedBox(height: 18),
                 DidaPrimaryButton(
-                  label: _deleting ? '删除中…' : (_isEdit ? '保存修改' : '保存日记'),
-                  loading: _saving || _deleting,
+                  label: _isEdit ? '保存修改' : '保存日记',
+                  // 删除时底部保存按钮只禁用、不转圈，避免误以为在保存。
+                  loading: _saving,
                   onPressed: _saving || _deleting ? null : _save,
                 ),
               ],
@@ -462,6 +467,63 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
             const SizedBox(width: 4),
             Icon(Icons.chevron_right_rounded, size: 17, color: AppTheme.faint),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 编辑页顶部操作按钮：与 RzHeaderButton 同款外观，支持各自独立的 loading 指示。
+class _EditorHeaderButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onTap;
+  final Color color;
+  final bool loading;
+
+  const _EditorHeaderButton({
+    Key? key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    required this.color,
+    this.loading = false,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: AppTheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: AppTheme.hairline),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: loading
+                ? Center(
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: color,
+                      ),
+                    ),
+                  )
+                : Icon(
+                    icon,
+                    size: 19,
+                    color: enabled ? color : AppTheme.faint,
+                  ),
+          ),
         ),
       ),
     );

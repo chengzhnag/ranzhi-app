@@ -137,7 +137,7 @@ class _DidaDiarySettingsPageState extends State<DidaDiarySettingsPage> {
                 _row(
                   icon: Icons.lock_clock_outlined,
                   label: '时光锁',
-                  value: _store.unlocked ? '本次会话已解锁' : '已锁定',
+                  value: _store.unlocked ? '本次进入已解锁' : '已锁定',
                 ),
               ],
             ),

@@ -29,6 +29,14 @@ class _DidaDiaryHomePageState extends State<DidaDiaryHomePage> {
     });
   }
 
+  @override
+  void dispose() {
+    // 退出模块即锁回时光锁：下次从工具箱再进入必须重新输入 DIARY_PASS。
+    // 模块内推入编辑页/设置页不会销毁本页，因此不会误锁。
+    _store.lockList(notify: false);
+    super.dispose();
+  }
+
   void _refresh() {
     if (mounted) setState(() {});
   }

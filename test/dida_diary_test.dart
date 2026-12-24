@@ -51,6 +51,27 @@ void main() {
       expect(entry.summary, isNot(contains('##')));
     });
 
+    test('默认标题按所选日期命名，与网页版保持一致', () {
+      expect(DiaryEntry.defaultTitle('2026-12-24'), '2026-12-24日记');
+      expect(DiaryEntry.defaultTitle('  '), '无题');
+      const blank = DiaryEntry(
+        id: '1',
+        title: '',
+        content: '正文',
+        date: '2026-12-24',
+        createdAt: 1,
+      );
+      expect(blank.displayTitle, '2026-12-24日记');
+      const named = DiaryEntry(
+        id: '2',
+        title: '冬日午后',
+        content: '正文',
+        date: '2026-12-24',
+        createdAt: 1,
+      );
+      expect(named.displayTitle, '冬日午后');
+    });
+
     test('正确解析 AI 润色风格与结果', () {
       const style = PolishStyle(
         id: 'concise',
@@ -236,9 +257,30 @@ void main() {
     );
     expect(find.text('24'), findsOneWidget);
     expect(find.text('12月'), findsOneWidget);
+    expect(find.text('周四'), findsOneWidget);
     expect(find.text('冬日午后'), findsOneWidget);
     expect(find.text('分类 · 生活'), findsOneWidget);
     expect(find.text('#心情'), findsOneWidget);
+  });
+
+  testWidgets('日记卡片空标题回退到日期默认标题并显示 Markdown 标记', (tester) async {
+    const entry = DiaryEntry(
+      id: '2',
+      title: '',
+      content: '## 随手记',
+      isMarkdown: true,
+      date: '2026-12-24',
+      createdAt: 1,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(body: DidaDiaryCard(entry: entry, onTap: () {})),
+      ),
+    );
+    expect(find.text('2026-12-24日记'), findsOneWidget);
+    expect(find.text('MD'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('编辑页空内容保存给出提示，编辑态可弹出删除确认', (tester) async {
@@ -256,6 +298,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // 标题留空时按当前日期自动命名，与网页版一致。
+    expect(find.textContaining('留空则自动命名为'), findsOneWidget);
     await tester.tap(find.text('保存日记'));
     await tester.pumpAndSettle();
     expect(find.text('写点什么再保存吧'), findsOneWidget);
