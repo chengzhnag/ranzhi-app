@@ -6,6 +6,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../../file_share/ui/qr_code_view.dart';
 import '../data/score_models.dart';
 import '../data/score_native.dart';
@@ -107,7 +108,10 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
 
   void _setAmount(int v, {bool scroll = true}) {
     final next = v.clamp(1, 999);
-    if (scroll && next <= 99 && _rulerController != null && _rulerController!.hasClients) {
+    if (scroll &&
+        next <= 99 &&
+        _rulerController != null &&
+        _rulerController!.hasClients) {
       final current = (_rulerController!.offset / _rulerItemExtent).round() + 1;
       if (current == next) {
         setState(() => _amount = next);
@@ -145,7 +149,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           autofocus: true,
           keyboardType: TextInputType.number,
           maxLength: 3,
-          decoration: const InputDecoration(hintText: '1 - 999', counterText: ''),
+          decoration:
+              const InputDecoration(hintText: '1 - 999', counterText: ''),
         ),
         actions: [
           TextButton(
@@ -310,19 +315,21 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             ),
           ],
         ),
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-          children: [
-            if (_room.hostIsPlayer && host != null) ...[
-              _myScoreCard(host),
+        body: RzTapToUnfocus(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
+              if (_room.hostIsPlayer && host != null) ...[
+                _myScoreCard(host),
+                const SizedBox(height: 14),
+              ],
+              _giveCard(),
               const SizedBox(height: 14),
+              _scoreList(sorted),
+              const SizedBox(height: 14),
+              _recordsCard(),
             ],
-            _giveCard(),
-            const SizedBox(height: 14),
-            _scoreList(sorted),
-            const SizedBox(height: 14),
-            _recordsCard(),
-          ],
+          ),
         ),
       ),
     );
@@ -393,7 +400,6 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     );
   }
 
-
   /// 给分面板：选人 → 滚轮/预设/输入分值 → 给分，App 与网页交互一致。
   Widget _giveCard() {
     final targets = _targets;
@@ -412,7 +418,10 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
             children: [
               Text(
                 _isManager ? '选择玩家' : '目标',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.ink),
               ),
             ],
           ),
@@ -473,7 +482,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                       const SizedBox(width: 6),
                       Padding(
                         padding: const EdgeInsets.only(bottom: 6),
-                        child: Icon(Icons.edit_outlined, size: 14, color: AppTheme.primary),
+                        child: Icon(Icons.edit_outlined,
+                            size: 14, color: AppTheme.primary),
                       ),
                     ],
                   ),
@@ -501,7 +511,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                           parent: const BouncingScrollPhysics(),
                         ),
                         itemExtent: _rulerItemExtent,
-                        padding: EdgeInsets.symmetric(horizontal: side < 0 ? 0 : side),
+                        padding: EdgeInsets.symmetric(
+                            horizontal: side < 0 ? 0 : side),
                         itemCount: 99,
                         itemBuilder: (_, i) {
                           final v = i + 1;
@@ -511,9 +522,12 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                               '$v',
                               style: TextStyle(
                                 fontSize: on ? 22 : 14,
-                                fontWeight: on ? FontWeight.w800 : FontWeight.w500,
+                                fontWeight:
+                                    on ? FontWeight.w800 : FontWeight.w500,
                                 color: on ? AppTheme.ink : AppTheme.faint,
-                                fontFeatures: const [FontFeature.tabularFigures()],
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures()
+                                ],
                               ),
                             ),
                           );
@@ -539,7 +553,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
               for (int i = 0; i < _presets.length; i++)
                 Expanded(
                   child: Padding(
-                    padding: EdgeInsets.only(right: i == _presets.length - 1 ? 0 : 8),
+                    padding: EdgeInsets.only(
+                        right: i == _presets.length - 1 ? 0 : 8),
                     child: GestureDetector(
                       onTap: () => _setAmount(_presets[i]),
                       child: Container(
@@ -594,7 +609,9 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           else
             Row(
               children: [
-                Expanded(child: _actionButton('给分 +$_amount', true, () => _apply(1))),
+                Expanded(
+                    child:
+                        _actionButton('给分 +$_amount', true, () => _apply(1))),
               ],
             ),
         ],
@@ -615,7 +632,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           decoration: BoxDecoration(
             color: on ? AppTheme.primaryWash : AppTheme.surface,
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: on ? AppTheme.primary : AppTheme.hairline),
+            border:
+                Border.all(color: on ? AppTheme.primary : AppTheme.hairline),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -659,14 +677,13 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     );
   }
 
-  Widget _actionButton(String label, bool primary, VoidCallback onTap, {Color? color}) {
+  Widget _actionButton(String label, bool primary, VoidCallback onTap,
+      {Color? color}) {
     return Material(
       color: primary ? AppTheme.primary : AppTheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: primary
-            ? BorderSide.none
-            : BorderSide(color: AppTheme.hairline),
+        side: primary ? BorderSide.none : BorderSide(color: AppTheme.hairline),
       ),
       child: InkWell(
         onTap: onTap,
@@ -706,7 +723,10 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
               children: [
                 Text(
                   '实时排名',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.ink),
                 ),
                 Text(
                   '${_room.connectedCount}/${_room.playerCount} 在线',
@@ -718,10 +738,14 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
           if (players.isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 20),
-              child: Center(child: Text('暂无玩家', style: TextStyle(color: Colors.grey))),
+              child: Center(
+                  child: Text('暂无玩家', style: TextStyle(color: Colors.grey))),
             )
           else
-            ...players.asMap().entries.map((e) => _playerRow(e.key + 1, e.value, activeId)),
+            ...players
+                .asMap()
+                .entries
+                .map((e) => _playerRow(e.key + 1, e.value, activeId)),
         ],
       ),
     );
@@ -775,7 +799,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                     if (p.isHost) ...[
                       const SizedBox(width: 5),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 5, vertical: 1),
                         decoration: BoxDecoration(
                           color: AppTheme.primaryWash,
                           borderRadius: BorderRadius.circular(5),
@@ -795,7 +820,9 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                       width: 6,
                       height: 6,
                       decoration: BoxDecoration(
-                        color: p.connected ? AppTheme.success : AppTheme.hairlineStrong,
+                        color: p.connected
+                            ? AppTheme.success
+                            : AppTheme.hairlineStrong,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -863,7 +890,8 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
         children: [
           Text(
             _isManager ? '调整记录（全员可见）' : '给分记录（全员可见）',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
+            style: TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w700, color: AppTheme.ink),
           ),
           const SizedBox(height: 6),
           if (list.isEmpty)
@@ -917,7 +945,9 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                 children: [
                   TextSpan(text: r.actorName),
                   TextSpan(text: verb),
-                  TextSpan(text: r.targetName, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  TextSpan(
+                      text: r.targetName,
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
                   TextSpan(
                     text: ' $deltaText',
                     style: TextStyle(
@@ -1007,12 +1037,16 @@ class _AddPlayerSheetState extends State<_AddPlayerSheet> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Icon(Icons.person_add_alt_1_rounded, size: 20, color: AppTheme.primary),
+                  Icon(Icons.person_add_alt_1_rounded,
+                      size: 20, color: AppTheme.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '新增玩家',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.ink),
+                      style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.ink),
                     ),
                   ),
                   IconButton(
@@ -1025,7 +1059,8 @@ class _AddPlayerSheetState extends State<_AddPlayerSheet> {
               const SizedBox(height: 2),
               Text(
                 '本局已开始，新玩家只能通过下面的二维码或链接加入；开局前发出去的历史链接已失效。',
-                style: TextStyle(fontSize: 12, color: AppTheme.muted, height: 1.5),
+                style:
+                    TextStyle(fontSize: 12, color: AppTheme.muted, height: 1.5),
               ),
               const SizedBox(height: 16),
               Center(
@@ -1045,7 +1080,8 @@ class _AddPlayerSheetState extends State<_AddPlayerSheet> {
                             children: [
                               Text(
                                 '获取加入链接失败',
-                                style: TextStyle(fontSize: 13, color: AppTheme.muted),
+                                style: TextStyle(
+                                    fontSize: 13, color: AppTheme.muted),
                               ),
                               const SizedBox(height: 8),
                               TextButton(
@@ -1092,7 +1128,8 @@ class _AddPlayerSheetState extends State<_AddPlayerSheet> {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                      textStyle: const TextStyle(
+                          fontSize: 14.5, fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -1122,11 +1159,13 @@ class _RulerScrollPhysics extends ScrollPhysics {
 
   @override
   _RulerScrollPhysics applyTo(ScrollPhysics? ancestor) {
-    return _RulerScrollPhysics(itemExtent: itemExtent, parent: buildParent(ancestor));
+    return _RulerScrollPhysics(
+        itemExtent: itemExtent, parent: buildParent(ancestor));
   }
 
   @override
-  Simulation? createBallisticSimulation(ScrollMetrics position, double velocity) {
+  Simulation? createBallisticSimulation(
+      ScrollMetrics position, double velocity) {
     // 已到边界且继续往外拉：交给父级物理（回弹/边界）。
     if ((velocity <= 0.0 && position.pixels <= position.minScrollExtent) ||
         (velocity >= 0.0 && position.pixels >= position.maxScrollExtent)) {
@@ -1143,8 +1182,9 @@ class _RulerScrollPhysics extends ScrollPhysics {
     }
     final span = position.maxScrollExtent - position.minScrollExtent;
     final maxIndex = (span / itemExtent).round();
-    final index =
-        ((naturalEnd - position.minScrollExtent) / itemExtent).round().clamp(0, maxIndex);
+    final index = ((naturalEnd - position.minScrollExtent) / itemExtent)
+        .round()
+        .clamp(0, maxIndex);
     final target = position.minScrollExtent + index * itemExtent;
     if (velocity.abs() < tolerance.velocity &&
         (target - position.pixels).abs() < tolerance.distance) {

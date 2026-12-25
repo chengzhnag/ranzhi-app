@@ -35,6 +35,25 @@ class _BackdropPainter extends CustomPainter {
       oldDelegate.glowColor != glowColor;
 }
 
+/// 点非输入区域自动收起键盘：以 HitTestBehavior.translucent 手势包在页面或弹窗
+/// 内容外层，按钮、列表项、输入框等子组件仍优先响应自身点击，只有点到空白或
+/// 不消费点击的区域时才让当前焦点失焦，避免键盘常驻挡住内容、返回要按两次。
+/// 用 onTap 而非 onTapDown，滚动列表时不会误触发收键盘。
+class RzTapToUnfocus extends StatelessWidget {
+  final Widget child;
+
+  const RzTapToUnfocus({Key? key, required this.child}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: child,
+    );
+  }
+}
+
 /// 页面骨架：统一冷白底纹 + 紧凑页头 + 内容区。
 class RzScaffold extends StatelessWidget {
   final String? title;
@@ -90,25 +109,28 @@ class RzScaffold extends StatelessWidget {
               ),
             ),
           ),
-          Column(
-            children: [
-              if (header)
-                RzHeader(
-                  title: title ?? '',
-                  eyebrow: eyebrow,
-                  caption: caption,
-                  actions: actions,
-                  showBack: showBack && canPop,
+          // 点页头或内容区空白处自动失焦收键盘；按钮、输入控件优先响应自身点击。
+          RzTapToUnfocus(
+            child: Column(
+              children: [
+                if (header)
+                  RzHeader(
+                    title: title ?? '',
+                    eyebrow: eyebrow,
+                    caption: caption,
+                    actions: actions,
+                    showBack: showBack && canPop,
+                  ),
+                Expanded(
+                  child: header
+                      ? Padding(
+                          padding: EdgeInsets.only(bottom: bottomInset),
+                          child: body,
+                        )
+                      : body,
                 ),
-              Expanded(
-                child: header
-                    ? Padding(
-                        padding: EdgeInsets.only(bottom: bottomInset),
-                        child: body,
-                      )
-                    : body,
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

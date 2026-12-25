@@ -177,58 +177,60 @@ class _DidaPolishSheetState extends State<DidaPolishSheet> {
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, 14, 16, 18 + bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.86,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: AppTheme.primaryWash,
-                      borderRadius: BorderRadius.circular(9),
+    return RzTapToUnfocus(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 14, 16, 18 + bottom),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(context).size.height * 0.86,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: AppTheme.primaryWash,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(Icons.auto_awesome_rounded,
+                          size: 17, color: AppTheme.primary),
                     ),
-                    child: Icon(Icons.auto_awesome_rounded,
-                        size: 17, color: AppTheme.primary),
-                  ),
-                  const SizedBox(width: 9),
-                  Text(
-                    'AI 润色',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.ink,
+                    const SizedBox(width: 9),
+                    Text(
+                      'AI 润色',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.ink,
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    icon: Icon(Icons.close_rounded,
-                        size: 20, color: AppTheme.muted),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (_result == null) ...[
-                if (_polishing)
-                  _buildPolishing()
-                else ...[
-                  _buildModeSwitch(),
-                  const SizedBox(height: 14),
-                  if (_preset) _buildPresets() else _buildCustom(),
-                ],
-              ] else
-                _buildResult(),
-            ],
+                    const Spacer(),
+                    IconButton(
+                      icon: Icon(Icons.close_rounded,
+                          size: 20, color: AppTheme.muted),
+                      onPressed: () => Navigator.of(context).pop(),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_result == null) ...[
+                  if (_polishing)
+                    _buildPolishing()
+                  else ...[
+                    _buildModeSwitch(),
+                    const SizedBox(height: 14),
+                    if (_preset) _buildPresets() else _buildCustom(),
+                  ],
+                ] else
+                  _buildResult(),
+              ],
+            ),
           ),
         ),
       ),

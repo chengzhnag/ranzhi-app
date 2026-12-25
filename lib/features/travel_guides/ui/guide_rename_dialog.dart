@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/rz_ui.dart';
+
 /// 重命名攻略弹窗：返回新名称，取消返回 null。
 Future<String?> showGuideRenameDialog(
   BuildContext context, {
@@ -53,32 +55,34 @@ class _GuideRenameDialogState extends State<_GuideRenameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('重命名攻略'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        maxLength: 40,
-        decoration: InputDecoration(
-          hintText: '攻略名称',
-          counterText: '',
-          errorText: _error,
+    return RzTapToUnfocus(
+      child: AlertDialog(
+        title: const Text('重命名攻略'),
+        content: TextField(
+          controller: _controller,
+          autofocus: true,
+          maxLength: 40,
+          decoration: InputDecoration(
+            hintText: '攻略名称',
+            counterText: '',
+            errorText: _error,
+          ),
+          onChanged: (_) {
+            if (_error != null) setState(() => _error = null);
+          },
+          onSubmitted: (_) => _submit(),
         ),
-        onChanged: (_) {
-          if (_error != null) setState(() => _error = null);
-        },
-        onSubmitted: (_) => _submit(),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: _submit,
+            child: const Text('保存'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        TextButton(
-          onPressed: _submit,
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }

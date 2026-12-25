@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
 import '../data/score_models.dart';
 import '../data/score_native.dart';
 import 'score_waiting_page.dart';
@@ -117,64 +118,67 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
         backgroundColor: AppTheme.surface,
         elevation: 0,
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
-        children: [
-          _sectionTitle('基本设置'),
-          const SizedBox(height: 10),
-          _countCard(),
-          const SizedBox(height: 12),
-          _hostCard(),
-          const SizedBox(height: 12),
-          _templateCard(),
-          const SizedBox(height: 12),
-          _nameCard(),
-          const SizedBox(height: 20),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                _error!,
-                style: const TextStyle(color: Colors.redAccent, fontSize: 13),
-              ),
-            ),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _starting ? null : _start,
-              icon: _starting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.wifi_tethering_rounded),
-              label: Text(_starting ? '正在开启服务…' : '开启计分服务'),
-              style: ElevatedButton.styleFrom(
-                primary: AppTheme.primary,
-                onPrimary: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 15),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-          if (_batteryOptimized) ...[
+      body: RzTapToUnfocus(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+          children: [
+            _sectionTitle('基本设置'),
+            const SizedBox(height: 10),
+            _countCard(),
             const SizedBox(height: 12),
-            _batteryHintCard(),
+            _hostCard(),
+            const SizedBox(height: 12),
+            _templateCard(),
+            const SizedBox(height: 12),
+            _nameCard(),
+            const SizedBox(height: 20),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                ),
+              ),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: _starting ? null : _start,
+                icon: _starting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.wifi_tethering_rounded),
+                label: Text(_starting ? '正在开启服务…' : '开启计分服务'),
+                style: ElevatedButton.styleFrom(
+                  primary: AppTheme.primary,
+                  onPrimary: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            if (_batteryOptimized) ...[
+              const SizedBox(height: 12),
+              _batteryHintCard(),
+            ],
+            const SizedBox(height: 12),
+            Text(
+              '服务仅在同一 Wi-Fi 局域网内运行，不经过互联网。请只在信任的网络（家里、牌桌）使用。',
+              style:
+                  TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.5),
+              textAlign: TextAlign.center,
+            ),
           ],
-          const SizedBox(height: 12),
-          Text(
-            '服务仅在同一 Wi-Fi 局域网内运行，不经过互联网。请只在信任的网络（家里、牌桌）使用。',
-            style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.5),
-            textAlign: TextAlign.center,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -208,14 +212,16 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
                 const SizedBox(height: 4),
                 Text(
                   '否则切到其它 App 或息屏后，系统可能冻结计分服务，导致扫码的朋友访问不到页面。',
-                  style: TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.45),
+                  style: TextStyle(
+                      fontSize: 11.5, color: AppTheme.muted, height: 1.45),
                 ),
                 const SizedBox(height: 8),
                 InkWell(
                   onTap: _requestBatteryWhitelist,
                   borderRadius: BorderRadius.circular(8),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
                     decoration: BoxDecoration(
                       color: AppTheme.primaryWash,
                       borderRadius: BorderRadius.circular(8),
@@ -263,7 +269,8 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
         children: [
           Text(
             '参与人数',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink),
+            style: TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink),
           ),
           const SizedBox(height: 4),
           Text(
@@ -274,7 +281,7 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
           Row(
             children: [
               _countButton(Icons.remove_rounded, () {
-                if (_playerCount > ( _hostIsPlayer ? 2 : 1)) {
+                if (_playerCount > (_hostIsPlayer ? 2 : 1)) {
                   setState(() => _playerCount--);
                 }
               }),
@@ -332,7 +339,8 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
         },
         title: Text(
           '房主也作为玩家参与',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink),
+          style: TextStyle(
+              fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink),
         ),
         subtitle: Text(
           '关闭则房主只负责开房，不占分数席位',
@@ -356,7 +364,8 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
         children: [
           Text(
             '结算方式',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink),
+            style: TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink),
           ),
           const SizedBox(height: 4),
           Text(
@@ -399,7 +408,8 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
         children: [
           Text(
             '房主昵称',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink),
+            style: TextStyle(
+                fontSize: 14, fontWeight: FontWeight.w600, color: AppTheme.ink),
           ),
           const SizedBox(height: 10),
           TextField(
@@ -408,7 +418,8 @@ class _ScoreSetupPageState extends State<ScoreSetupPage> {
             decoration: InputDecoration(
               hintText: '房主',
               isDense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
                 borderSide: BorderSide(color: AppTheme.hairline),
