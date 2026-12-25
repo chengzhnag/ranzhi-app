@@ -1,0 +1,489 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../shared/theme.dart';
+import '../data/loan_models.dart';
+
+/// 借还账本通用组件：保持与 App 其它模块同一套视觉语言。
+
+/// 主操作按钮（44 高、主题渐变、自带 loading）。
+class LoanPrimaryButton extends StatelessWidget {
+  final String label;
+  final bool loading;
+  final VoidCallback? onPressed;
+
+  const LoanPrimaryButton({
+    Key? key,
+    required this.label,
+    this.loading = false,
+    this.onPressed,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 44,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [AppTheme.brandStart, AppTheme.brandEnd],
+          ),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: loading ? null : onPressed,
+            child: Center(
+              child: loading
+                  ? SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppTheme.onDarkAccent,
+                      ),
+                    )
+                  : Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.onDarkAccent,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 次级描边按钮。
+class LoanSecondaryButton extends StatelessWidget {
+  final String label;
+  final IconData? icon;
+  final bool loading;
+  final VoidCallback? onPressed;
+  final Color? color;
+
+  const LoanSecondaryButton({
+    Key? key,
+    required this.label,
+    this.icon,
+    this.loading = false,
+    this.onPressed,
+    this.color,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = color ?? AppTheme.primary;
+    return SizedBox(
+      height: 42,
+      child: OutlinedButton.icon(
+        onPressed: loading ? null : onPressed,
+        icon: loading
+            ? SizedBox(
+                width: 15,
+                height: 15,
+                child: CircularProgressIndicator(strokeWidth: 2, color: tone),
+              )
+            : icon == null
+                ? const SizedBox.shrink()
+                : Icon(icon, size: 16, color: tone),
+        label: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: tone,
+          ),
+        ),
+        style: OutlinedButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          side: BorderSide(color: tone.withOpacity(0.35)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 带标签的输入框，外观与项目其它表单统一（白底细边、聚焦主色描边）。
+class LoanTextField extends StatelessWidget {
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final TextInputType keyboardType;
+  final int? minLines;
+  final int? maxLines;
+  final int? maxLength;
+  final List<TextInputFormatter>? inputFormatters;
+  final ValueChanged<String>? onChanged;
+
+  const LoanTextField({
+    Key? key,
+    required this.controller,
+    required this.label,
+    required this.hint,
+    this.keyboardType = TextInputType.text,
+    this.minLines,
+    this.maxLines = 1,
+    this.maxLength,
+    this.inputFormatters,
+    this.onChanged,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.inkSoft,
+            ),
+          ),
+        ),
+        TextField(
+          controller: controller,
+          keyboardType: keyboardType,
+          minLines: minLines,
+          maxLines: maxLines,
+          maxLength: maxLength,
+          inputFormatters: inputFormatters,
+          onChanged: onChanged,
+          style: TextStyle(fontSize: 13, color: AppTheme.ink),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.faint),
+            filled: true,
+            fillColor: AppTheme.surface,
+            counterText: '',
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: AppTheme.hairlineStrong),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: AppTheme.hairlineStrong),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide(color: AppTheme.primary, width: 1.5),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 方向标签：借出用主色浅底、借入用琥珀浅底，一眼区分钱往哪边走。
+class LoanDirectionTag extends StatelessWidget {
+  final LoanDirection direction;
+
+  const LoanDirectionTag({Key? key, required this.direction}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final isLend = direction == LoanDirection.lend;
+    final color = isLend ? AppTheme.primary : AppTheme.warn;
+    final bg = isLend ? AppTheme.primaryWash : AppTheme.warnWash;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        direction.label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+/// 还款状态标签：未还琥珀、已还绿。
+class LoanStatusTag extends StatelessWidget {
+  final LoanStatus status;
+
+  const LoanStatusTag({Key? key, required this.status}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final paid = status == LoanStatus.paid;
+    final color = paid ? AppTheme.success : AppTheme.warn;
+    final bg = paid ? AppTheme.successWash : AppTheme.warnWash;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        status.label,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+/// 借还账本的记录卡片（人员明细页使用）。
+class LoanRecordCard extends StatelessWidget {
+  final LoanRecord record;
+  final String attachmentsDir;
+  final VoidCallback onTap;
+
+  const LoanRecordCard({
+    Key? key,
+    required this.record,
+    required this.attachmentsDir,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final isLend = record.direction == LoanDirection.lend;
+    final amountColor = isLend ? AppTheme.primary : AppTheme.warn;
+    return Material(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.hairline),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  LoanDirectionTag(direction: record.direction),
+                  const SizedBox(width: 6),
+                  LoanStatusTag(status: record.status),
+                  const Spacer(),
+                  Text(
+                    formatLoanAmount(record.amount),
+                    style: TextStyle(
+                      fontFamily: AppTheme.mono,
+                      fontFeatures: AppTheme.tabular,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: amountColor,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+              Row(
+                children: [
+                  Icon(Icons.calendar_today_outlined,
+                      size: 12.5, color: AppTheme.faint),
+                  const SizedBox(width: 4),
+                  Text(
+                    record.date,
+                    style: TextStyle(fontSize: 11, color: AppTheme.muted),
+                  ),
+                  if (record.attachments.isNotEmpty) ...[
+                    const Spacer(),
+                    Icon(Icons.attach_file_rounded,
+                        size: 12.5, color: AppTheme.faint),
+                    const SizedBox(width: 2),
+                    Text(
+                      '${record.attachments.length}',
+                      style: TextStyle(fontSize: 11, color: AppTheme.muted),
+                    ),
+                  ],
+                ],
+              ),
+              if (record.note.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  record.note,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.5,
+                    color: AppTheme.inkSoft,
+                  ),
+                ),
+              ],
+              if (record.attachments.isNotEmpty) ...[
+                const SizedBox(height: 9),
+                SizedBox(
+                  height: 46,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: record.attachments.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (_, i) {
+                      final a = record.attachments[i];
+                      return _AttachmentThumb(
+                        attachment: a,
+                        attachmentsDir: attachmentsDir,
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AttachmentThumb extends StatelessWidget {
+  final LoanAttachment attachment;
+  final String attachmentsDir;
+
+  const _AttachmentThumb({
+    Key? key,
+    required this.attachment,
+    required this.attachmentsDir,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final stored = attachment.file.isEmpty
+        ? null
+        : File('$attachmentsDir/${attachment.file}');
+    final exists = stored != null && stored.existsSync();
+    return Container(
+      width: 46,
+      height: 46,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceAlt,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppTheme.hairline),
+      ),
+      child: exists && attachment.isImage
+          ? Image.file(stored,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) =>
+                  Icon(Icons.image_outlined, size: 18, color: AppTheme.faint))
+          : Center(
+              child: Icon(
+                exists
+                    ? (attachment.isImage
+                        ? Icons.image_outlined
+                        : Icons.insert_drive_file_outlined)
+                    : Icons.cloud_off_outlined,
+                size: 18,
+                color: AppTheme.muted,
+              ),
+            ),
+    );
+  }
+}
+
+/// 确认弹窗（删除记录/人员、同步冲突选边复用）。
+Future<bool> showLoanConfirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  String confirmLabel = '确定',
+  bool danger = true,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (_) => AlertDialog(
+      title: Text(
+        title,
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: AppTheme.ink,
+        ),
+      ),
+      content: Text(
+        message,
+        style: TextStyle(fontSize: 13, height: 1.5, color: AppTheme.inkSoft),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child:
+              Text('取消', style: TextStyle(fontSize: 13, color: AppTheme.muted)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(
+            confirmLabel,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: danger ? AppTheme.error : AppTheme.primary,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+/// 图片全屏查看（点缩略图放大，点空白或返回键关闭）。
+void showLoanImagePreview(BuildContext context, String path) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => _LoanImagePreviewPage(path: path),
+    ),
+  );
+}
+
+class _LoanImagePreviewPage extends StatelessWidget {
+  final String path;
+
+  const _LoanImagePreviewPage({Key? key, required this.path}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        iconTheme: const IconThemeData(color: Colors.white),
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          minScale: 0.5,
+          maxScale: 4,
+          child: Image.file(File(path), fit: BoxFit.contain),
+        ),
+      ),
+    );
+  }
+}

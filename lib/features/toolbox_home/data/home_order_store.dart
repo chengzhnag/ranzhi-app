@@ -20,6 +20,7 @@ class HomeOrderStore {
     'score',
     'moments_cloud',
     'dida_diary',
+    'loan_ledger',
   ];
 
   List<String> _order = List<String>.from(defaultOrder);

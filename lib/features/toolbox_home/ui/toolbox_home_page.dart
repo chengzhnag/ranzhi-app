@@ -11,6 +11,8 @@ import '../../moments/data/moments_store.dart';
 import '../../moments/ui/moments_home_page.dart';
 import '../../moments_cloud/ui/moments_cloud_home_page.dart';
 import '../../dida_diary/ui/dida_diary_home_page.dart';
+import '../../loan_ledger/data/loan_store.dart';
+import '../../loan_ledger/ui/loan_ledger_home_page.dart';
 import '../../travel_guides/data/guide_store.dart';
 import '../../cast/data/cast_store.dart';
 import '../../cast/ui/cast_home_page.dart';
@@ -26,7 +28,7 @@ import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部八个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分、云端瞬间），等权重呈现，
+/// 全部十个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分、云端瞬间、滴答日记、借还账本），等权重呈现，
 /// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
 /// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
@@ -285,6 +287,16 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   Future<void> _openDidaDiary() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const DidaDiaryHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openLoanLedger() async {
+    // 首次进入时解析账本目录并加载本地数据，保证页面打开即有内容。
+    await LoanStore.ensureInitialized();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const LoanLedgerHomePage()),
     );
     if (mounted) setState(() {});
   }
@@ -640,6 +652,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         return _buildMomentsCloudTile(index: index);
       case 'dida_diary':
         return _buildDidaDiaryTile(index: index);
+      case 'loan_ledger':
+        return _buildLoanLedgerTile(index: index);
       default:
         return const SizedBox.shrink();
     }
@@ -798,6 +812,20 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       statValue: 'D1',
       statUnit: '私人日记',
       onTap: _openDidaDiary,
+    );
+  }
+
+  /// 借还账本：第 10 个模块，按人记录借出/借入与凭证，支持 WebDAV 同步。
+  Widget _buildLoanLedgerTile({required String index}) {
+    return _buildTile(
+      accent: AppTheme.chartPalette[1],
+      icon: Icons.account_balance_wallet_outlined,
+      index: index,
+      title: '借还账本',
+      subtitle: '谁欠我多少，一清二楚',
+      statValue: '¥',
+      statUnit: 'WebDAV 同步',
+      onTap: _openLoanLedger,
     );
   }
 
@@ -1083,6 +1111,7 @@ const _kOrderItems = <_OrderItem>[
   _OrderItem('score', '娱乐计分', Icons.scoreboard_rounded),
   _OrderItem('moments_cloud', '云端瞬间', Icons.cloud_queue_rounded),
   _OrderItem('dida_diary', '滴答日记', Icons.menu_book_rounded),
+  _OrderItem('loan_ledger', '借还账本', Icons.account_balance_wallet_outlined),
 ];
 
 /// 首页模块排序抽屉：拖动排序，或用右侧上下箭头微调；改动即时保存并生效。
