@@ -304,6 +304,13 @@ class LoanSummary {
   /// 净额 = 借出 − 借入，正数表示别人欠我更多。
   double get net => totalLent - totalBorrowed;
   double get unpaidNet => unpaidLent - unpaidBorrowed;
+
+  /// 是否有未结清的净额（用于首屏主卡判断方向）。
+  bool get hasUnpaidDebt => unpaidNet.abs() > 0.001;
+
+  /// 首屏主卡的一句话方向提示。
+  String get unpaidHeadline =>
+      !hasUnpaidDebt ? '已全部结清' : (unpaidNet > 0 ? '别人还欠我' : '我还欠别人');
 }
 
 /// 某个人的汇总（按人列表与人员明细页顶部）。

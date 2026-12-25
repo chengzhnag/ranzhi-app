@@ -205,6 +205,22 @@ void main() {
       expect(restored.note, '代付餐费');
     });
 
+    test('未结清净额方向文案', () {
+      const owed = LoanSummary(unpaidLent: 500, unpaidBorrowed: 100);
+      expect(owed.hasUnpaidDebt, isTrue);
+      expect(owed.unpaidNet, 400);
+      expect(owed.unpaidHeadline, '别人还欠我');
+
+      const owing = LoanSummary(unpaidLent: 100, unpaidBorrowed: 350);
+      expect(owing.hasUnpaidDebt, isTrue);
+      expect(owing.unpaidNet, -250);
+      expect(owing.unpaidHeadline, '我还欠别人');
+
+      const settled = LoanSummary(unpaidLent: 200, unpaidBorrowed: 200);
+      expect(settled.hasUnpaidDebt, isFalse);
+      expect(settled.unpaidHeadline, '已全部结清');
+    });
+
     test('账本快照 Json 往返', () {
       const ledger = LoanLedger(
         persons: [LoanPerson(id: 'p1', name: '张三')],
@@ -341,6 +357,30 @@ void main() {
           .readAsStringSync();
       expect(order.indexOf("'dida_diary'"),
           lessThan(order.indexOf("'loan_ledger'")));
+    });
+  });
+
+  group('首页 UI 优化契约', () {
+    test('净额主卡、未结清筛选、最近日期与空态引导齐全', () {
+      final home =
+          File('lib/features/loan_ledger/ui/loan_ledger_home_page.dart')
+              .readAsStringSync();
+      expect(home, contains('_buildNetHero'));
+      expect(home, contains('未结清净额'));
+      expect(home, contains('_buildFilterRow'));
+      expect(home, contains("'未结清'"));
+      expect(home, contains("'最近 \${summary.lastDate}'"));
+      expect(home, contains('添加第一个人'));
+      // 底部与主 FAB 重复的「记一笔借款」按钮已移除。
+      expect(home, isNot(contains("label: '记一笔借款'")));
+    });
+
+    test('明细页附件缩略图支持全屏预览与系统打开', () {
+      final widgets = File('lib/features/loan_ledger/ui/loan_widgets.dart')
+          .readAsStringSync();
+      expect(widgets, contains('showLoanImagePreview(context, file.path)'));
+      expect(widgets, contains('MomentsNative.shareFile'));
+      expect(widgets, contains('GestureDetector('));
     });
   });
 

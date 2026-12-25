@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/theme.dart';
+import '../../moments/data/moments_native.dart';
 import '../data/loan_models.dart';
 
 /// 借还账本通用组件：保持与 App 其它模块同一套视觉语言。
@@ -379,32 +380,65 @@ class _AttachmentThumb extends StatelessWidget {
         ? null
         : File('$attachmentsDir/${attachment.file}');
     final exists = stored != null && stored.existsSync();
-    return Container(
-      width: 46,
-      height: 46,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceAlt,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppTheme.hairline),
-      ),
-      child: exists && attachment.isImage
-          ? Image.file(stored,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) =>
-                  Icon(Icons.image_outlined, size: 18, color: AppTheme.faint))
-          : Center(
-              child: Icon(
-                exists
-                    ? (attachment.isImage
-                        ? Icons.image_outlined
-                        : Icons.insert_drive_file_outlined)
-                    : Icons.cloud_off_outlined,
-                size: 18,
-                color: AppTheme.muted,
+    return GestureDetector(
+      onTap: exists ? () => _open(context, stored) : null,
+      child: Container(
+        width: 46,
+        height: 46,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceAlt,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppTheme.hairline),
+        ),
+        child: exists && attachment.isImage
+            ? Image.file(stored,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) =>
+                    Icon(Icons.image_outlined, size: 18, color: AppTheme.faint))
+            : Center(
+                child: Icon(
+                  exists
+                      ? (attachment.isImage
+                          ? Icons.image_outlined
+                          : Icons.insert_drive_file_outlined)
+                      : Icons.cloud_off_outlined,
+                  size: 18,
+                  color: AppTheme.muted,
+                ),
               ),
-            ),
+      ),
     );
+  }
+
+  /// 与编辑页一致：图片全屏预览，文件调起系统分享/打开。
+  Future<void> _open(BuildContext context, File file) async {
+    if (attachment.isImage) {
+      showLoanImagePreview(context, file.path);
+      return;
+    }
+    try {
+      await MomentsNative.shareFile(
+        path: file.path,
+        mimeType: _mimeType(attachment.name),
+        title: attachment.name,
+      );
+    } catch (_) {
+      // 系统无法打开该文件时静默返回，不打断浏览。
+    }
+  }
+
+  static String _mimeType(String name) {
+    final lower = name.toLowerCase();
+    if (lower.endsWith('.pdf')) return 'application/pdf';
+    if (lower.endsWith('.txt') || lower.endsWith('.md')) return 'text/plain';
+    if (lower.endsWith('.doc') || lower.endsWith('.docx')) {
+      return 'application/msword';
+    }
+    if (lower.endsWith('.xls') || lower.endsWith('.xlsx')) {
+      return 'application/vnd.ms-excel';
+    }
+    return '*/*';
   }
 }
 

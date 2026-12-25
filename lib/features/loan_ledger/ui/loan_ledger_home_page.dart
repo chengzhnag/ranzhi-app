@@ -22,6 +22,7 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
   late final LoanStore _store;
   bool _syncing = false;
   String? _syncMessage;
+  bool _onlyUnpaid = false;
 
   @override
   void initState() {
@@ -211,8 +212,10 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
             RzInfoNote(text: _syncMessage!, tone: RzNoteTone.accent),
             const SizedBox(height: 12),
           ],
+          _buildNetHero(summary),
+          const SizedBox(height: 10),
           _buildSummaryRow(summary),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           if (_syncing) ...[
             const Center(
               child: CircularProgressIndicator(strokeWidth: 2),
@@ -238,17 +241,21 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
             ],
           ),
           const SizedBox(height: 8),
+          if (people.isNotEmpty) _buildFilterRow(),
+          const SizedBox(height: 10),
           if (people.isEmpty)
+            _buildEmptyState()
+          else if (_visiblePeople(people).isEmpty)
             const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
+              padding: EdgeInsets.symmetric(vertical: 36),
               child: RzEmptyState(
-                icon: Icons.account_balance_wallet_outlined,
-                title: '还没有往来记录',
-                hint: '先添加一个人，再记下第一笔借款',
+                icon: Icons.check_circle_outline_rounded,
+                title: '没有未结清的往来',
+                hint: '切换「全部」查看已结清的记录',
               ),
             )
           else
-            ...people.map(
+            ..._visiblePeople(people).map(
               (item) => Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: _PersonCard(
@@ -258,11 +265,6 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
                 ),
               ),
             ),
-          const SizedBox(height: 8),
-          LoanPrimaryButton(
-            label: '记一笔借款',
-            onPressed: _openNewRecord,
-          ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -271,6 +273,196 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
         foregroundColor: AppTheme.onDarkAccent,
         icon: const Icon(Icons.add_rounded),
         label: const Text('记一笔'),
+      ),
+    );
+  }
+
+  /// 首屏唯一视觉焦点：未结清净额（品牌渐变主卡）。
+  /// 一眼回答「还有多少钱没结清」，累计借出/借入退到下方次级双卡。
+  Widget _buildNetHero(LoanSummary s) {
+    final net = s.unpaidNet;
+    final hasDebt = s.hasUnpaidDebt;
+    final headline = s.unpaidHeadline;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [AppTheme.brandStart, AppTheme.brandEnd],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.account_balance_wallet_outlined,
+                  size: 15, color: AppTheme.onDarkAccent),
+              const SizedBox(width: 6),
+              Text(
+                '未结清净额',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppTheme.onDarkAccent.withOpacity(0.85),
+                ),
+              ),
+              const Spacer(),
+              if (s.unpaidCount > 0)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    '${s.unpaidCount} 笔未还',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.onDarkAccent,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            hasDebt ? formatLoanAmount(net) : '¥0',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: AppTheme.mono,
+              fontFeatures: AppTheme.tabular,
+              fontSize: 27,
+              fontWeight: FontWeight.w700,
+              height: 1.15,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            headline,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.onDarkAccent.withOpacity(0.9),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            height: 1,
+            color: Colors.white.withOpacity(0.18),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _heroMini('待收回', formatLoanAmount(s.unpaidLent)),
+              ),
+              Expanded(
+                child: _heroMini('待归还', formatLoanAmount(s.unpaidBorrowed)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _heroMini(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10.5,
+            color: AppTheme.onDarkAccent.withOpacity(0.75),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontFamily: AppTheme.mono,
+            fontFeatures: AppTheme.tabular,
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: Colors.white,
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<PersonSummary> _visiblePeople(List<PersonSummary> people) =>
+      _onlyUnpaid ? people.where((p) => p.unpaidCount > 0).toList() : people;
+
+  /// 轻量筛选条：全部 / 未结清，默认全部。
+  Widget _buildFilterRow() {
+    return Row(
+      children: [
+        _filterChip('全部', active: !_onlyUnpaid, onTap: () {
+          if (_onlyUnpaid) setState(() => _onlyUnpaid = false);
+        }),
+        const SizedBox(width: 8),
+        _filterChip('未结清', active: _onlyUnpaid, onTap: () {
+          if (!_onlyUnpaid) setState(() => _onlyUnpaid = true);
+        }),
+      ],
+    );
+  }
+
+  Widget _filterChip(String label,
+      {required bool active, required VoidCallback onTap}) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(9),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? AppTheme.primaryWash : AppTheme.surfaceAlt,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color:
+                active ? AppTheme.primary.withOpacity(0.35) : AppTheme.hairline,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active ? AppTheme.primary : AppTheme.muted,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32),
+      child: Column(
+        children: [
+          const RzEmptyState(
+            icon: Icons.account_balance_wallet_outlined,
+            title: '还没有往来记录',
+            hint: '先添加一个人，再记下第一笔借款',
+          ),
+          const SizedBox(height: 4),
+          LoanSecondaryButton(
+            icon: Icons.person_add_alt_1_rounded,
+            label: '添加第一个人',
+            onPressed: _openAddPerson,
+          ),
+        ],
       ),
     );
   }
@@ -352,7 +544,7 @@ class _SummaryCard extends StatelessWidget {
             style: TextStyle(
               fontFamily: AppTheme.mono,
               fontFeatures: AppTheme.tabular,
-              fontSize: 17,
+              fontSize: 14.5,
               fontWeight: FontWeight.w700,
               color: tone,
             ),
@@ -433,6 +625,21 @@ class _PersonCard extends StatelessWidget {
                           : '已全部结清 · 共 ${summary.recordCount} 笔',
                       style: TextStyle(fontSize: 11, color: AppTheme.muted),
                     ),
+                    if (summary.lastDate.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Row(
+                        children: [
+                          Icon(Icons.schedule_rounded,
+                              size: 11, color: AppTheme.faint),
+                          const SizedBox(width: 3),
+                          Text(
+                            '最近 ${summary.lastDate}',
+                            style:
+                                TextStyle(fontSize: 10, color: AppTheme.faint),
+                          ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
