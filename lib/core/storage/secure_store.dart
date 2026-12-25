@@ -66,7 +66,7 @@ class SecureStore {
   // 全局可配置多个 WebDAV 服务器；模块（如密码库）选择其一并附加自己的同步目录。
   static const String _kWdavAccounts = 'wdav_accounts'; // JSON 列表
   static const String _kVaultBinding = 'vault_sync_binding'; // JSON 对象
-  static const String _kLoanBinding = 'loan_sync_binding'; // 借还账本同步绑定
+  static const String _kLoanBinding = 'loan_sync_binding'; // 借还账本选中的服务偏好
   static const String _kSyncEtagPrefix = 'sync_last_etag:';
   static const String _kSyncTimePrefix = 'sync_last_time:';
 
@@ -313,7 +313,7 @@ class SecureStore {
     }
   }
 
-  // ============ 借还账本模块同步绑定（默认关闭，需手动开启并选服务）============
+  // ============ 借还账本模块的服务选择偏好（记住选中的全局 WebDAV 服务）============
 
   static Future<LoanSyncBinding?> readLoanSyncBinding() async {
     final raw = await _storage.read(key: _kLoanBinding);

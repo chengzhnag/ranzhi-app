@@ -10,64 +10,10 @@ import '../data/loan_store.dart';
 import '../data/loan_sync.dart';
 import 'loan_widgets.dart';
 
-/// 同步冲突时让用户三选一：以本地为准 / 以远端为准 / 取消。
-Future<LoanSyncChoice> showLoanSyncConflict(BuildContext context) async {
-  final picked = await showDialog<String>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => AlertDialog(
-      title: Text(
-        '同步冲突',
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          color: AppTheme.ink,
-        ),
-      ),
-      content: Text(
-        '本地和 WebDAV 远端都有改动，无法自动合并。请选择以哪边为准（另一边会被覆盖）：',
-        style: TextStyle(fontSize: 13, height: 1.5, color: AppTheme.inkSoft),
-      ),
-      actionsAlignment: MainAxisAlignment.spaceBetween,
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop('cancel'),
-          child:
-              Text('取消', style: TextStyle(fontSize: 13, color: AppTheme.muted)),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop('remote'),
-          child: const Text('用远端',
-              style: TextStyle(fontSize: 13, color: AppTheme.warn)),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop('local'),
-          child: Text(
-            '用本地',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.primary,
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
-  switch (picked) {
-    case 'local':
-      return LoanSyncChoice.local;
-    case 'remote':
-      return LoanSyncChoice.remote;
-    default:
-      return LoanSyncChoice.cancel;
-  }
-}
-
-/// 同步设置页：默认关闭，需用户自己打开并选定某个 WebDAV 服务。
+/// 借还账本 · WebDAV 备份页（与时光记同款模式）。
 ///
-/// 绑定结果保存在 SecureStore（与密码库同步绑定相互独立），
-/// 切换服务时会重置同步基线，避免把不同网盘的文件误判成冲突。
+/// 复用外层「设置 → WebDAV 服务器」里自己配置的账号，可在多个服务里选择；
+/// 两个单向动作：立即备份到云端 / 从云端恢复（补齐缺失），不做冲突选边。
 class LoanSyncPage extends StatefulWidget {
   final LoanStore store;
 
@@ -80,11 +26,13 @@ class LoanSyncPage extends StatefulWidget {
 class _LoanSyncPageState extends State<LoanSyncPage> {
   List<WebDavAccount> _accounts = [];
   String? _selectedId;
-  bool _enabled = false;
-  bool _loading = true;
-  bool _busy = false;
-  String? _status;
-  String? _lastSyncLabel;
+  LoanSyncInfo _info = const LoanSyncInfo();
+  bool _ready = false;
+  String? _busy; // 'backup' | 'restore'
+  String? _result;
+  bool _resultOk = true;
+  int _progressDone = 0;
+  int _progressTotal = 0;
 
   @override
   void initState() {
@@ -92,129 +40,109 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
     _load();
   }
 
-  Future<void> _load({String? preserveSelected}) async {
-    final accounts = await SecureStore.readWebDavAccounts();
-    final valid = accounts.where((a) => a.isValid).toList();
-    final binding = await SecureStore.readLoanSyncBinding();
-    final enabled = binding?.enabled ?? false;
-
-    String? selected = preserveSelected ?? binding?.accountId;
-    if (selected == null || !valid.any((a) => a.id == selected)) {
-      selected = valid.isNotEmpty ? valid.first.id : null;
-    }
-
-    String? lastLabel;
-    if (selected != null) {
-      final matched = valid.where((a) => a.id == selected);
-      if (matched.isNotEmpty) {
-        final service = LoanSyncService(
-          store: widget.store,
-          account: matched.first,
-        );
-        final state = await service.readState();
-        service.close();
-        if (state.lastSyncAt > 0) {
-          lastLabel = _formatTime(state.lastSyncAt);
-        }
-      }
-    }
-    if (mounted) {
+  Future<void> _load({bool keepResult = false}) async {
+    try {
+      final accounts = await SecureStore.readWebDavAccounts();
+      final valid = accounts.where((a) => a.isValid).toList();
+      final info = await LoanSyncService.loadInfo(widget.store);
+      if (!mounted) return;
       setState(() {
         _accounts = valid;
-        _selectedId = selected;
-        _enabled = enabled;
-        _lastSyncLabel = lastLabel;
-        _loading = false;
+        _selectedId = info.account?.id;
+        _info = info;
+        _ready = true;
+        if (!keepResult) _result = null;
       });
-    }
-  }
-
-  WebDavAccount? get _selectedAccount {
-    for (final a in _accounts) {
-      if (a.id == _selectedId) return a;
-    }
-    return null;
-  }
-
-  String _formatTime(int ms) {
-    final dt = DateTime.fromMillisecondsSinceEpoch(ms);
-    return '${dt.year}-${dt.month.toString().padLeft(2, '0')}-'
-        '${dt.day.toString().padLeft(2, '0')} '
-        '${dt.hour.toString().padLeft(2, '0')}:'
-        '${dt.minute.toString().padLeft(2, '0')}';
-  }
-
-  Future<void> _setBinding({required bool enabled, String? accountId}) async {
-    final id = accountId ?? _selectedId ?? '';
-    await SecureStore.saveLoanSyncBinding(
-      LoanSyncBinding(accountId: id, enabled: enabled),
-    );
-    if (mounted) {
+    } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _enabled = enabled;
-        if (accountId != null) _selectedId = accountId;
+        _ready = true;
+        _result = '读取同步配置失败：${LoanSyncService.describeError(e)}';
+        _resultOk = false;
       });
     }
   }
 
-  Future<void> _onToggle(bool value) async {
-    if (_busy) return;
-    if (value && _accounts.isEmpty) {
-      setState(() => _status = '请先添加一个 WebDAV 服务器，再开启同步');
-      return;
-    }
-    await _setBinding(enabled: value);
-    if (mounted) {
-      setState(() => _status = value ? '已开启 WebDAV 同步' : '已关闭，账本仅保存在本机');
-    }
+  String _fmtTime(int ms) {
+    if (ms <= 0) return '尚未备份';
+    final t = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${t.year}-${two(t.month)}-${two(t.day)} '
+        '${two(t.hour)}:${two(t.minute)}';
   }
 
+  /// 选择某个全局服务（仅记住偏好，不设开关；账号都在外层添加）。
   Future<void> _onSelectService(String? id) async {
-    if (id == null || _busy) return;
-    await _load(preserveSelected: id);
-    await _setBinding(enabled: true, accountId: id);
+    if (id == null || _busy != null) return;
+    await SecureStore.saveLoanSyncBinding(
+      LoanSyncBinding(accountId: id, enabled: true),
+    );
+    await _load(keepResult: true);
   }
 
-  Future<void> _test() async {
-    final account = _selectedAccount;
-    if (account == null || _busy) return;
+  void _showResult(String text, bool ok) {
+    if (!mounted) return;
     setState(() {
-      _busy = true;
-      _status = null;
+      _result = text;
+      _resultOk = ok;
     });
-    final service = LoanSyncService(store: widget.store, account: account);
+  }
+
+  Future<void> _backup() async {
+    if (_busy != null || _info.account == null) return;
+    setState(() {
+      _busy = 'backup';
+      _result = null;
+      _progressDone = 0;
+      _progressTotal = 0;
+    });
+    final service = LoanSyncService(
+      store: widget.store,
+      account: _info.account!,
+    );
     try {
-      final res = await service.testConnection();
-      if (mounted) setState(() => _status = res.message);
+      final r = await service.backup(
+        onProgress: (done, total) {
+          if (!mounted || _busy != 'backup') return;
+          setState(() {
+            _progressDone = done;
+            _progressTotal = total;
+          });
+        },
+      );
+      if (!mounted) return;
+      _showResult(r.message, r.success);
+      await _load(keepResult: true);
     } finally {
       service.close();
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _sync() async {
-    final account = _selectedAccount;
-    if (account == null || _busy) return;
-    setState(() {
-      _busy = true;
-      _status = null;
-    });
-    final service = LoanSyncService(store: widget.store, account: account);
-    try {
-      final res = await service.sync(
-        onConflict: () => showLoanSyncConflict(context),
-      );
       if (mounted) {
         setState(() {
-          _status = res.message;
-          if (res.success) {
-            _lastSyncLabel = _formatTime(DateTime.now().millisecondsSinceEpoch);
-          }
+          _busy = null;
+          _progressDone = 0;
+          _progressTotal = 0;
         });
       }
+    }
+  }
+
+  Future<void> _restore() async {
+    if (_busy != null || _info.account == null) return;
+    setState(() {
+      _busy = 'restore';
+      _result = null;
+    });
+    final service = LoanSyncService(
+      store: widget.store,
+      account: _info.account!,
+    );
+    try {
+      final r = await service.restore();
+      if (!mounted) return;
+      _showResult(r.message, r.success);
+      await _load(keepResult: true);
     } finally {
       service.close();
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = null);
     }
   }
 
@@ -234,195 +162,332 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
 
   @override
   Widget build(BuildContext context) {
-    final account = _selectedAccount;
+    final account = _info.account;
     return RzScaffold(
-      title: 'WebDAV 同步',
-      eyebrow: 'LOAN LEDGER',
-      caption: '需手动开启并选定服务器，账本只存在你自己的网盘',
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
-        children: [
-          if (_status != null) ...[
-            RzInfoNote(
-              text: _status!,
-              tone: _status!.contains('失败') || _status!.contains('取消')
-                  ? RzNoteTone.warn
-                  : RzNoteTone.accent,
-            ),
-            const SizedBox(height: 12),
-          ],
-          RzSheet(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      eyebrow: '借还账本 · WebDAV',
+      title: '云端备份',
+      caption: '把账本和凭证备份到外层设置里的 WebDAV 服务器',
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: RzHeaderButton(
+            icon: Icons.refresh_rounded,
+            tooltip: '刷新服务器配置',
+            onTap: _busy == null ? () => _load() : null,
+          ),
+        ),
+      ],
+      body: !_ready
+          ? const Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.cloud_queue_rounded,
-                        size: 18, color: AppTheme.primary),
-                    const SizedBox(width: 8),
-                    Text(
-                      'WebDAV 同步',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.ink,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (_accounts.isNotEmpty)
-                      TextButton(
-                        onPressed: _openWebDavSettings,
-                        child: Text(
-                          '管理账号',
-                          style: TextStyle(
-                              fontSize: 11.5, color: AppTheme.primary),
-                        ),
-                      ),
-                  ],
+                const RzSectionTitle(
+                  title: 'WebDAV 服务器',
+                  subtitle: '复用外层「设置 → WebDAV 服务器」里自己配置的账号，可选不同服务',
                 ),
-                const SizedBox(height: 2),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(
-                    '启用借还账本同步',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.ink,
-                    ),
-                  ),
-                  subtitle: Text(
-                    '默认关闭；打开后可选择下方任一 WebDAV 服务备份账本',
-                    style:
-                        TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.4),
-                  ),
-                  value: _enabled,
-                  onChanged: _busy || _loading ? null : _onToggle,
-                ),
-                if (_enabled) ...[
-                  const SizedBox(height: 10),
-                  const Divider(height: 1),
-                  const SizedBox(height: 12),
-                  if (_loading)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 16),
-                      child: Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  else if (account == null)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                if (account == null)
+                  RzSheet(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          '还没有可用的 WebDAV 服务器',
-                          style:
-                              TextStyle(fontSize: 13, color: AppTheme.inkSoft),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const RzIconBadge(
+                              icon: Icons.cloud_off_outlined,
+                              size: 36,
+                              color: AppTheme.warn,
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '还没有可用的 WebDAV 服务器',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '请回到首页底部「设置」→ WebDAV 服务器 添加账号，完成后点右上角刷新或下方按钮重新检测。',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      height: 1.5,
+                                      color: AppTheme.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '先在「设置 → WebDAV 服务器」添加一个账号，或直接点下方新建。',
-                          style:
-                              TextStyle(fontSize: 11.5, color: AppTheme.muted),
-                        ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 10),
                         LoanSecondaryButton(
                           icon: Icons.add_rounded,
                           label: '添加 WebDAV 服务器',
-                          onPressed: _openAddWebDav,
+                          onPressed: _busy == null ? _openAddWebDav : null,
                         ),
                         const SizedBox(height: 8),
-                        LoanSecondaryButton(
-                          icon: Icons.settings_outlined,
-                          label: '去设置页管理',
-                          onPressed: _openWebDavSettings,
+                        OutlinedButton.icon(
+                          onPressed: _busy == null ? () => _load() : null,
+                          icon: const Icon(Icons.refresh_rounded, size: 17),
+                          label: const Text('重新检测'),
                         ),
                       ],
-                    )
-                  else ...[
-                    RzSelectField<String>(
-                      value: _selectedId,
-                      options: _accounts
-                          .map((a) => RzSelectOption<String>(a.id, a.displayName))
-                          .toList(),
-                      onChanged: _busy ? null : _onSelectService,
-                      label: '选择 WebDAV 服务',
-                      icon: Icons.dns_outlined,
                     ),
-                    const SizedBox(height: 10),
-                    _InfoLine('服务器', account.serverUrl),
-                    _InfoLine('账号', account.username),
-                    _InfoLine('远程目录',
-                        '${account.basePath.isEmpty ? '' : '${account.basePath}/'}ranzhi/loan_ledger'),
-                    if (_lastSyncLabel != null) ...[
-                      const SizedBox(height: 8),
-                      _InfoLine('上次同步', _lastSyncLabel!),
+                  )
+                else
+                  RzSheet(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            const RzIconBadge(
+                              icon: Icons.cloud_done_outlined,
+                              size: 36,
+                              color: AppTheme.success,
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    account.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    account.serverUrl,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppTheme.muted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '远端目录：${_info.remoteDir}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: AppTheme.faint,
+                                      fontFamily: AppTheme.mono,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (_accounts.isNotEmpty)
+                              TextButton(
+                                onPressed: _busy == null ? _openWebDavSettings : null,
+                                child: Text(
+                                  '管理账号',
+                                  style: TextStyle(
+                                      fontSize: 11.5, color: AppTheme.primary),
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (_accounts.length > 1) ...[
+                          const SizedBox(height: 12),
+                          RzSelectField<String>(
+                            value: _selectedId,
+                            options: _accounts
+                                .map((a) => RzSelectOption<String>(
+                                    a.id, a.displayName))
+                                .toList(),
+                            onChanged: _busy == null ? _onSelectService : null,
+                            label: '选择 WebDAV 服务',
+                            icon: Icons.dns_outlined,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 18),
+                const RzSectionTitle(
+                  title: '当前数据',
+                  subtitle: '本机保存账本，云端用于备份与换机恢复',
+                ),
+                RzSheet(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    children: [
+                      _StatRow(
+                        icon: Icons.person_outline_rounded,
+                        label: '本机往来人',
+                        value: '${widget.store.persons.length} 位',
+                      ),
+                      const Divider(height: 1, indent: 52),
+                      _StatRow(
+                        icon: Icons.receipt_long_outlined,
+                        label: '本机记录',
+                        value: '${widget.store.records.length} 笔',
+                      ),
+                      const Divider(height: 1, indent: 52),
+                      _StatRow(
+                        icon: Icons.cloud_done_outlined,
+                        label: '云端已备份',
+                        value: '${_info.uploadedFiles} 个凭证',
+                      ),
+                      const Divider(height: 1, indent: 52),
+                      _StatRow(
+                        icon: Icons.history_rounded,
+                        label: '上次备份',
+                        value: _fmtTime(_info.lastTime),
+                      ),
                     ],
-                  ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const RzSectionTitle(
+                  title: '备份与恢复',
+                  subtitle: '凭证较多时上传会慢一些，请保持网络畅通',
+                ),
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: (_busy != null || account == null) ? null : _backup,
+                  icon: _busy == 'backup'
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Icon(Icons.cloud_upload_outlined, size: 19),
+                  label: Text(
+                    _busy == 'backup'
+                        ? (_progressTotal > 0
+                            ? '正在备份 $_progressDone / $_progressTotal'
+                            : '正在连接云端…')
+                        : (_busy == 'restore' ? '请稍候…' : '立即备份到云端'),
+                  ),
+                ),
+                if (_busy == 'backup' && _progressTotal > 0) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: LinearProgressIndicator(
+                      minHeight: 6,
+                      value: (_progressDone / _progressTotal).clamp(0.0, 1.0),
+                    ),
+                  ),
                 ],
+                const SizedBox(height: 10),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed:
+                      (_busy != null || account == null) ? null : _restore,
+                  icon: _busy == 'restore'
+                      ? SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              AppTheme.primary,
+                            ),
+                          ),
+                        )
+                      : const Icon(Icons.cloud_download_outlined, size: 19),
+                  label: Text(
+                    _busy == 'restore'
+                        ? '正在从云端恢复…'
+                        : '从云端恢复（补齐缺失）',
+                  ),
+                ),
+                if (_result != null) ...[
+                  const SizedBox(height: 14),
+                  RzInfoNote(
+                    tone: _resultOk ? RzNoteTone.success : RzNoteTone.warn,
+                    text: _result!,
+                  ),
+                ],
+                const SizedBox(height: 16),
+                const RzInfoNote(
+                  tone: RzNoteTone.neutral,
+                  text: '备份：把本机账本和凭证上传到云端，凭证只传新增的，云端清单以本机为准；换机或第二台设备请先点「从云端恢复」再备份。\n恢复：只补齐云端有、本机没有的人、记录和凭证，不删除本机已有内容；同一条记录以更新时间较新的为准。',
+                ),
+                const SizedBox(height: 10),
+                const RzInfoNote(
+                  tone: RzNoteTone.warn,
+                  text: '凭证以原始文件形式上传到你的 WebDAV，不加密；请使用 HTTPS，并确保服务器账号只有你自己可用。',
+                ),
               ],
             ),
-          ),
-          if (_enabled && account != null) ...[
-            const SizedBox(height: 14),
-            LoanPrimaryButton(
-              label: _busy ? '同步中…' : '立即同步',
-              loading: _busy,
-              onPressed: _busy ? null : _sync,
-            ),
-            const SizedBox(height: 10),
-            LoanSecondaryButton(
-              icon: Icons.cloud_sync_outlined,
-              label: '测试连接',
-              loading: _busy,
-              onPressed: _busy ? null : _test,
-            ),
-          ],
-          const SizedBox(height: 14),
-          const RzInfoNote(
-            text: '同步采用「清单 + 附件」整体传输：先上传凭证文件再上传账本清单，'
-                '每次记录上次同步的版本号；若另一台设备也改过，会弹出冲突提示让你选边，'
-                '不会自动覆盖任何一边。切换 WebDAV 服务时会各自独立记录同步基线。',
-            tone: RzNoteTone.neutral,
-          ),
-        ],
-      ),
     );
   }
 }
 
-class _InfoLine extends StatelessWidget {
+class _StatRow extends StatelessWidget {
+  final IconData icon;
   final String label;
   final String value;
 
-  const _InfoLine(this.label, this.value, {Key? key}) : super(key: key);
+  const _StatRow({
+    Key? key,
+    required this.icon,
+    required this.label,
+    required this.value,
+  }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: 66,
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
-            ),
-          ),
+          Icon(icon, size: 17, color: AppTheme.muted),
+          const SizedBox(width: 10),
           Expanded(
             child: Text(
-              value,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: AppTheme.inkSoft,
-                fontFamily: AppTheme.mono,
-              ),
+              label,
+              style: TextStyle(fontSize: 12.5, color: AppTheme.inkSoft),
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppTheme.ink,
+              fontFeatures: AppTheme.tabular,
             ),
           ),
         ],

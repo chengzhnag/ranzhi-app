@@ -7,6 +7,14 @@ import 'package:path_provider/path_provider.dart';
 
 import 'loan_models.dart';
 
+/// 从云端恢复时的合并报告。
+class LoanRestoreReport {
+  int addedPersons = 0;
+  int addedRecords = 0;
+  int updatedRecords = 0;
+  int downloadedAttachments = 0;
+}
+
 /// 借还账本本地存储：一份 ledger.json + 一个 attachments/ 目录。
 ///
 /// 所有写入都是「先写临时文件再原子改名」，避免中途崩溃破坏账本；
@@ -95,6 +103,105 @@ class LoanStore extends ChangeNotifier {
   Future<void> replaceLedger(LoanLedger next) async {
     _ledger = next;
     await _persist();
+  }
+
+  /// 从云端账本补齐本机（与时光记同款「只补齐、不删除」语义）：
+  ///  - 人员：按 id 并集，本机没有的补进来；
+  ///  - 记录：按 id 并集，本机没有的补进来，同 id 以 updatedAt 较新的为准；
+  ///  - 附件：按云端清单下载本机缺失的文件，失败则对应附件不写入记录。
+  /// 本机独有的内容一律保留，不做删除。
+  Future<LoanRestoreReport> restoreFromRemote({
+    required LoanLedger remote,
+    required Future<List<int>?> Function(String file) fetchAttachment,
+  }) async {
+    final report = LoanRestoreReport();
+    final persons = List<LoanPerson>.from(_ledger.persons);
+    final records = List<LoanRecord>.from(_ledger.records);
+    LoanPerson? personById(String id) {
+      for (final p in persons) {
+        if (p.id == id) return p;
+      }
+      return null;
+    }
+
+    // 人员：并集，较新者胜。
+    for (final rp in remote.persons) {
+      if (rp.id.isEmpty) continue;
+      final local = personById(rp.id);
+      if (local == null) {
+        persons.add(rp);
+        report.addedPersons++;
+      } else if (rp.createdAt > local.createdAt) {
+        final idx = persons.indexWhere((p) => p.id == rp.id);
+        if (idx >= 0) persons[idx] = rp;
+      }
+    }
+
+    Future<String?> ensureAttachment(String file) async {
+      final name = p.basename(file);
+      if (name.isEmpty) return null;
+      final dest = File(p.join(attachmentsDir.path, name));
+      if (await dest.exists()) return name;
+      List<int>? bytes;
+      try {
+        bytes = await fetchAttachment(name);
+      } catch (_) {
+        bytes = null;
+      }
+      if (bytes == null || bytes.isEmpty) return null;
+      await attachmentsDir.create(recursive: true);
+      final part = File('${dest.path}.part');
+      await part.writeAsBytes(bytes, flush: true);
+      await part.rename(dest.path);
+      report.downloadedAttachments++;
+      return name;
+    }
+
+    // 记录：逐条补齐，同 id 以更新时间较新的为准。
+    for (final rr in remote.records) {
+      if (rr.id.isEmpty || rr.personId.isEmpty) continue;
+      if (personById(rr.personId) == null) continue; // 孤儿记录丢弃
+      final atts = <LoanAttachment>[];
+      for (final a in rr.attachments) {
+        final name = await ensureAttachment(a.file);
+        if (name != null) {
+          atts.add(LoanAttachment(
+            id: a.id,
+            name: a.name,
+            file: name,
+            size: a.size,
+          ));
+        }
+      }
+      final merged = rr.copyWith(attachments: atts);
+      final idx = records.indexWhere((r) => r.id == rr.id);
+      if (idx < 0) {
+        records.add(merged);
+        report.addedRecords++;
+      } else {
+        final local = records[idx];
+        // 同一条记录：只在本机较旧时采用云端版本；本机删掉的附件文件不复活。
+        if (merged.updatedAt > local.updatedAt) {
+          final kept = <LoanAttachment>[];
+          for (final a in merged.attachments) {
+            if (await File(p.join(attachmentsDir.path, a.file)).exists()) {
+              kept.add(a);
+            }
+          }
+          records[idx] = merged.copyWith(attachments: kept);
+          report.updatedRecords++;
+        }
+      }
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _ledger = LoanLedger(
+      persons: persons,
+      records: records,
+      updatedAt: now,
+    );
+    await _persist();
+    return report;
   }
 
   String _newId() {

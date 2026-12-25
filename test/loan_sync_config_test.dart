@@ -77,30 +77,30 @@ void main() {
   setUpAll(() => HttpOverrides.global = _FakeHttpOverrides());
   tearDownAll(() => HttpOverrides.global = null);
 
-  group('WebDAV 手动开启与选服务', () {
-    testWidgets('绑定序列化与默认关闭语义', (tester) async {
-      final box = _mockSecureStorage(tester);
-      expect(await SecureStore.readLoanSyncBinding(), isNull);
-      expect(await LoanSyncService.resolveAccount(), isNull);
+  group('WebDAV 账号选择（与时光记一致，复用全局配置）', () {
+    testWidgets('无账号时为空，选中服务优先，其次密码库绑定，最后第一个', (tester) async {
+      _mockSecureStorage(tester);
+      expect(await LoanSyncService.pickAccount(), isNull);
 
       await SecureStore.saveWebDavAccounts([_accA, _accB]);
-      // 未开启时，即使存在有效账号也不会自动套用第一个。
-      await SecureStore.saveLoanSyncBinding(
-        const LoanSyncBinding(accountId: 'dav-a', enabled: false),
-      );
-      expect(await LoanSyncService.resolveAccount(), isNull);
+      // 未做任何选择：与时光记一致，默认取第一个有效账号。
+      expect((await LoanSyncService.pickAccount())?.id, 'dav-a');
 
-      // 打开开关并选定服务后，解析出该服务。
-      await SecureStore.saveLoanSyncBinding(
-        const LoanSyncBinding(accountId: 'dav-b', enabled: true),
+      // 密码库绑定影响默认选择。
+      await SecureStore.saveVaultSyncBinding(
+        const VaultSyncBinding(accountId: 'dav-b'),
       );
-      expect((await LoanSyncService.resolveAccount())?.id, 'dav-b');
+      expect((await LoanSyncService.pickAccount())?.id, 'dav-b');
 
-      // 绑定账号被删除后不再返回其它账号。
-      await SecureStore.deleteWebDavAccount('dav-b');
-      expect(await SecureStore.readLoanSyncBinding(), isNull);
-      expect(await LoanSyncService.resolveAccount(), isNull);
-      expect(box.containsKey('loan_sync_binding'), isFalse);
+      // 借还账本自己选的服务优先级最高。
+      await SecureStore.saveLoanSyncBinding(
+        const LoanSyncBinding(accountId: 'dav-a', enabled: true),
+      );
+      expect((await LoanSyncService.pickAccount())?.id, 'dav-a');
+
+      // 选中的服务被删除后，回退到密码库绑定。
+      await SecureStore.deleteWebDavAccount('dav-a');
+      expect((await LoanSyncService.pickAccount())?.id, 'dav-b');
     });
 
     test('切换服务不沿用旧服务的同步基线', () async {
@@ -109,28 +109,28 @@ void main() {
       final store = await LoanStore.forDirectory(dir);
 
       final svcA = LoanSyncService(store: store, account: _accA);
-      await svcA.readState();
-      // 模拟上次同步基线写入。
       final stateFile = File('${store.rootDir.path}/sync_state.json');
+      final dirA = LoanSyncService.remoteDirFor(_accA);
       await stateFile.writeAsString(
         jsonEncode(
-          const LoanSyncState(
-            accountId: 'dav-a',
-            lastEtag: '"etag-a"',
-            lastSyncAt: 1000,
+          LoanSyncState(
+            remoteKey: '${_accA.id}|$dirA',
+            lastTime: 1000,
+            uploadedFiles: const {'a.txt'},
           ).toJson(),
         ),
       );
-      expect((await svcA.readState()).lastEtag, '"etag-a"');
+      expect((await svcA.readState()).lastTime, 1000);
+      expect((await svcA.readState()).uploadedFiles, contains('a.txt'));
       svcA.close();
 
       final svcB = LoanSyncService(store: store, account: _accB);
-      expect((await svcB.readState()).lastEtag, isNull);
-      expect((await svcB.readState()).lastSyncAt, 0);
+      expect((await svcB.readState()).lastTime, 0);
+      expect((await svcB.readState()).uploadedFiles, isEmpty);
       svcB.close();
     });
 
-    testWidgets('同步页默认关闭，打开后可选择不同服务并记住', (tester) async {
+    testWidgets('云端备份页展示立即备份与从云端恢复，无启用开关', (tester) async {
       _mockSecureStorage(tester);
       final dir = await tester.runAsync(
         () => Directory.systemTemp.createTemp('loan_sync_page_'),
@@ -147,30 +147,26 @@ void main() {
       addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
 
       Future<void> settle() async {
-        // _load 内部要读本地同步基线文件，FakeAsync 下需切到真实 zone 让 IO 完成。
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 60)),
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 600));
       }
+
       await tester.pumpWidget(
         MaterialApp(home: LoanSyncPage(store: store)),
       );
       await settle();
 
-      expect(find.text('启用借还账本同步'), findsOneWidget);
-      expect(find.text('立即同步'), findsNothing);
-      expect(find.byType(RzSelectField<String>), findsNothing);
-
-      // 打开开关：出现服务选择与同步操作。
-      await tester.tap(find.byType(Switch));
-      await settle();
+      expect(find.text('云端备份'), findsOneWidget);
+      expect(find.text('立即备份到云端'), findsOneWidget);
+      expect(find.text('从云端恢复（补齐缺失）'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('启用借还账本同步'), findsNothing);
+      // 有多个服务时出现服务选择下拉。
       expect(find.byType(RzSelectField<String>), findsOneWidget);
-      expect(find.text('立即同步'), findsOneWidget);
-      expect((await SecureStore.readLoanSyncBinding())?.enabled, isTrue);
 
-      // 切换到第二个服务，绑定随之更新。
       await tester.tap(find.byType(RzSelectField<String>));
       await settle();
       await tester.tap(find.text('家里 NAS').last);
@@ -213,7 +209,6 @@ void main() {
           matching: find.byType(Material),
         ).first,
       );
-      // 可点击按钮有主色浅底，禁用按钮为中性灰底。
       expect(enabledBg.color, isNot(AppTheme.surfaceAlt));
       expect(disabledBg.color, AppTheme.surfaceAlt);
       expect(enabledBg.color, isNot(disabledBg.color));

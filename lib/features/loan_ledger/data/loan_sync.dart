@@ -10,67 +10,109 @@ import '../../sync/data/webdav_client.dart';
 import 'loan_models.dart';
 import 'loan_store.dart';
 
-/// 同步冲突时用户的选择。
-enum LoanSyncChoice { local, remote, cancel }
-
-/// 一次同步的结果。
+/// 一次备份或恢复的结果。
 class LoanSyncResult {
   final bool success;
   final String message;
-  final bool conflict;
+
+  /// 本次上传的附件数 / 下载补齐的附件数。
+  final int uploaded;
+  final int downloaded;
+
+  /// 恢复时补齐的人数 / 记录数 / 按更新时间更新的记录数。
+  final int addedPersons;
+  final int addedRecords;
+  final int updatedRecords;
 
   const LoanSyncResult({
     required this.success,
     required this.message,
-    this.conflict = false,
+    this.uploaded = 0,
+    this.downloaded = 0,
+    this.addedPersons = 0,
+    this.addedRecords = 0,
+    this.updatedRecords = 0,
   });
 
-  factory LoanSyncResult.ok(String message) =>
-      LoanSyncResult(success: true, message: message);
+  factory LoanSyncResult.ok(
+    String message, {
+    int uploaded = 0,
+    int downloaded = 0,
+    int addedPersons = 0,
+    int addedRecords = 0,
+    int updatedRecords = 0,
+  }) =>
+      LoanSyncResult(
+        success: true,
+        message: message,
+        uploaded: uploaded,
+        downloaded: downloaded,
+        addedPersons: addedPersons,
+        addedRecords: addedRecords,
+        updatedRecords: updatedRecords,
+      );
 
   factory LoanSyncResult.fail(String message) =>
       LoanSyncResult(success: false, message: message);
-
-  factory LoanSyncResult.conflict(String message) =>
-      LoanSyncResult(success: false, message: message, conflict: true);
 }
 
-/// 本地保存的同步基线：上次成功同步时的远端 ETag 与时间。
+/// 本地同步基线：按「账号 + 远端目录」隔离，
+/// 记录已上传的附件与上次备份/恢复时间，用于增量上传与展示「上次备份」。
 class LoanSyncState {
-  final String? accountId;
-  final String? lastEtag;
-  final int lastSyncAt;
+  final String remoteKey;
+  final int lastTime;
+  final Set<String> uploadedFiles;
 
   const LoanSyncState({
-    this.accountId,
-    this.lastEtag,
-    this.lastSyncAt = 0,
+    this.remoteKey = '',
+    this.lastTime = 0,
+    this.uploadedFiles = const {},
   });
 
   Map<String, dynamic> toJson() => {
-        'accountId': accountId ?? '',
-        'lastEtag': lastEtag ?? '',
-        'lastSyncAt': lastSyncAt,
+        'remoteKey': remoteKey,
+        'lastTime': lastTime,
+        'uploadedFiles': uploadedFiles.toList(),
       };
 
-  factory LoanSyncState.fromJson(Map<String, dynamic> json) => LoanSyncState(
-        accountId: (json['accountId'] ?? '').toString().isEmpty
-            ? null
-            : (json['accountId'] ?? '').toString(),
-        lastEtag: (json['lastEtag'] ?? '').toString().isEmpty
-            ? null
-            : (json['lastEtag'] ?? '').toString(),
-        lastSyncAt: (json['lastSyncAt'] is num)
-            ? (json['lastSyncAt'] as num).toInt()
-            : 0,
-      );
+  factory LoanSyncState.fromJson(Map<String, dynamic> json) {
+    final files = <String>{};
+    if (json['uploadedFiles'] is List) {
+      for (final f in json['uploadedFiles'] as List) {
+        if (f != null && f.toString().isNotEmpty) files.add(f.toString());
+      }
+    }
+    return LoanSyncState(
+      remoteKey: (json['remoteKey'] ?? '').toString(),
+      lastTime: int.tryParse('${json['lastTime'] ?? 0}') ?? 0,
+      uploadedFiles: files,
+    );
+  }
 }
 
-/// 借还账本 WebDAV 同步服务。
+/// 给同步页展示用的当前信息。
+class LoanSyncInfo {
+  final WebDavAccount? account;
+  final String remoteDir;
+  final int lastTime;
+  final int uploadedFiles;
+
+  const LoanSyncInfo({
+    this.account,
+    this.remoteDir = '',
+    this.lastTime = 0,
+    this.uploadedFiles = 0,
+  });
+}
+
+/// 借还账本 WebDAV 备份服务（与时光记同款模式）。
 ///
-/// 复用全局 WebDAV 账号与 WebDavClient，在 `<basePath>/ranzhi/loan_ledger/`
-/// 下存放一个清单 `ledger.json` 和 `files/` 附件目录。
-/// 同步前对比远端 ETag 与本地基线，冲突时一律交给用户选边，绝不自动覆盖。
+/// 复用外层「设置 → WebDAV 服务器」的全局账号（优先密码库绑定，否则第一个），
+/// 在 `<basePath>/ranzhi/loan_ledger/` 下存放清单 `ledger.json` 和 `files/` 附件。
+/// 两个单向动作，语义清晰、不做冲突选边：
+///  - 备份：本地 → 云端，云端索引以本机为准，附件只传新增的；
+///  - 恢复：云端 → 本地，按 id 补齐本机缺少的人/记录/附件，不删除本机已有内容，
+///    同一条记录以更新时间较新的为准。
 class LoanSyncService {
   final LoanStore store;
   final WebDavAccount account;
@@ -84,190 +126,212 @@ class LoanSyncService {
       baseUrl: account.serverUrl,
       username: account.username,
       password: account.password,
+      allowBadCertificate: true,
+      timeout: const Duration(seconds: 45),
     );
   }
 
-  /// 解析借还账本当前已启用并绑定的 WebDAV 账号。
-  /// 未手动开启、或绑定的账号已被删除时返回 null，绝不自动套用第一个账号。
-  static Future<WebDavAccount?> resolveAccount() async {
-    final binding = await SecureStore.readLoanSyncBinding();
-    if (binding == null || !binding.enabled) return null;
+  /// 选用的全局账号：
+  /// 1) 优先用户在借还账本同步页选中的服务；
+  /// 2) 否则与时光记一致，优先密码库正在绑定的那个；
+  /// 3) 最后回退到列表里的第一个有效账号。
+  /// 账号本身都在外层「设置 → WebDAV 服务器」里自己配置。
+  static Future<WebDavAccount?> pickAccount() async {
     final accounts = await SecureStore.readWebDavAccounts();
+    if (accounts.isEmpty) return null;
+    final loan = await SecureStore.readLoanSyncBinding();
+    if (loan != null && loan.accountId.isNotEmpty) {
+      for (final a in accounts) {
+        if (a.id == loan.accountId && a.isValid) return a;
+      }
+    }
+    final binding = await SecureStore.readVaultSyncBinding();
+    if (binding != null) {
+      for (final a in accounts) {
+        if (a.id == binding.accountId && a.isValid) return a;
+      }
+    }
     for (final a in accounts) {
-      if (a.isValid && a.id == binding.accountId) return a;
+      if (a.isValid) return a;
     }
     return null;
   }
 
-  String get remoteDir =>
+  static String remoteDirFor(WebDavAccount account) =>
       joinRemotePath([account.basePath, LoanStore.remoteDir]);
+
+  String get remoteDir => remoteDirFor(account);
   String get remoteFilesDir =>
       joinRemotePath([account.basePath, LoanStore.remoteFilesDir]);
   String get remoteManifest =>
       joinRemotePath([remoteDir, LoanStore.manifestFileName]);
 
+  String get _remoteKey => '${account.id}|$remoteDir';
   File get _stateFile => File(p.join(store.rootDir.path, 'sync_state.json'));
 
   void close() => _client.close();
 
-  /// 读取同步基线。换了 WebDAV 服务时不能沿用上一个服务的 ETag，
-  /// 否则会把不同网盘上的文件误判成「远端没变」或「冲突」。
+  /// 给同步页展示当前账号与上次备份信息。
+  static Future<LoanSyncInfo> loadInfo(LoanStore store) async {
+    final account = await pickAccount();
+    if (account == null) {
+      return const LoanSyncInfo();
+    }
+    final service = LoanSyncService(store: store, account: account);
+    try {
+      final state = await service.readState();
+      return LoanSyncInfo(
+        account: account,
+        remoteDir: service.remoteDir,
+        lastTime: state.lastTime,
+        uploadedFiles: state.uploadedFiles.length,
+      );
+    } finally {
+      service.close();
+    }
+  }
+
+  /// 读取本机基线；账号或远端目录变了就视为首次使用，不沿用旧基线。
   Future<LoanSyncState> readState() async {
     try {
       if (!await _stateFile.exists()) return const LoanSyncState();
       final state = LoanSyncState.fromJson(
         Map<String, dynamic>.from(jsonDecode(await _stateFile.readAsString())),
       );
-      if (state.accountId != null && state.accountId != account.id) {
-        return const LoanSyncState();
-      }
+      if (state.remoteKey != _remoteKey) return const LoanSyncState();
       return state;
     } catch (_) {
       return const LoanSyncState();
     }
   }
 
-  Future<void> _saveState(String? etag) async {
+  Future<void> _saveState(Set<String> uploadedFiles) async {
     final state = LoanSyncState(
-      accountId: account.id,
-      lastEtag: etag,
-      lastSyncAt: DateTime.now().millisecondsSinceEpoch,
+      remoteKey: _remoteKey,
+      lastTime: DateTime.now().millisecondsSinceEpoch,
+      uploadedFiles: uploadedFiles,
     );
-    await _stateFile.writeAsString(jsonEncode(state.toJson()));
+    try {
+      final tmp = File('${_stateFile.path}.tmp');
+      await tmp.writeAsString(jsonEncode(state.toJson()), flush: true);
+      await tmp.rename(_stateFile.path);
+    } catch (_) {
+      // 同步状态写失败不影响云端数据，下次最多重复上传附件。
+    }
   }
 
   Future<LoanSyncResult> testConnection() async {
     try {
       await _client.testConnection();
       return LoanSyncResult.ok('连接成功');
-    } on WebDavException catch (e) {
-      return LoanSyncResult.fail(e.message);
-    } on SocketException catch (e) {
-      return LoanSyncResult.fail('网络连接失败（${e.osError?.message ?? e.message}）');
-    } on TimeoutException {
-      return LoanSyncResult.fail('连接超时');
     } catch (e) {
-      return LoanSyncResult.fail('连接失败：$e');
+      return LoanSyncResult.fail(describeError(e));
     }
   }
 
-  /// 执行一次同步。
-  ///
-  /// [onConflict] 仅在检测到「本地与远端都各自改过」时调用，
-  /// 返回 local 表示用本地覆盖远端，remote 表示用远端覆盖本地，cancel 表示放弃。
-  Future<LoanSyncResult> sync({
-    Future<LoanSyncChoice> Function()? onConflict,
+  /// 立即备份到云端（本地 → 云端，云端清单以本机为准）。
+  /// [onProgress] 报告进度 done/total（附件上传 + 最后写入云端清单）。
+  Future<LoanSyncResult> backup({
+    void Function(int done, int total)? onProgress,
   }) async {
     try {
       await _client.ensureDirectory(remoteFilesDir);
-      final state = await readState();
-      final remoteEtag = await _client.fetchEtag(remoteManifest);
-      final localHasData = !store.ledger.isEmpty;
+      final prev = await readState();
+      final uploaded = Set<String>.from(prev.uploadedFiles);
 
-      // 远端还没有清单：直接把本地传上去（本地为空则无需操作）。
-      if (remoteEtag == null) {
-        if (!localHasData) {
-          await _saveState(null);
-          return LoanSyncResult.ok('本地与远端都是空的，无需同步');
-        }
-        return await _upload(state.lastEtag);
+      final referenced = store.referencedAttachmentFiles();
+      final pending = <String>[];
+      for (final file in referenced) {
+        if (!uploaded.contains(file)) pending.add(file);
       }
+      final total = pending.length + 1; // + 最后上传清单
+      var step = 0;
+      onProgress?.call(step, total);
 
-      // 远端 ETag 与本地基线一致：远端没被别的设备改过，本地有改动就上传。
-      if (state.lastEtag != null && remoteEtag == state.lastEtag) {
-        if (localHasData) return await _upload(state.lastEtag);
-        return await _download(remoteEtag);
-      }
-
-      // 首次连线且远端已有数据：若本地也已有数据，视为冲突让用户选。
-      if (state.lastEtag == null && localHasData) {
-        return await _resolveConflict(
-          onConflict: onConflict,
-          remoteEtag: remoteEtag,
-        );
-      }
-
-      // 两边都改过：交给用户选边。
-      if (state.lastEtag != null) {
-        return await _resolveConflict(
-          onConflict: onConflict,
-          remoteEtag: remoteEtag,
-        );
-      }
-
-      // 首次连线、本地为空：拉取远端。
-      return await _download(remoteEtag);
-    } on EtagConflictException {
-      return LoanSyncResult.conflict('远端刚刚被其他设备更新，请重新同步并选择以哪边为准');
-    } on WebDavException catch (e) {
-      return LoanSyncResult.fail(e.message);
-    } on SocketException catch (e) {
-      return LoanSyncResult.fail('网络连接失败（${e.osError?.message ?? e.message}）');
-    } on TimeoutException {
-      return LoanSyncResult.fail('连接超时');
-    } on FormatException catch (e) {
-      return LoanSyncResult.fail('远端账本格式不对：${e.message}');
-    } catch (e) {
-      return LoanSyncResult.fail('同步失败：$e');
-    }
-  }
-
-  Future<LoanSyncResult> _resolveConflict({
-    required Future<LoanSyncChoice> Function()? onConflict,
-    required String remoteEtag,
-  }) async {
-    final choice =
-        onConflict == null ? LoanSyncChoice.cancel : await onConflict();
-    switch (choice) {
-      // 用本地覆盖远端时带上当前远端 ETag 做乐观锁，避免上传瞬间又被别处改过。
-      case LoanSyncChoice.local:
-        return await _upload(remoteEtag);
-      case LoanSyncChoice.remote:
-        return await _download(remoteEtag);
-      case LoanSyncChoice.cancel:
-        return LoanSyncResult.conflict('已取消同步，本地与远端数据均未改动');
-    }
-  }
-
-  Future<LoanSyncResult> _upload(String? ifMatch) async {
-    // 先上传所有被引用的附件，再上传清单，保证远端拿到清单时附件已就位。
-    final files = store.referencedAttachmentFiles();
-    for (final file in files) {
-      final local = File(p.join(store.attachmentsDir.path, file));
-      if (!await local.exists()) continue;
-      final bytes = await local.readAsBytes();
-      await _client.upload(joinRemotePath([remoteFilesDir, file]), bytes);
-    }
-    final manifest = utf8.encode(store.ledger.toJsonString());
-    final newEtag = await _client.upload(
-      remoteManifest,
-      manifest,
-      ifMatch: ifMatch,
-    );
-    await _saveState(newEtag ?? await _client.fetchEtag(remoteManifest));
-    return LoanSyncResult.ok('已上传 ${store.records.length} 笔记录到 WebDAV');
-  }
-
-  Future<LoanSyncResult> _download(String remoteEtag) async {
-    final bytes = await _client.download(remoteManifest);
-    if (bytes == null) return LoanSyncResult.fail('远端账本不存在或已删除');
-    final next = LoanLedger.fromJsonString(utf8.decode(bytes));
-
-    // 按清单下载本地缺失的附件。
-    await store.attachmentsDir.create(recursive: true);
-    for (final r in next.records) {
-      for (final a in r.attachments) {
-        if (a.file.isEmpty) continue;
-        final file = p.basename(a.file);
+      for (final file in pending) {
         final local = File(p.join(store.attachmentsDir.path, file));
-        if (await local.exists()) continue;
-        final data =
-            await _client.download(joinRemotePath([remoteFilesDir, file]));
-        if (data != null) await local.writeAsBytes(data);
+        if (await local.exists()) {
+          await _client.upload(
+            joinRemotePath([remoteFilesDir, file]),
+            await local.readAsBytes(),
+          );
+        }
+        uploaded.add(file);
+        step++;
+        onProgress?.call(step, total);
       }
+
+      final manifest = utf8.encode(store.ledger.toJsonString());
+      await _client.upload(remoteManifest, manifest);
+      step++;
+      onProgress?.call(step, total);
+
+      // 清理基线里已经不再被引用的附件记录，避免无限增长。
+      uploaded.retainWhere(referenced.contains);
+      await _saveState(uploaded);
+      return LoanSyncResult.ok(
+        pending.isEmpty
+            ? '备份完成：云端已是最新（共 ${store.records.length} 笔记录）'
+            : '备份完成：上传 ${pending.length} 个凭证，共 ${store.records.length} 笔记录已在云端',
+        uploaded: pending.length,
+      );
+    } catch (e) {
+      return LoanSyncResult.fail('备份失败：${describeError(e)}');
     }
-    await store.replaceLedger(next);
-    await _saveState(remoteEtag);
-    return LoanSyncResult.ok('已从 WebDAV 恢复 ${next.records.length} 笔记录');
+  }
+
+  /// 从云端恢复（云端 → 本地）：只补齐本机缺少的人/记录/附件，
+  /// 不删除本机已有内容；同一条记录以更新时间较新的为准。
+  Future<LoanSyncResult> restore({
+    void Function(int done, int total)? onProgress,
+  }) async {
+    try {
+      final bytes = await _client.download(remoteManifest);
+      if (bytes == null) {
+        return LoanSyncResult.fail(
+          '云端还没有「借还账本」备份，请先在这台设备上点「立即备份到云端」',
+        );
+      }
+      final remote = LoanLedger.fromJsonString(utf8.decode(bytes));
+      onProgress?.call(0, 1);
+      final report = await store.restoreFromRemote(
+        remote: remote,
+        fetchAttachment: (file) =>
+            _client.download(joinRemotePath([remoteFilesDir, file])),
+      );
+      onProgress?.call(1, 1);
+      await _saveState(store.referencedAttachmentFiles());
+      final added = report.addedPersons + report.addedRecords;
+      return LoanSyncResult.ok(
+        added == 0 && report.downloadedAttachments == 0
+            ? '恢复完成：本机已经包含云端的全部内容'
+            : '恢复完成：补齐 ${report.addedPersons} 个人、'
+                '${report.addedRecords} 笔记录，下载 ${report.downloadedAttachments} 个凭证',
+        downloaded: report.downloadedAttachments,
+        addedPersons: report.addedPersons,
+        addedRecords: report.addedRecords,
+        updatedRecords: report.updatedRecords,
+      );
+    } catch (e) {
+      return LoanSyncResult.fail('恢复失败：${describeError(e)}');
+    }
+  }
+
+  /// 把底层异常转成用户能看懂的提示。
+  static String describeError(Object e) {
+    if (e is WebDavException) return e.message;
+    if (e is SocketException) {
+      return '网络连接失败（${e.osError?.message ?? e.message}），请检查网络与服务器地址';
+    }
+    if (e is HandshakeException) {
+      return 'HTTPS 证书握手失败，请检查服务器地址的协议（http / https）';
+    }
+    if (e is TimeoutException) {
+      return '操作超时，请检查网络后重试（凭证较多时上传需要一些时间）';
+    }
+    if (e is FormatException) return '数据格式异常：${e.message}';
+    if (e is FileSystemException) return '读写本地文件失败：${e.message}';
+    final s = e.toString();
+    return s.startsWith('Exception: ') ? s.substring(11) : s;
   }
 }

@@ -384,8 +384,8 @@ void main() {
     });
   });
 
-  group('WebDAV 同步', () {
-    test('首次上传、另一设备下载、冲突选边', () async {
+  group('WebDAV 备份与恢复', () {
+    test('备份到云端、另一设备恢复补齐、不删除本机独有内容', () async {
       final dav = _MemoryWebDav();
       final dirA = await _tempDir('a');
       final dirB = await _tempDir('b');
@@ -411,70 +411,50 @@ void main() {
       await _withWebDav(dav, () async {
         final serviceA = LoanSyncService(store: storeA, account: _account);
         try {
-          final up = await serviceA.sync();
+          final up = await serviceA.backup();
           expect(up.success, isTrue, reason: up.message);
+          expect(up.uploaded, 1);
           expect(dav.files.containsKey('/dav/ranzhi/loan_ledger/ledger.json'),
               isTrue);
+          // 增量备份：没有新凭证时不再重复上传。
+          final again = await serviceA.backup();
+          expect(again.success, isTrue);
+          expect(again.uploaded, 0);
         } finally {
           serviceA.close();
         }
 
-        // 设备 B 从远端下载清单与附件。
+        // 设备 B 本机先有一笔独有记录，再从云端恢复补齐。
         final storeB = await LoanStore.forDirectory(dirB);
+        final pB = await storeB.addPerson(name: '李四');
+        await storeB.addRecord(
+          personId: pB.id,
+          direction: LoanDirection.borrow,
+          amount: 50,
+          date: '2026-12-24',
+        );
         final serviceB = LoanSyncService(store: storeB, account: _account);
         try {
-          final down = await serviceB.sync();
+          final down = await serviceB.restore();
           expect(down.success, isTrue, reason: down.message);
-          expect(storeB.records.length, 1);
-          expect(storeB.records.single.amount, 800);
-          expect(storeB.persons.single.name, '张三');
+          expect(down.addedRecords, 1);
+          expect(down.addedPersons, 1);
+          expect(down.downloaded, 1);
+          expect(storeB.records.length, 2);
+          expect(storeB.records.map((r) => r.amount), containsAll([800, 50]));
+          expect(storeB.persons.map((p) => p.name), containsAll(['张三', '李四']));
           final restoredAtt = File(
             '${storeB.attachmentsDir.path}/${att.single.file}',
           );
           expect(await restoredAtt.exists(), isTrue);
           expect(await restoredAtt.readAsString(), '凭证内容');
+
+          // 重复恢复不会重复补齐。
+          final again = await serviceB.restore();
+          expect(again.success, isTrue);
+          expect(again.addedRecords, 0);
         } finally {
           serviceB.close();
-        }
-
-        // 设备 A 改动并上传，制造远端更新。
-        await storeA.addRecord(
-          personId: pA.id,
-          direction: LoanDirection.borrow,
-          amount: 100,
-          date: '2026-12-26',
-        );
-        final serviceA2 = LoanSyncService(store: storeA, account: _account);
-        try {
-          expect((await serviceA2.sync()).success, isTrue);
-        } finally {
-          serviceA2.close();
-        }
-
-        // 设备 B 本地也改了，此时同步应报冲突。
-        await storeB.addRecord(
-          personId: storeB.persons.single.id,
-          direction: LoanDirection.lend,
-          amount: 999,
-          date: '2026-12-27',
-        );
-        final serviceB2 = LoanSyncService(store: storeB, account: _account);
-        try {
-          final conflict = await serviceB2.sync(
-            onConflict: () async => LoanSyncChoice.cancel,
-          );
-          expect(conflict.conflict, isTrue);
-          expect(storeB.records.length, 2);
-
-          // 选远端：丢弃本地改动，拿到设备 A 的 2 笔。
-          final remoteWins = await serviceB2.sync(
-            onConflict: () async => LoanSyncChoice.remote,
-          );
-          expect(remoteWins.success, isTrue, reason: remoteWins.message);
-          expect(storeB.records.map((r) => r.amount), containsAll([800, 100]));
-          expect(storeB.records.length, 2);
-        } finally {
-          serviceB2.close();
         }
       });
     });

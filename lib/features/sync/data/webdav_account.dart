@@ -91,7 +91,8 @@ class VaultSyncBinding {
   }
 }
 
-/// 借还账本模块同步绑定：默认关闭，需用户手动打开并选定一个 WebDAV 服务。
+/// 借还账本模块的服务选择偏好：记住用户在多个全局 WebDAV 服务里选中的那个。
+/// 不是开关（账号都在外层「设置 → WebDAV 服务器」里自己配置），
 /// 与密码库绑定相互独立，互不干扰。
 class LoanSyncBinding {
   final String accountId;

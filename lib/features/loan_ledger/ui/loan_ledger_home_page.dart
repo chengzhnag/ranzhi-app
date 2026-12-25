@@ -1,17 +1,15 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/storage/secure_store.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/loan_models.dart';
 import '../data/loan_store.dart';
-import '../data/loan_sync.dart';
 import 'loan_person_page.dart';
 import 'loan_record_editor_page.dart';
 import 'loan_sync_page.dart';
 import 'loan_widgets.dart';
 
-/// 借还账本首页：顶部三张汇总卡 + 按人列表 + 同步入口。
+/// 借还账本首页：顶部三张汇总卡 + 按人列表 + 云端备份入口。
 class LoanLedgerHomePage extends StatefulWidget {
   const LoanLedgerHomePage({Key? key}) : super(key: key);
 
@@ -21,9 +19,6 @@ class LoanLedgerHomePage extends StatefulWidget {
 
 class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
   late final LoanStore _store;
-  bool _syncing = false;
-  bool _syncEnabled = false;
-  String? _syncMessage;
   bool _onlyUnpaid = false;
 
   @override
@@ -31,14 +26,6 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
     super.initState();
     _store = LoanStore.instance;
     _store.addListener(_onStoreChanged);
-    _loadSyncBinding();
-  }
-
-  Future<void> _loadSyncBinding() async {
-    final binding = await SecureStore.readLoanSyncBinding();
-    if (mounted) {
-      setState(() => _syncEnabled = binding?.enabled ?? false);
-    }
   }
 
   @override
@@ -162,47 +149,6 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
         builder: (_) => LoanSyncPage(store: _store),
       ),
     );
-    await _loadSyncBinding();
-  }
-
-  /// 右上角同步按钮：未开启时引导去配置，已开启时按绑定的服务快速同步。
-  Future<void> _onSyncTap() async {
-    if (!_syncEnabled) {
-      await _openSync();
-      return;
-    }
-    await _quickSync();
-  }
-
-  Future<void> _quickSync() async {
-    setState(() {
-      _syncing = true;
-      _syncMessage = null;
-    });
-    final account = await LoanSyncService.resolveAccount();
-    if (account == null) {
-      setState(() {
-        _syncing = false;
-        _syncEnabled = false;
-        _syncMessage = '同步尚未开启或所选服务已失效，请到同步设置里重新选择';
-      });
-      if (mounted) await _openSync();
-      return;
-    }
-    final service = LoanSyncService(store: _store, account: account);
-    try {
-      final result = await service.sync(
-        onConflict: () => showLoanSyncConflict(context),
-      );
-      if (mounted) {
-        setState(() => _syncMessage = result.message);
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(result.message)));
-      }
-    } finally {
-      service.close();
-      if (mounted) setState(() => _syncing = false);
-    }
   }
 
   @override
@@ -215,12 +161,10 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
       caption: '记清每一笔借出与借入，凭证随行',
       actions: [
         RzHeaderButton(
-          icon: _syncing
-              ? Icons.hourglass_top_rounded
-              : (_syncEnabled ? Icons.sync_rounded : Icons.cloud_off_outlined),
-          tooltip: _syncEnabled ? 'WebDAV 立即同步' : '开启 WebDAV 同步',
-          color: _syncEnabled ? AppTheme.primary : AppTheme.ink,
-          onTap: _syncing ? null : _onSyncTap,
+          icon: Icons.cloud_sync_outlined,
+          tooltip: 'WebDAV 云端备份',
+          color: AppTheme.primary,
+          onTap: _openSync,
         ),
         const SizedBox(width: 8),
         RzHeaderButton(
@@ -232,20 +176,10 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
         children: [
-          if (_syncMessage != null) ...[
-            RzInfoNote(text: _syncMessage!, tone: RzNoteTone.accent),
-            const SizedBox(height: 12),
-          ],
           _buildNetHero(summary),
           const SizedBox(height: 10),
           _buildSummaryRow(summary),
           const SizedBox(height: 18),
-          if (_syncing) ...[
-            const Center(
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(height: 16),
-          ],
           Row(
             children: [
               RzSectionTitle(
@@ -256,14 +190,12 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
               TextButton.icon(
                 onPressed: _openSync,
                 icon: Icon(
-                  _syncEnabled
-                      ? Icons.cloud_sync_outlined
-                      : Icons.cloud_off_outlined,
+                  Icons.cloud_sync_outlined,
                   size: 14,
                   color: AppTheme.primary,
                 ),
                 label: Text(
-                  _syncEnabled ? '同步设置' : '开启同步',
+                  '云端备份',
                   style: TextStyle(fontSize: 11.5, color: AppTheme.primary),
                 ),
               ),
