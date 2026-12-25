@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/storage/secure_store.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/loan_models.dart';
@@ -21,6 +22,7 @@ class LoanLedgerHomePage extends StatefulWidget {
 class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
   late final LoanStore _store;
   bool _syncing = false;
+  bool _syncEnabled = false;
   String? _syncMessage;
   bool _onlyUnpaid = false;
 
@@ -29,6 +31,14 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
     super.initState();
     _store = LoanStore.instance;
     _store.addListener(_onStoreChanged);
+    _loadSyncBinding();
+  }
+
+  Future<void> _loadSyncBinding() async {
+    final binding = await SecureStore.readLoanSyncBinding();
+    if (mounted) {
+      setState(() => _syncEnabled = binding?.enabled ?? false);
+    }
   }
 
   @override
@@ -152,6 +162,16 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
         builder: (_) => LoanSyncPage(store: _store),
       ),
     );
+    await _loadSyncBinding();
+  }
+
+  /// 右上角同步按钮：未开启时引导去配置，已开启时按绑定的服务快速同步。
+  Future<void> _onSyncTap() async {
+    if (!_syncEnabled) {
+      await _openSync();
+      return;
+    }
+    await _quickSync();
   }
 
   Future<void> _quickSync() async {
@@ -163,7 +183,8 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
     if (account == null) {
       setState(() {
         _syncing = false;
-        _syncMessage = '尚未配置 WebDAV，请到同步设置里选择账号';
+        _syncEnabled = false;
+        _syncMessage = '同步尚未开启或所选服务已失效，请到同步设置里重新选择';
       });
       if (mounted) await _openSync();
       return;
@@ -194,9 +215,12 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
       caption: '记清每一笔借出与借入，凭证随行',
       actions: [
         RzHeaderButton(
-          icon: _syncing ? Icons.hourglass_top_rounded : Icons.sync_rounded,
-          tooltip: 'WebDAV 同步',
-          onTap: _syncing ? null : _quickSync,
+          icon: _syncing
+              ? Icons.hourglass_top_rounded
+              : (_syncEnabled ? Icons.sync_rounded : Icons.cloud_off_outlined),
+          tooltip: _syncEnabled ? 'WebDAV 立即同步' : '开启 WebDAV 同步',
+          color: _syncEnabled ? AppTheme.primary : AppTheme.ink,
+          onTap: _syncing ? null : _onSyncTap,
         ),
         const SizedBox(width: 8),
         RzHeaderButton(
@@ -231,10 +255,15 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
               const Spacer(),
               TextButton.icon(
                 onPressed: _openSync,
-                icon: Icon(Icons.cloud_sync_outlined,
-                    size: 14, color: AppTheme.primary),
+                icon: Icon(
+                  _syncEnabled
+                      ? Icons.cloud_sync_outlined
+                      : Icons.cloud_off_outlined,
+                  size: 14,
+                  color: AppTheme.primary,
+                ),
                 label: Text(
-                  '同步设置',
+                  _syncEnabled ? '同步设置' : '开启同步',
                   style: TextStyle(fontSize: 11.5, color: AppTheme.primary),
                 ),
               ),

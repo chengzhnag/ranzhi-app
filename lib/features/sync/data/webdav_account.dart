@@ -91,6 +91,30 @@ class VaultSyncBinding {
   }
 }
 
+/// 借还账本模块同步绑定：默认关闭，需用户手动打开并选定一个 WebDAV 服务。
+/// 与密码库绑定相互独立，互不干扰。
+class LoanSyncBinding {
+  final String accountId;
+  final bool enabled;
+
+  const LoanSyncBinding({
+    required this.accountId,
+    this.enabled = true,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'accountId': accountId,
+        'enabled': enabled,
+      };
+
+  factory LoanSyncBinding.fromJson(Map<String, dynamic> json) {
+    return LoanSyncBinding(
+      accountId: (json['accountId'] ?? '').toString(),
+      enabled: json['enabled'] == true || json['enabled'] == '1',
+    );
+  }
+}
+
 /// 解析后的密码库同步配置（账号 + 完整远程路径 + 自动同步开关）。
 class VaultSyncResolved {
   final WebDavAccount account;

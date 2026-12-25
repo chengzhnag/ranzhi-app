@@ -65,7 +65,8 @@ class LoanPrimaryButton extends StatelessWidget {
   }
 }
 
-/// 次级描边按钮。
+/// 次级按钮：浅色实底 + 清晰描边，明确表达「可点击」，
+/// 不与禁用态混淆（禁用时才会变灰底灰字）。
 class LoanSecondaryButton extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -84,33 +85,47 @@ class LoanSecondaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tone = color ?? AppTheme.primary;
+    final disabled = onPressed == null && !loading;
+    final tone = disabled ? AppTheme.faint : (color ?? AppTheme.primary);
+    final bg = disabled ? AppTheme.surfaceAlt : tone.withOpacity(0.09);
     return SizedBox(
       height: 42,
-      child: OutlinedButton.icon(
-        onPressed: loading ? null : onPressed,
-        icon: loading
-            ? SizedBox(
-                width: 15,
-                height: 15,
-                child: CircularProgressIndicator(strokeWidth: 2, color: tone),
-              )
-            : icon == null
-                ? const SizedBox.shrink()
-                : Icon(icon, size: 16, color: tone),
-        label: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: tone,
-          ),
-        ),
-        style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          side: BorderSide(color: tone.withOpacity(0.35)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: loading ? null : onPressed,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: tone.withOpacity(disabled ? 0.18 : 0.42)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (loading)
+                  SizedBox(
+                    width: 15,
+                    height: 15,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: tone),
+                  )
+                else if (icon != null) ...[
+                  Icon(icon, size: 16, color: tone),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: tone,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

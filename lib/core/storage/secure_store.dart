@@ -66,6 +66,7 @@ class SecureStore {
   // 全局可配置多个 WebDAV 服务器；模块（如密码库）选择其一并附加自己的同步目录。
   static const String _kWdavAccounts = 'wdav_accounts'; // JSON 列表
   static const String _kVaultBinding = 'vault_sync_binding'; // JSON 对象
+  static const String _kLoanBinding = 'loan_sync_binding'; // 借还账本同步绑定
   static const String _kSyncEtagPrefix = 'sync_last_etag:';
   static const String _kSyncTimePrefix = 'sync_last_time:';
 
@@ -306,6 +307,35 @@ class SecureStore {
     if (binding != null && binding.accountId == id) {
       await clearVaultSyncBinding();
     }
+    final loanBinding = await readLoanSyncBinding();
+    if (loanBinding != null && loanBinding.accountId == id) {
+      await clearLoanSyncBinding();
+    }
+  }
+
+  // ============ 借还账本模块同步绑定（默认关闭，需手动开启并选服务）============
+
+  static Future<LoanSyncBinding?> readLoanSyncBinding() async {
+    final raw = await _storage.read(key: _kLoanBinding);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      return LoanSyncBinding.fromJson(
+        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveLoanSyncBinding(LoanSyncBinding binding) async {
+    await _storage.write(
+      key: _kLoanBinding,
+      value: jsonEncode(binding.toJson()),
+    );
+  }
+
+  static Future<void> clearLoanSyncBinding() async {
+    await _storage.delete(key: _kLoanBinding);
   }
 
   // ============ 模块同步绑定（目前仅密码库）============

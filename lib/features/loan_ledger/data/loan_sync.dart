@@ -37,17 +37,26 @@ class LoanSyncResult {
 
 /// 本地保存的同步基线：上次成功同步时的远端 ETag 与时间。
 class LoanSyncState {
+  final String? accountId;
   final String? lastEtag;
   final int lastSyncAt;
 
-  const LoanSyncState({this.lastEtag, this.lastSyncAt = 0});
+  const LoanSyncState({
+    this.accountId,
+    this.lastEtag,
+    this.lastSyncAt = 0,
+  });
 
   Map<String, dynamic> toJson() => {
+        'accountId': accountId ?? '',
         'lastEtag': lastEtag ?? '',
         'lastSyncAt': lastSyncAt,
       };
 
   factory LoanSyncState.fromJson(Map<String, dynamic> json) => LoanSyncState(
+        accountId: (json['accountId'] ?? '').toString().isEmpty
+            ? null
+            : (json['accountId'] ?? '').toString(),
         lastEtag: (json['lastEtag'] ?? '').toString().isEmpty
             ? null
             : (json['lastEtag'] ?? '').toString(),
@@ -78,11 +87,14 @@ class LoanSyncService {
     );
   }
 
-  /// 解析默认复用的全局 WebDAV 账号（取第一个有效配置）。
+  /// 解析借还账本当前已启用并绑定的 WebDAV 账号。
+  /// 未手动开启、或绑定的账号已被删除时返回 null，绝不自动套用第一个账号。
   static Future<WebDavAccount?> resolveAccount() async {
+    final binding = await SecureStore.readLoanSyncBinding();
+    if (binding == null || !binding.enabled) return null;
     final accounts = await SecureStore.readWebDavAccounts();
     for (final a in accounts) {
-      if (a.isValid) return a;
+      if (a.isValid && a.id == binding.accountId) return a;
     }
     return null;
   }
@@ -98,12 +110,18 @@ class LoanSyncService {
 
   void close() => _client.close();
 
+  /// 读取同步基线。换了 WebDAV 服务时不能沿用上一个服务的 ETag，
+  /// 否则会把不同网盘上的文件误判成「远端没变」或「冲突」。
   Future<LoanSyncState> readState() async {
     try {
       if (!await _stateFile.exists()) return const LoanSyncState();
-      return LoanSyncState.fromJson(
+      final state = LoanSyncState.fromJson(
         Map<String, dynamic>.from(jsonDecode(await _stateFile.readAsString())),
       );
+      if (state.accountId != null && state.accountId != account.id) {
+        return const LoanSyncState();
+      }
+      return state;
     } catch (_) {
       return const LoanSyncState();
     }
@@ -111,6 +129,7 @@ class LoanSyncService {
 
   Future<void> _saveState(String? etag) async {
     final state = LoanSyncState(
+      accountId: account.id,
       lastEtag: etag,
       lastSyncAt: DateTime.now().millisecondsSinceEpoch,
     );

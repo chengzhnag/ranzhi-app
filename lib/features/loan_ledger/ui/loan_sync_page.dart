@@ -5,6 +5,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/ui/sync_settings_page.dart';
+import '../../sync/ui/webdav_edit_page.dart';
 import '../data/loan_store.dart';
 import '../data/loan_sync.dart';
 import 'loan_widgets.dart';
@@ -63,7 +64,10 @@ Future<LoanSyncChoice> showLoanSyncConflict(BuildContext context) async {
   }
 }
 
-/// 同步设置页：复用全局 WebDAV 账号，手动同步并记录上次同步时间。
+/// 同步设置页：默认关闭，需用户自己打开并选定某个 WebDAV 服务。
+///
+/// 绑定结果保存在 SecureStore（与密码库同步绑定相互独立），
+/// 切换服务时会重置同步基线，避免把不同网盘的文件误判成冲突。
 class LoanSyncPage extends StatefulWidget {
   final LoanStore store;
 
@@ -76,6 +80,7 @@ class LoanSyncPage extends StatefulWidget {
 class _LoanSyncPageState extends State<LoanSyncPage> {
   List<WebDavAccount> _accounts = [];
   String? _selectedId;
+  bool _enabled = false;
   bool _loading = true;
   bool _busy = false;
   String? _status;
@@ -87,26 +92,38 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
     _load();
   }
 
-  Future<void> _load() async {
+  Future<void> _load({String? preserveSelected}) async {
     final accounts = await SecureStore.readWebDavAccounts();
     final valid = accounts.where((a) => a.isValid).toList();
-    String? selected;
-    if (valid.isNotEmpty) {
-      selected = valid.first.id;
-      final service = LoanSyncService(
-        store: widget.store,
-        account: valid.first,
-      );
-      final state = await service.readState();
-      service.close();
-      if (state.lastSyncAt > 0) {
-        _lastSyncLabel = _formatTime(state.lastSyncAt);
+    final binding = await SecureStore.readLoanSyncBinding();
+    final enabled = binding?.enabled ?? false;
+
+    String? selected = preserveSelected ?? binding?.accountId;
+    if (selected == null || !valid.any((a) => a.id == selected)) {
+      selected = valid.isNotEmpty ? valid.first.id : null;
+    }
+
+    String? lastLabel;
+    if (selected != null) {
+      final matched = valid.where((a) => a.id == selected);
+      if (matched.isNotEmpty) {
+        final service = LoanSyncService(
+          store: widget.store,
+          account: matched.first,
+        );
+        final state = await service.readState();
+        service.close();
+        if (state.lastSyncAt > 0) {
+          lastLabel = _formatTime(state.lastSyncAt);
+        }
       }
     }
     if (mounted) {
       setState(() {
         _accounts = valid;
         _selectedId = selected;
+        _enabled = enabled;
+        _lastSyncLabel = lastLabel;
         _loading = false;
       });
     }
@@ -125,6 +142,37 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
         '${dt.day.toString().padLeft(2, '0')} '
         '${dt.hour.toString().padLeft(2, '0')}:'
         '${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _setBinding({required bool enabled, String? accountId}) async {
+    final id = accountId ?? _selectedId ?? '';
+    await SecureStore.saveLoanSyncBinding(
+      LoanSyncBinding(accountId: id, enabled: enabled),
+    );
+    if (mounted) {
+      setState(() {
+        _enabled = enabled;
+        if (accountId != null) _selectedId = accountId;
+      });
+    }
+  }
+
+  Future<void> _onToggle(bool value) async {
+    if (_busy) return;
+    if (value && _accounts.isEmpty) {
+      setState(() => _status = '请先添加一个 WebDAV 服务器，再开启同步');
+      return;
+    }
+    await _setBinding(enabled: value);
+    if (mounted) {
+      setState(() => _status = value ? '已开启 WebDAV 同步' : '已关闭，账本仅保存在本机');
+    }
+  }
+
+  Future<void> _onSelectService(String? id) async {
+    if (id == null || _busy) return;
+    await _load(preserveSelected: id);
+    await _setBinding(enabled: true, accountId: id);
   }
 
   Future<void> _test() async {
@@ -170,6 +218,13 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
     }
   }
 
+  Future<void> _openAddWebDav() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const WebDavEditPage()),
+    );
+    await _load();
+  }
+
   Future<void> _openWebDavSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const VaultSyncSettingsPage()),
@@ -183,7 +238,7 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
     return RzScaffold(
       title: 'WebDAV 同步',
       eyebrow: 'LOAN LEDGER',
-      caption: '复用 App 的 WebDAV 账号，数据只存在你自己的网盘',
+      caption: '需手动开启并选定服务器，账本只存在你自己的网盘',
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
         children: [
@@ -207,7 +262,7 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
                         size: 18, color: AppTheme.primary),
                     const SizedBox(width: 8),
                     Text(
-                      '同步账号',
+                      'WebDAV 同步',
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
@@ -215,74 +270,102 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
                       ),
                     ),
                     const Spacer(),
-                    TextButton(
-                      onPressed: _openWebDavSettings,
-                      child: Text(
-                        '管理账号',
-                        style:
-                            TextStyle(fontSize: 11.5, color: AppTheme.primary),
+                    if (_accounts.isNotEmpty)
+                      TextButton(
+                        onPressed: _openWebDavSettings,
+                        child: Text(
+                          '管理账号',
+                          style: TextStyle(
+                              fontSize: 11.5, color: AppTheme.primary),
+                        ),
                       ),
-                    ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                if (_loading)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Center(
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                const SizedBox(height: 2),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: Text(
+                    '启用借还账本同步',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.ink,
                     ),
-                  )
-                else if (account == null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Column(
+                  ),
+                  subtitle: Text(
+                    '默认关闭；打开后可选择下方任一 WebDAV 服务备份账本',
+                    style:
+                        TextStyle(fontSize: 11.5, color: AppTheme.muted, height: 1.4),
+                  ),
+                  value: _enabled,
+                  onChanged: _busy || _loading ? null : _onToggle,
+                ),
+                if (_enabled) ...[
+                  const SizedBox(height: 10),
+                  const Divider(height: 1),
+                  const SizedBox(height: 12),
+                  if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else if (account == null)
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '还没有可用的 WebDAV 账号',
+                          '还没有可用的 WebDAV 服务器',
                           style:
                               TextStyle(fontSize: 13, color: AppTheme.inkSoft),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '先在「设置 → WebDAV 同步」里添加一个账号，回来就能一键同步账本。',
+                          '先在「设置 → WebDAV 服务器」添加一个账号，或直接点下方新建。',
                           style:
                               TextStyle(fontSize: 11.5, color: AppTheme.muted),
                         ),
                         const SizedBox(height: 12),
                         LoanSecondaryButton(
+                          icon: Icons.add_rounded,
+                          label: '添加 WebDAV 服务器',
+                          onPressed: _openAddWebDav,
+                        ),
+                        const SizedBox(height: 8),
+                        LoanSecondaryButton(
                           icon: Icons.settings_outlined,
-                          label: '去配置 WebDAV',
+                          label: '去设置页管理',
                           onPressed: _openWebDavSettings,
                         ),
                       ],
+                    )
+                  else ...[
+                    RzSelectField<String>(
+                      value: _selectedId,
+                      options: _accounts
+                          .map((a) => RzSelectOption<String>(a.id, a.displayName))
+                          .toList(),
+                      onChanged: _busy ? null : _onSelectService,
+                      label: '选择 WebDAV 服务',
+                      icon: Icons.dns_outlined,
                     ),
-                  )
-                else ...[
-                  RzSelectField<String>(
-                    value: _selectedId,
-                    options: _accounts
-                        .map((a) => RzSelectOption<String>(a.id, a.displayName))
-                        .toList(),
-                    onChanged: (v) => setState(() => _selectedId = v),
-                    label: '选择服务器',
-                    icon: Icons.dns_outlined,
-                  ),
-                  const SizedBox(height: 10),
-                  _InfoLine('服务器', account.serverUrl),
-                  _InfoLine('账号', account.username),
-                  _InfoLine('远程目录',
-                      '${account.basePath.isEmpty ? '' : '${account.basePath}/'}ranzhi/loan_ledger'),
-                  if (_lastSyncLabel != null) ...[
-                    const SizedBox(height: 8),
-                    _InfoLine('上次同步', _lastSyncLabel!),
+                    const SizedBox(height: 10),
+                    _InfoLine('服务器', account.serverUrl),
+                    _InfoLine('账号', account.username),
+                    _InfoLine('远程目录',
+                        '${account.basePath.isEmpty ? '' : '${account.basePath}/'}ranzhi/loan_ledger'),
+                    if (_lastSyncLabel != null) ...[
+                      const SizedBox(height: 8),
+                      _InfoLine('上次同步', _lastSyncLabel!),
+                    ],
                   ],
                 ],
               ],
             ),
           ),
-          if (account != null) ...[
+          if (_enabled && account != null) ...[
             const SizedBox(height: 14),
             LoanPrimaryButton(
               label: _busy ? '同步中…' : '立即同步',
@@ -290,24 +373,18 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
               onPressed: _busy ? null : _sync,
             ),
             const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: LoanSecondaryButton(
-                    icon: Icons.cloud_sync_outlined,
-                    label: '测试连接',
-                    loading: _busy,
-                    onPressed: _busy ? null : _test,
-                  ),
-                ),
-              ],
+            LoanSecondaryButton(
+              icon: Icons.cloud_sync_outlined,
+              label: '测试连接',
+              loading: _busy,
+              onPressed: _busy ? null : _test,
             ),
           ],
           const SizedBox(height: 14),
           const RzInfoNote(
             text: '同步采用「清单 + 附件」整体传输：先上传凭证文件再上传账本清单，'
                 '每次记录上次同步的版本号；若另一台设备也改过，会弹出冲突提示让你选边，'
-                '不会自动覆盖任何一边。',
+                '不会自动覆盖任何一边。切换 WebDAV 服务时会各自独立记录同步基线。',
             tone: RzNoteTone.neutral,
           ),
         ],
