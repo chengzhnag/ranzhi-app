@@ -350,8 +350,45 @@ class DidaTextField extends StatelessWidget {
   }
 }
 
-/// 日记列表卡片：左侧日期锚点（月 / 日 / 星期），右侧标题、正文摘要、分类与标签。
-/// 视觉层级：标题 > 摘要 > 元信息，日期块作为回看锚点，整卡可点并有轻微按压反馈。
+/// 年份分组头：与网页「时光长廊」一致，用细线 + 年份胶囊分隔不同年份。
+class DidaYearHeader extends StatelessWidget {
+  final String year;
+
+  const DidaYearHeader({Key? key, required this.year}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 6, 2, 12),
+      child: Row(
+        children: [
+          Expanded(child: Divider(height: 1, color: AppTheme.hairlineStrong)),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+            decoration: BoxDecoration(
+              color: AppTheme.primaryWash,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Text(
+              year,
+              style: TextStyle(
+                fontFamily: AppTheme.mono,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppTheme.primaryDeep,
+              ),
+            ),
+          ),
+          Expanded(child: Divider(height: 1, color: AppTheme.hairlineStrong)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 日记列表卡片：左侧圆形日号徽章 + 月/星期（对齐网页时光长廊），
+/// 右侧标题、保留换行的正文预览（最多 4 行，卡片有高度上限）、分类标签与记录时间。
 class DidaDiaryCard extends StatelessWidget {
   final DiaryEntry entry;
   final VoidCallback onTap;
@@ -370,121 +407,169 @@ class DidaDiaryCard extends StatelessWidget {
         ? '${int.tryParse(parts[1]) ?? parts[1]}月'
         : '';
     final weekday = _weekday(entry.date);
-    final summary = entry.summary;
-    final hasSummary = summary != '（无正文）';
-    return Material(
-      color: AppTheme.surface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
+    final preview = entry.previewText;
+    final hasPreview = preview != '（无正文）';
+    final created = entry.createdLabel;
+    return ConstrainedBox(
+      // 卡片高度上限，避免长日记或大量标签把列表撑得过高。
+      constraints: const BoxConstraints(maxHeight: 240),
+      child: Material(
+        color: AppTheme.surface,
         borderRadius: BorderRadius.circular(16),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(12, 14, 13, 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.hairline),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 日期锚点：月 / 日 / 星期，跨日期回看时一眼可辨。
-              Container(
-                width: 50,
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryWash,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (month.isNotEmpty)
-                      Text(
-                        month,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: AppTheme.primaryDeep,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(13, 14, 14, 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppTheme.hairline),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // 日期锚点：主色圆形日号 + 月份 + 星期，跨日期回看一眼可辨。
+                SizedBox(
+                  width: 44,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              AppTheme.brandStart,
+                              AppTheme.brandEnd,
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          day,
+                          style: const TextStyle(
+                            fontFamily: AppTheme.mono,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                            height: 1.1,
+                          ),
                         ),
                       ),
-                    const SizedBox(height: 1),
-                    Text(
-                      day,
-                      style: TextStyle(
-                        fontFamily: AppTheme.mono,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primary,
-                        height: 1.15,
-                      ),
-                    ),
-                    if (weekday != null) ...[
-                      const SizedBox(height: 1),
-                      Text(
-                        weekday,
-                        style: TextStyle(fontSize: 9.5, color: AppTheme.muted),
-                      ),
+                      if (month.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          month,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.primaryDeep,
+                          ),
+                        ),
+                      ],
+                      if (weekday != null) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          weekday,
+                          style: TextStyle(fontSize: 9.5, color: AppTheme.muted),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            entry.displayTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              height: 1.35,
-                              color: AppTheme.ink,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              entry.displayTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                height: 1.35,
+                                color: AppTheme.ink,
+                              ),
+                            ),
+                          ),
+                          if (entry.isMarkdown) ...[
+                            const SizedBox(width: 6),
+                            _chip('MD'),
+                          ],
+                          const SizedBox(width: 4),
+                          Icon(Icons.chevron_right_rounded,
+                              size: 16, color: AppTheme.faint),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        preview,
+                        // 保留换行，最多 4 行，避免超长日记把卡片撑爆。
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.55,
+                          color: hasPreview ? AppTheme.inkSoft : AppTheme.faint,
+                        ),
+                      ),
+                      if (entry.categories.isNotEmpty ||
+                          entry.tags.isNotEmpty) ...[
+                        const SizedBox(height: 9),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 24),
+                          child: ClipRect(
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 5,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                ...entry.categories.map(
+                                  (c) => _chip('分类 · $c', filled: true),
+                                ),
+                                ...entry.tags.map((t) => _chip('#$t')),
+                              ],
                             ),
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        Icon(Icons.chevron_right_rounded,
-                            size: 16, color: AppTheme.faint),
                       ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      summary,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.55,
-                        color: hasSummary ? AppTheme.inkSoft : AppTheme.faint,
-                      ),
-                    ),
-                    if (entry.categories.isNotEmpty ||
-                        entry.tags.isNotEmpty ||
-                        entry.isMarkdown) ...[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          ...entry.categories.map(
-                            (c) => _chip('分类 · $c', filled: true),
-                          ),
-                          ...entry.tags.map((t) => _chip('#$t')),
-                          if (entry.isMarkdown) _chip('MD', subtle: true),
-                        ],
-                      ),
+                      if (created.isNotEmpty) ...[
+                        const SizedBox(height: 9),
+                        Container(
+                          height: 1,
+                          color: AppTheme.hairline,
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Icon(Icons.schedule_outlined,
+                                size: 11, color: AppTheme.faint),
+                            const SizedBox(width: 4),
+                            Text(
+                              created,
+                              style: TextStyle(
+                                fontFamily: AppTheme.mono,
+                                fontSize: 10,
+                                color: AppTheme.faint,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -498,7 +583,7 @@ class DidaDiaryCard extends StatelessWidget {
     return names[parsed.weekday - 1];
   }
 
-  Widget _chip(String text, {bool filled = false, bool subtle = false}) {
+  Widget _chip(String text, {bool filled = false}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
@@ -509,11 +594,7 @@ class DidaDiaryCard extends StatelessWidget {
         text,
         style: TextStyle(
           fontSize: 10,
-          color: filled
-              ? AppTheme.primary
-              : subtle
-                  ? AppTheme.faint
-                  : AppTheme.muted,
+          color: filled ? AppTheme.primary : AppTheme.muted,
         ),
       ),
     );
@@ -527,7 +608,7 @@ class DidaDiaryCardSkeleton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 14, 13, 14),
+      padding: const EdgeInsets.fromLTRB(13, 14, 14, 12),
       decoration: BoxDecoration(
         color: AppTheme.surface,
         borderRadius: BorderRadius.circular(16),
@@ -536,7 +617,13 @@ class DidaDiaryCardSkeleton extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _block(width: 50, height: 62, radius: 12),
+          Column(
+            children: [
+              _block(width: 36, height: 36, radius: 12),
+              const SizedBox(height: 5),
+              _block(width: 26, height: 9, radius: 4),
+            ],
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

@@ -6,6 +6,7 @@ import '../data/dida_diary_api.dart';
 import '../data/dida_diary_models.dart';
 import '../data/dida_diary_store.dart';
 import 'dida_diary_editor_page.dart';
+import 'dida_diary_preview_sheet.dart';
 import 'dida_diary_settings_page.dart';
 import 'dida_diary_widgets.dart';
 
@@ -135,6 +136,21 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
     }
   }
 
+  /// 先弹底部抽屉预览全文，再按用户选择进入编辑或刷新列表（与网页逻辑一致）。
+  Future<void> _openPreview(DiaryEntry entry) async {
+    final action = await showDidaDiaryPreviewSheet(
+      context,
+      entry: entry,
+      onUnauthorized: widget.onUnauthorized,
+    );
+    if (!mounted || action == null) return;
+    if (action == didaPreviewEdit) {
+      await _openEditor(entry);
+    } else if (action == didaPreviewDeleted) {
+      await _load(reset: true);
+    }
+  }
+
   Future<void> _openEditor([DiaryEntry? entry]) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
@@ -196,6 +212,29 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
     _startDate = null;
     _endDate = null;
     _load(reset: true);
+  }
+
+  /// 按年份插入分组头，与网页「时光长廊」的年份分隔保持一致。
+  List<Widget> _buildCards() {
+    final widgets = <Widget>[];
+    String? currentYear;
+    for (final entry in _items) {
+      final year = entry.date.length >= 4 ? entry.date.substring(0, 4) : '';
+      if (year.isNotEmpty && year != currentYear) {
+        widgets.add(DidaYearHeader(year: year));
+        currentYear = year;
+      }
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: DidaDiaryCard(
+            entry: entry,
+            onTap: () => _openPreview(entry),
+          ),
+        ),
+      );
+    }
+    return widgets;
   }
 
   Widget _buildEmptyState() {
@@ -284,15 +323,7 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
             ] else if (_items.isEmpty)
               _buildEmptyState()
             else ...[
-              ..._items.map(
-                (entry) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: DidaDiaryCard(
-                    entry: entry,
-                    onTap: () => _openEditor(entry),
-                  ),
-                ),
-              ),
+              ..._buildCards(),
               if (_loadingMore)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 16),
@@ -356,20 +387,21 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
         _activeQuery = value.trim().isEmpty ? null : value.trim();
         _load(reset: true);
       },
-      style: TextStyle(fontSize: 13, color: AppTheme.ink),
+      style: TextStyle(fontSize: 13.5, color: AppTheme.ink),
       decoration: InputDecoration(
         hintText: '搜索标题、内容或标签…',
-        hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.faint),
+        hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.muted),
         filled: true,
-        fillColor: AppTheme.surfaceAlt,
+        fillColor: AppTheme.surface,
         contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-        prefixIcon: Icon(Icons.search_rounded, size: 18, color: AppTheme.faint),
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        prefixIcon:
+            Icon(Icons.search_rounded, size: 18, color: AppTheme.muted),
         suffixIcon: _search.text.isEmpty
             ? null
             : IconButton(
                 icon:
-                    Icon(Icons.close_rounded, size: 17, color: AppTheme.faint),
+                    Icon(Icons.close_rounded, size: 17, color: AppTheme.muted),
                 onPressed: () {
                   _search.clear();
                   _activeQuery = null;
@@ -377,15 +409,15 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
                 },
               ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Colors.transparent),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: AppTheme.hairlineStrong),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Colors.transparent),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: AppTheme.hairlineStrong),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: AppTheme.primary, width: 1.5),
         ),
       ),
@@ -415,15 +447,6 @@ class _DidaDiaryListPageState extends State<DidaDiaryListPage> {
             onTap: _clearFilters,
           ),
         ],
-        const Spacer(),
-        Text(
-          _loading && _items.isEmpty ? '加载中…' : '$_total 篇',
-          style: TextStyle(
-            fontFamily: AppTheme.mono,
-            fontSize: 11.5,
-            color: AppTheme.faint,
-          ),
-        ),
       ],
     );
   }

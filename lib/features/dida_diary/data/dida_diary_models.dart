@@ -49,6 +49,28 @@ class DiaryEntry {
     return clean.isEmpty ? '（无正文）' : clean;
   }
 
+  /// 卡片正文预览：与网页版一致只清理 Markdown 标记，保留原始换行，
+  /// 让多行日记在列表里也能看出段落节奏。
+  String get previewText {
+    final clean = content
+        .replaceAll('\r\n', '\n')
+        .replaceAll(RegExp(r'[#*`>_\-\[\]()]'), ' ')
+        .replaceAll(RegExp(r'[ \t]+'), ' ')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+    return clean.isEmpty ? '（无正文）' : clean;
+  }
+
+  /// 记录时间（yyyy-MM-dd HH:mm），用于卡片与预览抽屉底部元信息。
+  String get createdLabel {
+    // 真实毫秒时间戳为 13 位；测试或被清零的历史数据不展示 1970 时间。
+    if (createdAt < 100000000000) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(createdAt);
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${dt.year}-${two(dt.month)}-${two(dt.day)} '
+        '${two(dt.hour)}:${two(dt.minute)}';
+  }
+
   factory DiaryEntry.fromJson(Map<String, dynamic> json) {
     return DiaryEntry(
       id: (json['id'] ?? '').toString(),
