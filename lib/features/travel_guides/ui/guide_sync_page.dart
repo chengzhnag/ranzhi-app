@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/storage/secure_store.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
+import '../../sync/data/webdav_account.dart';
 import '../data/guide_sync.dart';
 import '../data/guide_store.dart';
 
@@ -18,6 +20,7 @@ class GuideSyncPage extends StatefulWidget {
 
 class _GuideSyncPageState extends State<GuideSyncPage> {
   final TravelGuideStore _store = TravelGuideStore.instance;
+  List<WebDavAccount> _accounts = [];
   bool _ready = false;
   String? _busy; // backup | restore | export | import
   GuideSyncInfo? _info;
@@ -46,8 +49,12 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
     try {
       final info =
           await GuideSyncService.loadInfo().timeout(const Duration(seconds: 5));
+      final accounts = (await SecureStore.readWebDavAccounts())
+          .where((a) => a.isValid)
+          .toList();
       if (!mounted) return;
       setState(() {
+        _accounts = accounts;
         _info = info;
         _ready = true;
         if (!keepResult) _result = null;
@@ -69,6 +76,15 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
     }
     if (now.year == t.year) return '${t.month}-${t.day} $hm';
     return '${t.year}-${t.month}-${t.day} $hm';
+  }
+
+  Future<void> _onSelectService(String? id) async {
+    if (id == null || _busy != null) return;
+    await SecureStore.saveModuleWebDavAccountId(
+      GuideSyncService.moduleKey,
+      id,
+    );
+    await _loadInfo(keepResult: true);
   }
 
   void _showResult(String msg, bool ok) {
@@ -257,7 +273,7 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
               children: [
                 const RzSectionTitle(
                   title: 'WebDAV 服务器',
-                  subtitle: '复用外层「设置 → WebDAV 服务器」里的账号，优先用密码库绑定的那个',
+                  subtitle: '复用外层「设置 → WebDAV 服务器」里自己配置的账号，默认用第一个，可切换',
                 ),
                 if (account == null)
                   RzSheet(
@@ -312,52 +328,70 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
                 else
                   RzSheet(
                     padding: const EdgeInsets.all(12),
-                    child: Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        const RzIconBadge(
-                          icon: Icons.cloud_done_outlined,
-                          size: 36,
-                          color: AppTheme.success,
+                        Row(
+                          children: [
+                            const RzIconBadge(
+                              icon: Icons.cloud_done_outlined,
+                              size: 36,
+                              color: AppTheme.success,
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    account.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppTheme.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    account.serverUrl,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: AppTheme.muted,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '远端目录：${info?.remoteDir ?? ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: AppTheme.faint,
+                                      fontFamily: AppTheme.mono,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 11),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                account.displayName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.ink,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                account.serverUrl,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: AppTheme.muted,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '远端目录：${info?.remoteDir ?? ''}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  color: AppTheme.faint,
-                                  fontFamily: AppTheme.mono,
-                                ),
-                              ),
-                            ],
+                        if (_accounts.length > 1) ...[
+                          const SizedBox(height: 12),
+                          RzSelectField<String>(
+                            value: account.id,
+                            options: _accounts
+                                .map((a) => RzSelectOption<String>(
+                                    a.id, a.displayName))
+                                .toList(),
+                            onChanged: _busy == null ? _onSelectService : null,
+                            label: '选择 WebDAV 服务',
+                            icon: Icons.dns_outlined,
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),

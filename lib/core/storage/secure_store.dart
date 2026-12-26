@@ -66,7 +66,7 @@ class SecureStore {
   // 全局可配置多个 WebDAV 服务器；模块（如密码库）选择其一并附加自己的同步目录。
   static const String _kWdavAccounts = 'wdav_accounts'; // JSON 列表
   static const String _kVaultBinding = 'vault_sync_binding'; // JSON 对象
-  static const String _kLoanBinding = 'loan_sync_binding'; // 借还账本选中的服务偏好
+  static const String _kModuleWdavPrefix = 'module_wdav_account:'; // 各模块选中的 WebDAV 服务
   static const String _kSyncEtagPrefix = 'sync_last_etag:';
   static const String _kSyncTimePrefix = 'sync_last_time:';
 
@@ -307,35 +307,50 @@ class SecureStore {
     if (binding != null && binding.accountId == id) {
       await clearVaultSyncBinding();
     }
-    final loanBinding = await readLoanSyncBinding();
-    if (loanBinding != null && loanBinding.accountId == id) {
-      await clearLoanSyncBinding();
+    // 各模块选中的服务被删掉后，解析时会自动回退到第一个有效账号。
+    for (final module in const ['moments', 'guides', 'loan_ledger']) {
+      if (await readModuleWebDavAccountId(module) == id) {
+        await saveModuleWebDavAccountId(module, null);
+      }
     }
   }
 
-  // ============ 借还账本模块的服务选择偏好（记住选中的全局 WebDAV 服务）============
+  // ============ 模块 WebDAV 服务选择（时光记 / 行迹攻略 / 借还账本共用）============
+  // 账号本身都在外层「设置 → WebDAV 服务器」里配置；这里只记住每个模块选了哪个，
+  // 默认用第一个有效账号，各模块互不干扰。
 
-  static Future<LoanSyncBinding?> readLoanSyncBinding() async {
-    final raw = await _storage.read(key: _kLoanBinding);
-    if (raw == null || raw.isEmpty) return null;
-    try {
-      return LoanSyncBinding.fromJson(
-        Map<String, dynamic>.from(jsonDecode(raw) as Map),
+  static Future<String?> readModuleWebDavAccountId(String module) async {
+    final raw = await _storage.read(key: '$_kModuleWdavPrefix$module');
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  static Future<void> saveModuleWebDavAccountId(
+    String module,
+    String? accountId,
+  ) async {
+    if (accountId == null || accountId.isEmpty) {
+      await _storage.delete(key: '$_kModuleWdavPrefix$module');
+    } else {
+      await _storage.write(
+        key: '$_kModuleWdavPrefix$module',
+        value: accountId,
       );
-    } catch (_) {
-      return null;
     }
   }
 
-  static Future<void> saveLoanSyncBinding(LoanSyncBinding binding) async {
-    await _storage.write(
-      key: _kLoanBinding,
-      value: jsonEncode(binding.toJson()),
-    );
-  }
-
-  static Future<void> clearLoanSyncBinding() async {
-    await _storage.delete(key: _kLoanBinding);
+  /// 解析某个模块选用的 WebDAV 账号：优先该模块选中的服务，
+  /// 否则默认用第一个有效账号；没有可用账号时返回 null。
+  static Future<WebDavAccount?> pickModuleWebDavAccount(String module) async {
+    final accounts = await readWebDavAccounts();
+    final valid = accounts.where((a) => a.isValid).toList();
+    if (valid.isEmpty) return null;
+    final chosen = await readModuleWebDavAccountId(module);
+    if (chosen != null && chosen.isNotEmpty) {
+      for (final a in valid) {
+        if (a.id == chosen) return a;
+      }
+    }
+    return valid.first;
   }
 
   // ============ 模块同步绑定（目前仅密码库）============

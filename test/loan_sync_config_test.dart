@@ -9,7 +9,9 @@ import 'package:ranzhi_app/features/loan_ledger/data/loan_store.dart';
 import 'package:ranzhi_app/features/loan_ledger/data/loan_sync.dart';
 import 'package:ranzhi_app/features/loan_ledger/ui/loan_sync_page.dart';
 import 'package:ranzhi_app/features/loan_ledger/ui/loan_widgets.dart';
+import 'package:ranzhi_app/features/moments/data/moments_sync.dart';
 import 'package:ranzhi_app/features/sync/data/webdav_account.dart';
+import 'package:ranzhi_app/features/travel_guides/data/guide_sync.dart';
 import 'package:ranzhi_app/shared/theme.dart';
 import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
@@ -77,30 +79,43 @@ void main() {
   setUpAll(() => HttpOverrides.global = _FakeHttpOverrides());
   tearDownAll(() => HttpOverrides.global = null);
 
-  group('WebDAV 账号选择（与时光记一致，复用全局配置）', () {
-    testWidgets('无账号时为空，选中服务优先，其次密码库绑定，最后第一个', (tester) async {
+  group('WebDAV 账号选择（三模块统一：默认第一个，可选不同服务）', () {
+    testWidgets('无账号为空；默认第一个；各模块选择互不干扰；删除后回退第一个',
+        (tester) async {
       _mockSecureStorage(tester);
       expect(await LoanSyncService.pickAccount(), isNull);
 
       await SecureStore.saveWebDavAccounts([_accA, _accB]);
-      // 未做任何选择：与时光记一致，默认取第一个有效账号。
+      // 未做任何选择：三个模块都默认取第一个有效账号。
       expect((await LoanSyncService.pickAccount())?.id, 'dav-a');
+      expect((await MomentsSyncService.pickAccount())?.id, 'dav-a');
+      expect((await GuideSyncService.pickAccount())?.id, 'dav-a');
 
-      // 密码库绑定影响默认选择。
-      await SecureStore.saveVaultSyncBinding(
-        const VaultSyncBinding(accountId: 'dav-b'),
+      // 借还账本选了第二个，另两个模块不受影响。
+      await SecureStore.saveModuleWebDavAccountId(
+        LoanSyncService.moduleKey,
+        'dav-b',
       );
       expect((await LoanSyncService.pickAccount())?.id, 'dav-b');
+      expect((await MomentsSyncService.pickAccount())?.id, 'dav-a');
+      expect((await GuideSyncService.pickAccount())?.id, 'dav-a');
 
-      // 借还账本自己选的服务优先级最高。
-      await SecureStore.saveLoanSyncBinding(
-        const LoanSyncBinding(accountId: 'dav-a', enabled: true),
+      // 时光记也选第二个，行迹攻略仍默认第一个。
+      await SecureStore.saveModuleWebDavAccountId(
+        MomentsSyncService.moduleKey,
+        'dav-b',
       );
-      expect((await LoanSyncService.pickAccount())?.id, 'dav-a');
+      expect((await MomentsSyncService.pickAccount())?.id, 'dav-b');
+      expect((await GuideSyncService.pickAccount())?.id, 'dav-a');
 
-      // 选中的服务被删除后，回退到密码库绑定。
-      await SecureStore.deleteWebDavAccount('dav-a');
-      expect((await LoanSyncService.pickAccount())?.id, 'dav-b');
+      // 选中的服务被删除后，回退到第一个有效账号。
+      await SecureStore.deleteWebDavAccount('dav-b');
+      expect((await LoanSyncService.pickAccount())?.id, 'dav-a');
+      expect((await MomentsSyncService.pickAccount())?.id, 'dav-a');
+      expect(
+        await SecureStore.readModuleWebDavAccountId(LoanSyncService.moduleKey),
+        isNull,
+      );
     });
 
     test('切换服务不沿用旧服务的同步基线', () async {
@@ -130,7 +145,7 @@ void main() {
       svcB.close();
     });
 
-    testWidgets('云端备份页展示立即备份与从云端恢复，无启用开关', (tester) async {
+    testWidgets('云端备份页展示备份/恢复与 Wi-Fi 自动备份开关，无管理账号', (tester) async {
       _mockSecureStorage(tester);
       final dir = await tester.runAsync(
         () => Directory.systemTemp.createTemp('loan_sync_page_'),
@@ -162,7 +177,8 @@ void main() {
       expect(find.text('云端备份'), findsOneWidget);
       expect(find.text('立即备份到云端'), findsOneWidget);
       expect(find.text('从云端恢复（补齐缺失）'), findsOneWidget);
-      expect(find.byType(Switch), findsNothing);
+      expect(find.text('Wi-Fi 下自动备份'), findsOneWidget);
+      expect(find.text('管理账号'), findsNothing);
       expect(find.text('启用借还账本同步'), findsNothing);
       // 有多个服务时出现服务选择下拉。
       expect(find.byType(RzSelectField<String>), findsOneWidget);
@@ -171,7 +187,10 @@ void main() {
       await settle();
       await tester.tap(find.text('家里 NAS').last);
       await settle();
-      expect((await SecureStore.readLoanSyncBinding())?.accountId, 'dav-b');
+      expect(
+        await SecureStore.readModuleWebDavAccountId(LoanSyncService.moduleKey),
+        'dav-b',
+      );
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
@@ -212,6 +231,45 @@ void main() {
       expect(enabledBg.color, isNot(AppTheme.surfaceAlt));
       expect(disabledBg.color, AppTheme.surfaceAlt);
       expect(enabledBg.color, isNot(disabledBg.color));
+    });
+
+    test('Wi-Fi 自动备份开关持久化', () async {
+      final dir = await Directory.systemTemp.createTemp('loan_autobackup_');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = await LoanStore.forDirectory(dir);
+      expect(store.autoBackup, isFalse);
+      await store.setAutoBackup(true);
+      expect(store.autoBackup, isTrue);
+      final reloaded = await LoanStore.forDirectory(dir);
+      expect(reloaded.autoBackup, isTrue);
+      await reloaded.setAutoBackup(false);
+      expect(reloaded.autoBackup, isFalse);
+    });
+
+    testWidgets('主按钮可点态为纯白字，禁用态为灰底灰字', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                const LoanPrimaryButton(label: '禁用的借款按钮'),
+                LoanPrimaryButton(label: '保存借款', onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+      Text enabled = tester.widget<Text>(find.text('保存借款'));
+      Text disabled = tester.widget<Text>(find.text('禁用的借款按钮'));
+      expect(enabled.style?.color, Colors.white);
+      expect(disabled.style?.color, AppTheme.faint);
+      final box = tester.widget<DecoratedBox>(
+        find.ancestor(
+          of: find.text('禁用的借款按钮'),
+          matching: find.byType(DecoratedBox),
+        ).first,
+      );
+      expect((box.decoration as BoxDecoration).color, AppTheme.surfaceAlt);
     });
   });
 }

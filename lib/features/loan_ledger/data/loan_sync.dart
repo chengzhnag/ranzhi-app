@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../../core/storage/secure_store.dart';
+import '../../moments/data/moments_native.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/data/webdav_client.dart';
 import 'loan_models.dart';
@@ -131,31 +132,12 @@ class LoanSyncService {
     );
   }
 
-  /// 选用的全局账号：
-  /// 1) 优先用户在借还账本同步页选中的服务；
-  /// 2) 否则与时光记一致，优先密码库正在绑定的那个；
-  /// 3) 最后回退到列表里的第一个有效账号。
-  /// 账号本身都在外层「设置 → WebDAV 服务器」里自己配置。
-  static Future<WebDavAccount?> pickAccount() async {
-    final accounts = await SecureStore.readWebDavAccounts();
-    if (accounts.isEmpty) return null;
-    final loan = await SecureStore.readLoanSyncBinding();
-    if (loan != null && loan.accountId.isNotEmpty) {
-      for (final a in accounts) {
-        if (a.id == loan.accountId && a.isValid) return a;
-      }
-    }
-    final binding = await SecureStore.readVaultSyncBinding();
-    if (binding != null) {
-      for (final a in accounts) {
-        if (a.id == binding.accountId && a.isValid) return a;
-      }
-    }
-    for (final a in accounts) {
-      if (a.isValid) return a;
-    }
-    return null;
-  }
+  static const String moduleKey = 'loan_ledger';
+
+  /// 选用的全局账号：与时光记、行迹攻略共用同一套规则——
+  /// 优先本模块选中的服务，否则默认用外层配置里的第一个有效账号。
+  static Future<WebDavAccount?> pickAccount() =>
+      SecureStore.pickModuleWebDavAccount(moduleKey);
 
   static String remoteDirFor(WebDavAccount account) =>
       joinRemotePath([account.basePath, LoanStore.remoteDir]);
@@ -314,6 +296,99 @@ class LoanSyncService {
       );
     } catch (e) {
       return LoanSyncResult.fail('恢复失败：${describeError(e)}');
+    }
+  }
+
+  // ── Wi-Fi 下自动备份（与时光记、行迹攻略同一套机制）────────────────
+
+  static const String _pendingFileName = 'loan_auto_pending.json';
+  static bool _autoRunning = false;
+  static bool _autoPending = false;
+
+  static Future<bool> _readAutoPending(String rootPath) async {
+    try {
+      final f = File(p.join(rootPath, _pendingFileName));
+      if (!await f.exists()) return false;
+      final decoded = jsonDecode(await f.readAsString());
+      return decoded is Map && decoded['pending'] == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> _writeAutoPending(String rootPath, bool pending) async {
+    try {
+      final f = File(p.join(rootPath, _pendingFileName));
+      if (!pending) {
+        if (await f.exists()) await f.delete();
+        return;
+      }
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(jsonEncode({'pending': true}), flush: true);
+      await tmp.rename(f.path);
+    } catch (_) {
+      // 标记写失败最多导致下次修改时才备份，不影响本机数据。
+    }
+  }
+
+  /// 自动备份：开关打开、连着 Wi-Fi、有账号时静默执行一次增量备份。
+  /// 任何条件不满足或出错都直接跳过，不打扰用户，也不影响本机保存。
+  static Future<void> autoBackupIfEnabled() async {
+    final store = await LoanStore.ensureInitialized();
+    if (!store.autoBackup) {
+      await _writeAutoPending(store.rootDir.path, false);
+      return;
+    }
+    if (_autoRunning) {
+      _autoPending = true;
+      return;
+    }
+    _autoRunning = true;
+    try {
+      while (true) {
+        _autoPending = false;
+        if (!store.autoBackup) {
+          await _writeAutoPending(store.rootDir.path, false);
+          break;
+        }
+        var wifi = false;
+        try {
+          wifi = await MomentsNative.isOnWifi();
+        } catch (_) {
+          wifi = false;
+        }
+        final account = await pickAccount();
+        if (!wifi || account == null) {
+          await _writeAutoPending(store.rootDir.path, true);
+          break;
+        }
+        final service = LoanSyncService(store: store, account: account);
+        try {
+          final result = await service.backup();
+          await _writeAutoPending(store.rootDir.path, !result.success);
+        } finally {
+          service.close();
+        }
+        if (!_autoPending) break;
+      }
+    } finally {
+      _autoRunning = false;
+    }
+    if (_autoPending && store.autoBackup) {
+      _autoPending = false;
+      await autoBackupIfEnabled();
+    }
+  }
+
+  /// 有暂挂的自动备份时再尝试一次（App 回到前台、网络变化、启动时调用）。
+  static Future<void> autoBackupOnOpportunity() async {
+    try {
+      final store = await LoanStore.ensureInitialized();
+      if (!store.autoBackup) return;
+      if (!await _readAutoPending(store.rootDir.path)) return;
+      await autoBackupIfEnabled();
+    } catch (_) {
+      // 机会性补跑失败保持静默。
     }
   }
 

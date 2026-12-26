@@ -4,7 +4,6 @@ import '../../../core/storage/secure_store.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../../sync/data/webdav_account.dart';
-import '../../sync/ui/sync_settings_page.dart';
 import '../../sync/ui/webdav_edit_page.dart';
 import '../data/loan_store.dart';
 import '../data/loan_sync.dart';
@@ -71,13 +70,26 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
         '${two(t.hour)}:${two(t.minute)}';
   }
 
-  /// 选择某个全局服务（仅记住偏好，不设开关；账号都在外层添加）。
+  /// 选择某个全局服务（仅记住偏好；账号都在外层添加）。
   Future<void> _onSelectService(String? id) async {
     if (id == null || _busy != null) return;
-    await SecureStore.saveLoanSyncBinding(
-      LoanSyncBinding(accountId: id, enabled: true),
+    await SecureStore.saveModuleWebDavAccountId(
+      LoanSyncService.moduleKey,
+      id,
     );
     await _load(keepResult: true);
+  }
+
+  Future<void> _setAutoBackup(bool enabled) async {
+    if (_busy != null) return;
+    await widget.store.setAutoBackup(enabled);
+    if (!mounted) return;
+    if (enabled) {
+      _showResult('已开启自动备份：连着 Wi-Fi 时，账本有改动会自动备份一次', true);
+      LoanSyncService.autoBackupIfEnabled();
+    } else {
+      _showResult('已关闭自动备份，仍可随时手动备份', true);
+    }
   }
 
   void _showResult(String text, bool ok) {
@@ -153,13 +165,6 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
     await _load();
   }
 
-  Future<void> _openWebDavSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const VaultSyncSettingsPage()),
-    );
-    await _load();
-  }
-
   @override
   Widget build(BuildContext context) {
     final account = _info.account;
@@ -190,7 +195,7 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
               children: [
                 const RzSectionTitle(
                   title: 'WebDAV 服务器',
-                  subtitle: '复用外层「设置 → WebDAV 服务器」里自己配置的账号，可选不同服务',
+                  subtitle: '复用外层「设置 → WebDAV 服务器」里自己配置的账号，默认用第一个，可切换',
                 ),
                 if (account == null)
                   RzSheet(
@@ -300,15 +305,6 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
                                 ],
                               ),
                             ),
-                            if (_accounts.isNotEmpty)
-                              TextButton(
-                                onPressed: _busy == null ? _openWebDavSettings : null,
-                                child: Text(
-                                  '管理账号',
-                                  style: TextStyle(
-                                      fontSize: 11.5, color: AppTheme.primary),
-                                ),
-                              ),
                           ],
                         ),
                         if (_accounts.length > 1) ...[
@@ -358,6 +354,54 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
                         icon: Icons.history_rounded,
                         label: '上次备份',
                         value: _fmtTime(_info.lastTime),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const RzSectionTitle(
+                  title: '自动备份',
+                  subtitle: '只在本机连着 Wi-Fi 时执行，不消耗移动数据',
+                ),
+                RzSheet(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+                  child: Row(
+                    children: [
+                      RzIconBadge(
+                        icon: Icons.wifi_rounded,
+                        size: 36,
+                        color: AppTheme.primary,
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Wi-Fi 下自动备份',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppTheme.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '每次新增、修改或删除记录后，自动增量备份一次；失败不影响本机使用',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.45,
+                                color: AppTheme.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: widget.store.autoBackup,
+                        onChanged: (_busy == null && account != null)
+                            ? _setAutoBackup
+                            : null,
                       ),
                     ],
                   ),

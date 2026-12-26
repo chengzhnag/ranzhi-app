@@ -160,11 +160,13 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
       eyebrow: 'LOAN LEDGER',
       caption: '记清每一笔借出与借入，凭证随行',
       actions: [
-        RzHeaderButton(
-          icon: Icons.cloud_sync_outlined,
-          tooltip: 'WebDAV 云端备份',
-          color: AppTheme.primary,
-          onTap: _openSync,
+        Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: RzHeaderButton(
+            icon: Icons.cloud_outlined,
+            tooltip: 'WebDAV 备份',
+            onTap: _openSync,
+          ),
         ),
         const SizedBox(width: 8),
         RzHeaderButton(
@@ -190,7 +192,7 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
               TextButton.icon(
                 onPressed: _openSync,
                 icon: Icon(
-                  Icons.cloud_sync_outlined,
+                  Icons.cloud_outlined,
                   size: 14,
                   color: AppTheme.primary,
                 ),
@@ -231,7 +233,7 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _openNewRecord,
         backgroundColor: AppTheme.primary,
-        foregroundColor: AppTheme.onDarkAccent,
+        foregroundColor: Colors.white,
         icon: const Icon(Icons.add_rounded),
         label: const Text('记一笔'),
       ),

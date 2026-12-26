@@ -24,14 +24,18 @@ class LoanPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final disabled = onPressed == null && !loading;
     return SizedBox(
       width: double.infinity,
       height: 44,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: [AppTheme.brandStart, AppTheme.brandEnd],
-          ),
+          gradient: disabled
+              ? null
+              : LinearGradient(
+                  colors: [AppTheme.brandStart, AppTheme.brandEnd],
+                ),
+          color: disabled ? AppTheme.surfaceAlt : null,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Material(
@@ -41,12 +45,12 @@ class LoanPrimaryButton extends StatelessWidget {
             onTap: loading ? null : onPressed,
             child: Center(
               child: loading
-                  ? SizedBox(
+                  ? const SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: AppTheme.onDarkAccent,
+                        color: Colors.white,
                       ),
                     )
                   : Text(
@@ -54,7 +58,7 @@ class LoanPrimaryButton extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.onDarkAccent,
+                        color: disabled ? AppTheme.faint : Colors.white,
                       ),
                     ),
             ),

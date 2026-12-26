@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -33,6 +34,9 @@ class LoanStore extends ChangeNotifier {
     return _instance!;
   }
 
+  /// 尚未初始化时返回 null，供首页等只做展示的场景安全读取。
+  static LoanStore? get instanceOrNull => _instance;
+
   /// 供测试注入自定义目录。
   static Future<LoanStore> forDirectory(Directory dir) async {
     final store = LoanStore._(dir: dir);
@@ -53,11 +57,18 @@ class LoanStore extends ChangeNotifier {
   final Directory _dir;
   LoanLedger _ledger = const LoanLedger();
   bool _loaded = false;
+  bool _autoBackup = false;
+
+  /// 本地数据变化后的自动备份回调（main 里接线到 LoanSyncService）。
+  Future<void> Function()? onLocalMutation;
 
   bool get loaded => _loaded;
+  bool get autoBackup => _autoBackup;
   LoanLedger get ledger => _ledger;
   List<LoanPerson> get persons => _ledger.persons;
   List<LoanRecord> get records => _ledger.records;
+
+  File get settingsFile => File(p.join(_dir.path, 'loan_settings.json'));
 
   Directory get rootDir => _dir;
   Directory get attachmentsDir => Directory(p.join(_dir.path, 'attachments'));
@@ -82,8 +93,48 @@ class LoanStore extends ChangeNotifier {
       // 清单损坏时不要崩溃，按空账本处理，下次保存会覆盖。
       _ledger = const LoanLedger();
     }
+    try {
+      if (await settingsFile.exists()) {
+        final decoded = jsonDecode(await settingsFile.readAsString());
+        if (decoded is Map) _autoBackup = decoded['autoBackup'] == true;
+      }
+    } catch (_) {
+      _autoBackup = false;
+    }
     _loaded = true;
     notifyListeners();
+  }
+
+  Future<void> _persistSettings() async {
+    try {
+      final tmp = File('${settingsFile.path}.tmp');
+      await tmp.writeAsString(
+        jsonEncode({'autoBackup': _autoBackup}),
+        flush: true,
+      );
+      await tmp.rename(settingsFile.path);
+    } catch (_) {
+      // 设置保存失败不影响主流程。
+    }
+  }
+
+  Future<void> setAutoBackup(bool enabled) async {
+    if (enabled == _autoBackup) return;
+    _autoBackup = enabled;
+    await _persistSettings();
+    notifyListeners();
+  }
+
+  void _fireLocalMutation() {
+    final cb = onLocalMutation;
+    if (cb == null) return;
+    Future<void>(() async {
+      try {
+        await cb();
+      } catch (_) {
+        // 自动备份失败不影响本机保存。
+      }
+    });
   }
 
   Future<void> _persist() async {
@@ -96,6 +147,7 @@ class LoanStore extends ChangeNotifier {
     }
     await tmp.rename(ledgerFile.path);
     notifyListeners();
+    _fireLocalMutation();
   }
 
   /// 用一份外部账本整体替换本地（WebDAV 下载后调用）。

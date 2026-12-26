@@ -8,6 +8,9 @@ import 'core/storage/secure_store.dart';
 import 'core/utils/error_reporter.dart';
 import 'features/cast/data/cast_native.dart';
 import 'features/file_share/data/file_share_native.dart';
+import 'features/loan_ledger/data/loan_auto_backup_watcher.dart';
+import 'features/loan_ledger/data/loan_store.dart';
+import 'features/loan_ledger/data/loan_sync.dart';
 import 'features/score_board/data/score_native.dart';
 import 'features/moments/data/moments_store.dart';
 import 'features/moments/data/moments_sync.dart';
@@ -64,6 +67,10 @@ void main() {
     TravelGuideStore.instance.onLocalMutation =
         GuideSyncService.autoBackupIfEnabled;
 
+    // 借还账本：本地数据变化后触发「Wi-Fi 下自动备份」检查（未开启时直接跳过）。
+    await LoanStore.ensureInitialized();
+    LoanStore.instance.onLocalMutation = LoanSyncService.autoBackupIfEnabled;
+
     // 时光记：点拍照提醒通知时，启动后跳到对应主题页（冷启动取暂存 id，热启动听事件）。
     MomentsNotificationRouter.start();
 
@@ -72,6 +79,9 @@ void main() {
 
     // 行迹攻略：同样补跑暂挂的自动备份。
     GuideAutoBackupWatcher.start();
+
+    // 借还账本：同样补跑暂挂的自动备份。
+    LoanAutoBackupWatcher.start();
 
     // 投屏排播：注册原生回调（通知栏「停止投屏」按钮）。
     CastNative.installHandler();

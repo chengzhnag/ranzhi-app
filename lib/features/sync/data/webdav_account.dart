@@ -91,31 +91,6 @@ class VaultSyncBinding {
   }
 }
 
-/// 借还账本模块的服务选择偏好：记住用户在多个全局 WebDAV 服务里选中的那个。
-/// 不是开关（账号都在外层「设置 → WebDAV 服务器」里自己配置），
-/// 与密码库绑定相互独立，互不干扰。
-class LoanSyncBinding {
-  final String accountId;
-  final bool enabled;
-
-  const LoanSyncBinding({
-    required this.accountId,
-    this.enabled = true,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'accountId': accountId,
-        'enabled': enabled,
-      };
-
-  factory LoanSyncBinding.fromJson(Map<String, dynamic> json) {
-    return LoanSyncBinding(
-      accountId: (json['accountId'] ?? '').toString(),
-      enabled: json['enabled'] == true || json['enabled'] == '1',
-    );
-  }
-}
-
 /// 解析后的密码库同步配置（账号 + 完整远程路径 + 自动同步开关）。
 class VaultSyncResolved {
   final WebDavAccount account;

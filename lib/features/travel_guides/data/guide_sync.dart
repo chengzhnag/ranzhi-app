@@ -93,18 +93,11 @@ class GuideSyncService {
     return completer.future;
   }
 
-  /// 选用的账号：优先密码库正在绑定的那个，否则用列表里的第一个。
-  static Future<WebDavAccount?> pickAccount() async {
-    final accounts = await SecureStore.readWebDavAccounts();
-    if (accounts.isEmpty) return null;
-    final binding = await SecureStore.readVaultSyncBinding();
-    if (binding != null) {
-      for (final a in accounts) {
-        if (a.id == binding.accountId) return a;
-      }
-    }
-    return accounts.first;
-  }
+  static const String moduleKey = 'guides';
+
+  /// 选用的账号：优先本模块选中的服务，否则默认用外层配置的第一个有效账号。
+  static Future<WebDavAccount?> pickAccount() =>
+      SecureStore.pickModuleWebDavAccount(moduleKey);
 
   static String remoteDirFor(WebDavAccount account) =>
       joinRemotePath([account.basePath, 'ranzhi', 'guides']);

@@ -11,6 +11,7 @@ import '../../moments/data/moments_store.dart';
 import '../../moments/ui/moments_home_page.dart';
 import '../../moments_cloud/ui/moments_cloud_home_page.dart';
 import '../../dida_diary/ui/dida_diary_home_page.dart';
+import '../../loan_ledger/data/loan_models.dart';
 import '../../loan_ledger/data/loan_store.dart';
 import '../../loan_ledger/ui/loan_ledger_home_page.dart';
 import '../../travel_guides/data/guide_store.dart';
@@ -58,6 +59,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _maybeAutoSync();
     _loadMoments();
     _loadGuides();
+    _loadLoanLedger();
     _loadCast();
     _orderStore.ensureLoaded().then((_) {
       if (mounted) setState(() {});
@@ -230,6 +232,15 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       if (mounted) setState(() {});
     } catch (_) {
       // 旅游攻略数据加载失败不影响首页其他模块。
+    }
+  }
+
+  Future<void> _loadLoanLedger() async {
+    try {
+      await LoanStore.ensureInitialized();
+      if (mounted) setState(() {});
+    } catch (_) {
+      // 借还账本数据加载失败不影响首页其他模块。
     }
   }
 
@@ -817,14 +828,17 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
 
   /// 借还账本：第 10 个模块，按人记录借出/借入与凭证，支持 WebDAV 同步。
   Widget _buildLoanLedgerTile({required String index}) {
+    final store = LoanStore.instanceOrNull;
+    final unpaid =
+        store != null && store.loaded ? formatLoanAmount(store.summary.unpaidNet) : '¥0';
     return _buildTile(
       accent: AppTheme.chartPalette[1],
       icon: Icons.account_balance_wallet_outlined,
       index: index,
       title: '借还账本',
       subtitle: '谁欠我多少，一清二楚',
-      statValue: '¥',
-      statUnit: 'WebDAV 同步',
+      statValue: unpaid,
+      statUnit: '未结清净额',
       onTap: _openLoanLedger,
     );
   }

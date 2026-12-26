@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/storage/secure_store.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
+import '../../sync/data/webdav_account.dart';
 import '../data/moments_store.dart';
 import '../data/moments_sync.dart';
 
@@ -16,6 +18,7 @@ class MomentsSyncPage extends StatefulWidget {
 
 class _MomentsSyncPageState extends State<MomentsSyncPage> {
   final MomentsStore _store = MomentsStore.instance;
+  List<WebDavAccount> _accounts = [];
   bool _ready = false;
   String? _busy; // 'backup' | 'restore'
   MomentsSyncInfo? _info;
@@ -51,8 +54,12 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
     try {
       await _store.ensureLoaded();
       final info = await MomentsSyncService.loadInfo();
+      final accounts = (await SecureStore.readWebDavAccounts())
+          .where((a) => a.isValid)
+          .toList();
       if (!mounted) return;
       setState(() {
+        _accounts = accounts;
         _info = info;
         _ready = true;
         if (!keepResult) {
@@ -137,6 +144,15 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
     });
   }
 
+  Future<void> _onSelectService(String? id) async {
+    if (id == null || _busy != null) return;
+    await SecureStore.saveModuleWebDavAccountId(
+      MomentsSyncService.moduleKey,
+      id,
+    );
+    await _loadInfo(keepResult: true);
+  }
+
   Future<void> _restore() async {
     if (_busy != null) return;
     setState(() {
@@ -201,7 +217,7 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
               children: [
                 const RzSectionTitle(
                   title: 'WebDAV 服务器',
-                  subtitle: '复用外层「设置 → WebDAV 服务器」里的账号，优先用密码库绑定的那个',
+                  subtitle: '复用外层「设置 → WebDAV 服务器」里自己配置的账号，默认用第一个，可切换',
                 ),
                 if (account == null)
                   RzSheet(
@@ -302,6 +318,19 @@ class _MomentsSyncPageState extends State<MomentsSyncPage> {
                             ],
                           ),
                         ),
+                        if (_accounts.length > 1) ...[
+                          const SizedBox(height: 12),
+                          RzSelectField<String>(
+                            value: account.id,
+                            options: _accounts
+                                .map((a) => RzSelectOption<String>(
+                                    a.id, a.displayName))
+                                .toList(),
+                            onChanged: _busy == null ? _onSelectService : null,
+                            label: '选择 WebDAV 服务',
+                            icon: Icons.dns_outlined,
+                          ),
+                        ],
                       ],
                     ),
                   ),
