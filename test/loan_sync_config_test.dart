@@ -271,5 +271,62 @@ void main() {
       );
       expect((box.decoration as BoxDecoration).color, AppTheme.surfaceAlt);
     });
+
+    testWidgets('主按钮支持图标与自定义高度，次级按钮支持通栏', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: const [
+                LoanPrimaryButton(
+                  label: '立即备份到云端',
+                  icon: Icons.cloud_upload_outlined,
+                  height: 48,
+                  onPressed: null,
+                ),
+                LoanSecondaryButton(
+                  label: '从云端恢复（补齐缺失）',
+                  icon: Icons.cloud_download_outlined,
+                  height: 46,
+                  fullWidth: true,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      expect(find.byIcon(Icons.cloud_upload_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.cloud_download_outlined), findsOneWidget);
+      final primaryBox = tester.widget<DecoratedBox>(
+        find.ancestor(
+          of: find.text('立即备份到云端'),
+          matching: find.byType(DecoratedBox),
+        ).first,
+      );
+      expect(
+        tester.widget<SizedBox>(
+          find.ancestor(
+            of: find.text('立即备份到云端'),
+            matching: find.byType(SizedBox),
+          ).first,
+        ).height,
+        48,
+      );
+      expect(primaryBox.decoration, isA<BoxDecoration>());
+      final secondarySized = tester.widget<SizedBox>(
+        find.ancestor(
+          of: find.text('从云端恢复（补齐缺失）'),
+          matching: find.byType(SizedBox),
+        ).first,
+      );
+      expect(secondarySized.height, 46);
+      expect(secondarySized.width, double.infinity);
+    });
+
+    test('往来人头像按姓名稳定配色，不同人可区分', () {
+      expect(LoanAvatar.toneFor('张三'), LoanAvatar.toneFor('张三'));
+      expect(LoanAvatar.toneFor('张三'), isNot(LoanAvatar.toneFor('妈妈')));
+      expect(LoanAvatar.toneFor(''), isNotNull);
+    });
   });
 }

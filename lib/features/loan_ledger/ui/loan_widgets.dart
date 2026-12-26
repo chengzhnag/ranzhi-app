@@ -9,17 +9,21 @@ import '../data/loan_models.dart';
 
 /// 借还账本通用组件：保持与 App 其它模块同一套视觉语言。
 
-/// 主操作按钮（44 高、主题渐变、自带 loading）。
+/// 主操作按钮（主题渐变、纯白字、自带 loading 与可选图标）。
 class LoanPrimaryButton extends StatelessWidget {
   final String label;
+  final IconData? icon;
   final bool loading;
   final VoidCallback? onPressed;
+  final double height;
 
   const LoanPrimaryButton({
     Key? key,
     required this.label,
+    this.icon,
     this.loading = false,
     this.onPressed,
+    this.height = 44,
   }) : super(key: key);
 
   @override
@@ -27,7 +31,7 @@ class LoanPrimaryButton extends StatelessWidget {
     final disabled = onPressed == null && !loading;
     return SizedBox(
       width: double.infinity,
-      height: 44,
+      height: height,
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: disabled
@@ -44,23 +48,34 @@ class LoanPrimaryButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             onTap: loading ? null : onPressed,
             child: Center(
-              child: loading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (loading) ...[
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
                         color: Colors.white,
                       ),
-                    )
-                  : Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: disabled ? AppTheme.faint : Colors.white,
-                      ),
                     ),
+                    const SizedBox(width: 8),
+                  ] else if (icon != null) ...[
+                    Icon(icon, size: 18, color: Colors.white),
+                    const SizedBox(width: 8),
+                  ],
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: disabled ? AppTheme.faint : Colors.white,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -77,6 +92,8 @@ class LoanSecondaryButton extends StatelessWidget {
   final bool loading;
   final VoidCallback? onPressed;
   final Color? color;
+  final double height;
+  final bool fullWidth;
 
   const LoanSecondaryButton({
     Key? key,
@@ -85,6 +102,8 @@ class LoanSecondaryButton extends StatelessWidget {
     this.loading = false,
     this.onPressed,
     this.color,
+    this.height = 42,
+    this.fullWidth = false,
   }) : super(key: key);
 
   @override
@@ -93,7 +112,8 @@ class LoanSecondaryButton extends StatelessWidget {
     final tone = disabled ? AppTheme.faint : (color ?? AppTheme.primary);
     final bg = disabled ? AppTheme.surfaceAlt : tone.withOpacity(0.09);
     return SizedBox(
-      height: 42,
+      width: fullWidth ? double.infinity : null,
+      height: height,
       child: Material(
         color: bg,
         borderRadius: BorderRadius.circular(11),
@@ -104,19 +124,21 @@ class LoanSecondaryButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(11),
-              border: Border.all(color: tone.withOpacity(disabled ? 0.18 : 0.42)),
+              border:
+                  Border.all(color: tone.withOpacity(disabled ? 0.18 : 0.42)),
             ),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize: fullWidth ? MainAxisSize.max : MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                if (loading)
+                if (loading) ...[
                   SizedBox(
                     width: 15,
                     height: 15,
                     child: CircularProgressIndicator(strokeWidth: 2, color: tone),
-                  )
-                else if (icon != null) ...[
+                  ),
+                  const SizedBox(width: 6),
+                ] else if (icon != null) ...[
                   Icon(icon, size: 16, color: tone),
                   const SizedBox(width: 6),
                 ],
@@ -167,17 +189,19 @@ class LoanTextField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.inkSoft,
+        if (label.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.inkSoft,
+              ),
             ),
           ),
-        ),
+        ],
         TextField(
           controller: controller,
           keyboardType: keyboardType,
@@ -214,6 +238,52 @@ class LoanTextField extends StatelessWidget {
   }
 }
 
+/// 往来人头像：按姓名稳定取色（浅底 + 同色系首字），多人一眼可分。
+class LoanAvatar extends StatelessWidget {
+  final String name;
+  final double size;
+
+  const LoanAvatar({
+    Key? key,
+    required this.name,
+    this.size = 40,
+  }) : super(key: key);
+
+  /// 用码点累加而非 hashCode，保证跨进程、跨重启配色稳定。
+  static Color toneFor(String name) {
+    final palette = AppTheme.palette.chartPalette;
+    var sum = 0;
+    for (final unit in name.codeUnits) {
+      sum += unit;
+    }
+    return palette[sum % palette.length];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = toneFor(name);
+    final initial = name.isEmpty ? '?' : name.substring(0, 1);
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: tone.withOpacity(0.13),
+        borderRadius: BorderRadius.circular(size * 0.3),
+        border: Border.all(color: tone.withOpacity(0.2)),
+      ),
+      child: Text(
+        initial,
+        style: TextStyle(
+          fontSize: size * 0.4,
+          fontWeight: FontWeight.w700,
+          color: tone,
+        ),
+      ),
+    );
+  }
+}
+
 /// 方向标签：借出用主色浅底、借入用琥珀浅底，一眼区分钱往哪边走。
 class LoanDirectionTag extends StatelessWidget {
   final LoanDirection direction;
@@ -230,6 +300,7 @@ class LoanDirectionTag extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.18)),
       ),
       child: Text(
         direction.label,
@@ -259,6 +330,7 @@ class LoanStatusTag extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: color.withOpacity(0.18)),
       ),
       child: Text(
         status.label,

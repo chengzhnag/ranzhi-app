@@ -307,11 +307,10 @@ class _LoanRecordEditorPageState extends State<LoanRecordEditorPage> {
                   ),
                   const SizedBox(height: 7),
                   people.isEmpty
-                      ? OutlinedButton.icon(
+                      ? LoanSecondaryButton(
+                          icon: Icons.person_add_alt_1_rounded,
+                          label: '新增一个人',
                           onPressed: _addPersonQuick,
-                          icon: const Icon(Icons.person_add_alt_1_rounded,
-                              size: 16),
-                          label: const Text('新增一个人'),
                         )
                       : Row(
                           children: [
@@ -328,19 +327,25 @@ class _LoanRecordEditorPageState extends State<LoanRecordEditorPage> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: OutlinedButton(
-                                onPressed: _addPersonQuick,
-                                style: OutlinedButton.styleFrom(
-                                  padding: EdgeInsets.zero,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                            Material(
+                              color: AppTheme.primaryWash,
+                              borderRadius: BorderRadius.circular(11),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(11),
+                                onTap: _addPersonQuick,
+                                child: Container(
+                                  width: 42,
+                                  height: 42,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(11),
+                                    border: Border.all(
+                                      color: AppTheme.primary.withOpacity(0.42),
+                                    ),
                                   ),
+                                  child: Icon(Icons.add_rounded,
+                                      size: 19, color: AppTheme.primary),
                                 ),
-                                child: Icon(Icons.add_rounded,
-                                    size: 18, color: AppTheme.primary),
                               ),
                             ),
                           ],

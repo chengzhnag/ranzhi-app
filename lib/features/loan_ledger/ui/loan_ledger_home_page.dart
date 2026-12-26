@@ -246,90 +246,119 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
     final net = s.unpaidNet;
     final hasDebt = s.hasUnpaidDebt;
     final headline = s.unpaidHeadline;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [AppTheme.brandStart, AppTheme.brandEnd],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(16),
+      child: Stack(
         children: [
-          Row(
-            children: [
-              Icon(Icons.account_balance_wallet_outlined,
-                  size: 15, color: AppTheme.onDarkAccent),
-              const SizedBox(width: 6),
-              Text(
-                '未结清净额',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppTheme.onDarkAccent.withOpacity(0.85),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [AppTheme.brandStart, AppTheme.brandEnd],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
               ),
-              const Spacer(),
-              if (s.unpaidCount > 0)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.16),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '${s.unpaidCount} 笔未还',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppTheme.onDarkAccent,
+            ),
+          ),
+          // 右上角柔光晕：给主卡一点层次，避免纯渐变显得平。
+          Positioned(
+            right: -38,
+            top: -52,
+            child: Container(
+              width: 156,
+              height: 156,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    Colors.white.withOpacity(0.18),
+                    Colors.white.withOpacity(0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.account_balance_wallet_outlined,
+                        size: 15, color: AppTheme.onDarkAccent),
+                    const SizedBox(width: 6),
+                    Text(
+                      '未结清净额',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.onDarkAccent.withOpacity(0.85),
+                      ),
                     ),
+                    const Spacer(),
+                    if (s.unpaidCount > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.16),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${s.unpaidCount} 笔未还',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.onDarkAccent,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  hasDebt ? formatLoanAmount(net) : '¥0',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: AppTheme.mono,
+                    fontFeatures: AppTheme.tabular,
+                    fontSize: 27,
+                    fontWeight: FontWeight.w700,
+                    height: 1.15,
+                    color: Colors.white,
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            hasDebt ? formatLoanAmount(net) : '¥0',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              fontFamily: AppTheme.mono,
-              fontFeatures: AppTheme.tabular,
-              fontSize: 27,
-              fontWeight: FontWeight.w700,
-              height: 1.15,
-              color: Colors.white,
+                const SizedBox(height: 4),
+                Text(
+                  headline,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.onDarkAccent.withOpacity(0.9),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  height: 1,
+                  color: Colors.white.withOpacity(0.18),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _heroMini('待收回', formatLoanAmount(s.unpaidLent)),
+                    ),
+                    Expanded(
+                      child:
+                          _heroMini('待归还', formatLoanAmount(s.unpaidBorrowed)),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            headline,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppTheme.onDarkAccent.withOpacity(0.9),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Container(
-            height: 1,
-            color: Colors.white.withOpacity(0.18),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _heroMini('待收回', formatLoanAmount(s.unpaidLent)),
-              ),
-              Expanded(
-                child: _heroMini('待归还', formatLoanAmount(s.unpaidBorrowed)),
-              ),
-            ],
           ),
         ],
       ),
@@ -507,7 +536,7 @@ class _SummaryCard extends StatelessWidget {
             style: TextStyle(
               fontFamily: AppTheme.mono,
               fontFeatures: AppTheme.tabular,
-              fontSize: 14.5,
+              fontSize: 16,
               fontWeight: FontWeight.w700,
               color: tone,
             ),
@@ -549,23 +578,7 @@ class _PersonCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryWash,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  p.name.isEmpty ? '?' : p.name.substring(0, 1),
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.primary,
-                  ),
-                ),
-              ),
+              LoanAvatar(name: p.name),
               const SizedBox(width: 11),
               Expanded(
                 child: Column(

@@ -245,10 +245,10 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
                           onPressed: _busy == null ? _openAddWebDav : null,
                         ),
                         const SizedBox(height: 8),
-                        OutlinedButton.icon(
+                        LoanSecondaryButton(
+                          icon: Icons.refresh_rounded,
+                          label: '重新检测',
                           onPressed: _busy == null ? () => _load() : null,
-                          icon: const Icon(Icons.refresh_rounded, size: 17),
-                          label: const Text('重新检测'),
                         ),
                       ],
                     ),
@@ -411,32 +411,16 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
                   title: '备份与恢复',
                   subtitle: '凭证较多时上传会慢一些，请保持网络畅通',
                 ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
+                LoanPrimaryButton(
+                  icon: Icons.cloud_upload_outlined,
+                  label: _busy == 'backup'
+                      ? (_progressTotal > 0
+                          ? '正在备份 $_progressDone / $_progressTotal'
+                          : '正在连接云端…')
+                      : (_busy == 'restore' ? '请稍候…' : '立即备份到云端'),
+                  loading: _busy == 'backup',
+                  height: 48,
                   onPressed: (_busy != null || account == null) ? null : _backup,
-                  icon: _busy == 'backup'
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(Colors.white),
-                          ),
-                        )
-                      : const Icon(Icons.cloud_upload_outlined, size: 19),
-                  label: Text(
-                    _busy == 'backup'
-                        ? (_progressTotal > 0
-                            ? '正在备份 $_progressDone / $_progressTotal'
-                            : '正在连接云端…')
-                        : (_busy == 'restore' ? '请稍候…' : '立即备份到云端'),
-                  ),
                 ),
                 if (_busy == 'backup' && _progressTotal > 0) ...[
                   const SizedBox(height: 8),
@@ -449,32 +433,16 @@ class _LoanSyncPageState extends State<LoanSyncPage> {
                   ),
                 ],
                 const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(46),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
+                LoanSecondaryButton(
+                  icon: Icons.cloud_download_outlined,
+                  label: _busy == 'restore'
+                      ? '正在从云端恢复…'
+                      : '从云端恢复（补齐缺失）',
+                  loading: _busy == 'restore',
+                  height: 46,
+                  fullWidth: true,
                   onPressed:
                       (_busy != null || account == null) ? null : _restore,
-                  icon: _busy == 'restore'
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor: AlwaysStoppedAnimation<Color>(
-                              AppTheme.primary,
-                            ),
-                          ),
-                        )
-                      : const Icon(Icons.cloud_download_outlined, size: 19),
-                  label: Text(
-                    _busy == 'restore'
-                        ? '正在从云端恢复…'
-                        : '从云端恢复（补齐缺失）',
-                  ),
                 ),
                 if (_result != null) ...[
                   const SizedBox(height: 14),
