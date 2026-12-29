@@ -27,6 +27,8 @@ class HarmonyStore extends ChangeNotifier {
   List<HarmonyLedger> _ledgers = const [];
   List<HarmonyContact> _contacts = const [];
   List<HarmonyReminder> _reminders = const [];
+  List<HarmonyFamilySummary> _families = const [];
+  HarmonyFamilyInfo? _familyInfo;
 
   DateTime? _lastSyncedAt;
   String? _lastError;
@@ -45,6 +47,22 @@ class HarmonyStore extends ChangeNotifier {
   List<HarmonyLedger> get ledgers => _ledgers;
   List<HarmonyContact> get contacts => _contacts;
   List<HarmonyReminder> get reminders => _reminders;
+  List<HarmonyFamilySummary> get families => _families;
+  HarmonyFamilyInfo? get familyInfo => _familyInfo;
+
+  /// 当前家庭的可读名称：优先服务端家庭信息，其次列表匹配，最后回退编号。
+  String get familyName {
+    final active = familyId;
+    if (_familyInfo != null && _familyInfo!.id == active &&
+        _familyInfo!.name.isNotEmpty) {
+      return _familyInfo!.name;
+    }
+    for (final f in _families) {
+      if (f.id == active && f.name.isNotEmpty) return f.name;
+    }
+    return active;
+  }
+
   DateTime? get lastSyncedAt => _lastSyncedAt;
   String? get lastError => _lastError;
   bool get refreshing => _refreshing;
@@ -187,6 +205,8 @@ class HarmonyStore extends ChangeNotifier {
     _ledgers = const [];
     _contacts = const [];
     _reminders = const [];
+    _families = const [];
+    _familyInfo = null;
     _lastSyncedAt = null;
     _lastError = null;
   }
@@ -222,7 +242,7 @@ class HarmonyStore extends ChangeNotifier {
     }
 
     try {
-      await Future.wait([
+      final tasks = <Future<void>>[
         run(() => api.fetchSummary(fid), (d) => _summary = d as HarmonySummary),
         run(() => api.fetchDetailed(fid),
             (d) => _detailed = d as HarmonyDetailedStats),
@@ -234,7 +254,16 @@ class HarmonyStore extends ChangeNotifier {
             (d) => _contacts = List<HarmonyContact>.from(d as List)),
         run(() => api.fetchReminders(fid),
             (d) => _reminders = List<HarmonyReminder>.from(d as List)),
-      ]);
+      ];
+      // 家庭上下文依赖服务端较新版本；接口不可用时静默跳过，不影响核心数据。
+      if (_session?.id.isNotEmpty == true && fid.isNotEmpty) {
+        final uid = _session!.id;
+        tasks.add(run(() => api.fetchFamilies(uid),
+            (d) => _families = List<HarmonyFamilySummary>.from(d as List)));
+        tasks.add(run(() => api.fetchFamilyInfo(fid),
+            (d) => _familyInfo = d as HarmonyFamilyInfo));
+      }
+      await Future.wait(tasks);
       if (authError != null) {
         // 服务端要求登录：直接回到登录页，不清空上次成功缓存。
         invalidateToken();
@@ -417,6 +446,53 @@ class HarmonyStore extends ChangeNotifier {
       api.close();
     }
   }
+
+  /// 切换活跃家庭；成功后清空本机缓存并重新拉取该家庭的数据。
+  Future<void> switchFamily(String familyId) async {
+    final api = _makeApi();
+    try {
+      final updated = await api.switchFamily(familyId);
+      await _applySession(updated.copyWithToken(_session?.token ?? ''));
+    } on HarmonyApiException catch (e) {
+      if (e.isUnauthorized) invalidateToken();
+      rethrow;
+    } finally {
+      api.close();
+    }
+    await refresh(silent: true);
+  }
+
+  /// 通过邀请码加入家庭；服务端会自动把新家庭设为活跃家庭。返回家庭名称。
+  Future<String> joinFamily(String inviteCode) async {
+    final api = _makeApi();
+    HarmonySession updated;
+    try {
+      updated = await api.joinFamily(inviteCode);
+      await _applySession(updated.copyWithToken(_session?.token ?? ''));
+    } on HarmonyApiException catch (e) {
+      if (e.isUnauthorized) invalidateToken();
+      rethrow;
+    } finally {
+      api.close();
+    }
+    await refresh(silent: true);
+    return updated.familyName.isNotEmpty ? updated.familyName : familyName;
+  }
+
+  /// 离开指定家庭；服务端会自动切换到其他家庭，不能离开唯一家庭。
+  Future<void> leaveFamily(String familyId) async {
+    final api = _makeApi();
+    try {
+      final updated = await api.leaveFamily(familyId);
+      await _applySession(updated.copyWithToken(_session?.token ?? ''));
+    } on HarmonyApiException catch (e) {
+      if (e.isUnauthorized) invalidateToken();
+      rethrow;
+    } finally {
+      api.close();
+    }
+    await refresh(silent: true);
+  }
 }
 
 extension on HarmonySession {
@@ -427,5 +503,6 @@ extension on HarmonySession {
         activeFamilyId: activeFamilyId,
         familyIds: familyIds,
         token: token,
+        familyName: familyName,
       );
 }

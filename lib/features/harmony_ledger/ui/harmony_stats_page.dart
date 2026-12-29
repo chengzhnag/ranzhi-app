@@ -4,10 +4,11 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/harmony_models.dart';
 import '../data/harmony_store.dart';
+import 'harmony_charts.dart';
+import 'harmony_ledgers_page.dart';
 import 'harmony_widgets.dart';
 
-/// 统计概览页：结余 + 总收/总送 + 最常事项 / 最大单笔 + 轻量月度趋势与分类占比。
-/// 完整图表留给 V2；V1 用横向条形，零额外依赖、兼容 Flutter 3.0。
+/// 统计概览页（V2）：结余 + 关键数字 + 月度收送双柱图 + 事项分布环形图 + 礼簿提醒。
 class HarmonyStatsPage extends StatefulWidget {
   final HarmonyStore store;
 
@@ -18,6 +19,17 @@ class HarmonyStatsPage extends StatefulWidget {
 }
 
 class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
+  Future<void> _openLedger(String ledgerId) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HarmonyLedgerDetailPage(
+          store: widget.store,
+          ledgerId: ledgerId,
+        ),
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -70,37 +82,14 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
                 ],
               ),
               const SizedBox(height: 18),
-              Row(
-                children: [
-                  const Expanded(
-                    child: RzSectionTitle(
-                      title: '月度趋势',
-                      subtitle: '最近 6 个月收送对比',
-                    ),
-                  ),
-                  _buildLegend(),
-                ],
+              const RzSectionTitle(
+                title: '月度趋势',
+                subtitle: '最近 6 个月收送对比',
               ),
               const SizedBox(height: 8),
               RzSheet(
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                child: d.monthlyTrends.isEmpty
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 18),
-                        child: Center(
-                          child: Text('暂无月度数据'),
-                        ),
-                      )
-                    : Column(
-                        children: [
-                          ...d.monthlyTrends.map(
-                            (t) => Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: _TrendRow(trend: t),
-                            ),
-                          ),
-                        ],
-                      ),
+                child: HarmonyMonthlyBarChart(trends: d.monthlyTrends),
               ),
               const SizedBox(height: 18),
               const RzSectionTitle(
@@ -110,22 +99,8 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
               const SizedBox(height: 8),
               RzSheet(
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                child: d.categoryDistribution.isEmpty
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 18),
-                        child: Center(child: Text('暂无分类数据')),
-                      )
-                    : Column(
-                        children: () {
-                          final max = d.categoryDistribution.fold<double>(
-                            0,
-                            (m, c) => c.value > m ? c.value : m,
-                          );
-                          return d.categoryDistribution
-                              .map((c) => _CategoryRow(item: c, maxValue: max))
-                              .toList();
-                        }(),
-                      ),
+                child: HarmonyCategoryDonutChart(
+                    items: d.categoryDistribution),
               ),
               if (widget.store.reminders.isNotEmpty) ...[
                 const SizedBox(height: 18),
@@ -138,35 +113,44 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
                   child: Column(
                     children: widget.store.reminders
                         .map(
-                          (r) => Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 10),
-                            child: Row(
-                              children: [
-                                Icon(Icons.event_note_outlined,
-                                    size: 15, color: AppTheme.primary),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    r.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      color: AppTheme.ink,
+                          (r) => Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () => _openLedger(r.id),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 10),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.event_note_outlined,
+                                        size: 15, color: AppTheme.primary),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        r.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: AppTheme.ink,
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                    Text(
+                                      formatHarmonyDate(
+                                        DateTime.fromMillisecondsSinceEpoch(
+                                            r.date),
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppTheme.muted,
+                                      ),
+                                    ),
+                                    Icon(Icons.chevron_right_rounded,
+                                        size: 15, color: AppTheme.faint),
+                                  ],
                                 ),
-                                Text(
-                                  formatHarmonyDate(
-                                    DateTime.fromMillisecondsSinceEpoch(r.date),
-                                  ),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppTheme.muted,
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                         )
@@ -178,35 +162,6 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildLegend() {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _legendDot(HarmonyTone.receive, '收到'),
-        const SizedBox(width: 10),
-        _legendDot(HarmonyTone.give, '送出'),
-      ],
-    );
-  }
-
-  Widget _legendDot(Color color, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 10.5, color: AppTheme.muted)),
-      ],
     );
   }
 }
@@ -332,143 +287,6 @@ class _InfoCard extends StatelessWidget {
               fontSize: 15,
               fontWeight: FontWeight.w700,
               color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _TrendRow extends StatelessWidget {
-  final HarmonyMonthlyTrend trend;
-
-  const _TrendRow({Key? key, required this.trend}) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    final max = trend.give > trend.receive ? trend.give : trend.receive;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              trend.month,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppTheme.inkSoft,
-              ),
-            ),
-            const Spacer(),
-            Text(
-              '收 ${formatHarmonyAmount(trend.receive)}',
-              style:
-                  TextStyle(fontSize: 10.5, color: HarmonyTone.receive),
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '送 ${formatHarmonyAmount(trend.give)}',
-              style: TextStyle(fontSize: 10.5, color: HarmonyTone.give),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        _bar(trend.receive, max, HarmonyTone.receive),
-        const SizedBox(height: 4),
-        _bar(trend.give, max, HarmonyTone.give),
-      ],
-    );
-  }
-
-  Widget _bar(double value, double max, Color color) {
-    final ratio = max > 0 ? (value / max).clamp(0.0, 1.0) : 0.0;
-    return Container(
-      height: 6,
-      decoration: BoxDecoration(
-        color: AppTheme.surfaceAlt,
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
-          widthFactor: ratio > 0 ? ratio : 0.001,
-          child: Container(
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(3),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryRow extends StatelessWidget {
-  final HarmonyCategoryItem item;
-  final double maxValue;
-
-  const _CategoryRow({
-    Key? key,
-    required this.item,
-    required this.maxValue,
-  }) : super(key: key);
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Icon(harmonyEventIcon(item.name),
-              size: 15, color: AppTheme.primary),
-          const SizedBox(width: 7),
-          SizedBox(
-            width: 44,
-            child: Text(
-              item.label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                color: AppTheme.inkSoft,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Container(
-              height: 7,
-              decoration: BoxDecoration(
-                color: AppTheme.surfaceAlt,
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: FractionallySizedBox(
-                  widthFactor: maxValue > 0
-                      ? (item.value / maxValue).clamp(0.0, 1.0)
-                      : 0.001,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: AppTheme.primary.withOpacity(0.65),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            formatHarmonyAmount(item.value),
-            style: TextStyle(
-              fontFamily: AppTheme.mono,
-              fontFeatures: AppTheme.tabular,
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppTheme.inkSoft,
             ),
           ),
         ],

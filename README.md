@@ -100,11 +100,12 @@
 ### 礼尚账本
 
 - 基于开源项目 [harmony-ledger-workers](https://github.com/chengzhnag/harmony-ledger-workers) 的手机客户端，首次进入填写自己部署的服务地址，可先「测试连接」，再用邮箱密码登录或注册
-- 首页概览：当前结余大数字 + 总收到 / 总送出双卡 + 最近活动；网络失败时静默保留上次成功的数据，不打断浏览
+- 首页概览：当前结余主卡（带收送比例条）+ 礼簿 / 联系人快捷入口 + 「即将到来」礼簿提醒 + 最近活动；网络失败时静默保留上次成功的数据，不打断浏览
 - 记一笔：送出 / 收到、金额、10 种事项（结婚 / 生日 / 升学 / 宝宝 / 周岁 / 节日 / 乔迁 / 探望 / 白事 / 其它）、姓名（可从联系人选）、关联礼簿、日期、备注；支持编辑与删除
-- 礼簿：按宴席归档、自动汇总收送金额，礼簿详情可一键「记一笔到本礼簿」，删除礼簿会明确提示同时删除其下所有记录
-- 往来与联系人双 Tab：按姓名搜索、送出 / 收到筛选、按月份分组与分页加载；联系人可新建并查看某人名下全部往来
-- 统计概览：最常往来事项、最大单笔礼金、月度收送趋势、事项分布与最近礼簿提醒
+- 礼簿：按宴席归档、自动汇总收送金额，礼簿详情可一键「记一笔到本礼簿」或「导出长图」（预览礼簿汇总与全部明细，保存到相册或系统分享），删除礼簿会明确提示同时删除其下所有记录
+- 往来与联系人双 Tab：按姓名搜索、送出 / 收到筛选、按月份分组与分页加载；联系人可新建，点联系人进入详情查看收送结余、月度收送柱状图、事项分布环形图与往来时间轴
+- 统计概览：最常往来事项、最大单笔礼金、近 6 个月收送双柱图、事项分布环形图与可点击跳转的礼簿提醒
+- 家庭协作（V2）：查看当前家庭邀请码并一键复制、切换已有家庭、凭邀请码加入其它家庭、离开家庭；切换后整体缓存清空并重拉对应家庭数据
 - 不做 WebDAV 备份（数据本就保存在你自己的礼尚服务上）；服务地址、JWT 与会话仅存本机系统保险箱，支持退出登录与重新配置
 
 ### 设置与更新
@@ -145,7 +146,7 @@
 | 云端瞬间 | 纯 Dart REST 客户端（`dart:io` HttpClient），对接自建 moments-workers 的登录、记录、上传与删除接口；登录凭证存系统保险箱 |
 | 滴答日记 | 纯 Dart REST 客户端，对接自建 dida-diary 的双重鉴权、日记增删改查、搜索与日期筛选、AI 润色与 JSON 备份接口；内建轻量 Markdown 渲染预览，域名与凭证存系统保险箱，时光锁仅本会话有效 |
 | 借还账本 | 本地 `ledger.json` 清单 + 附件目录存储，原子写入；复用 `WebDavClient` 与全局 WebDAV 账号，按时光记同款「备份 / 恢复」语义做「清单 + 附件」单向备份与补齐式恢复，不做冲突选边 |
-| 礼尚账本 | 纯 Dart REST 客户端（`dart:io` HttpClient），对接自建 harmony-ledger-workers 的健康检查、邮箱登录/注册、概览、记录、礼簿、联系人与统计接口；内存缓存 + 失败静默，服务地址与 7 天 JWT 存系统保险箱 |
+| 礼尚账本 | 纯 Dart REST 客户端（`dart:io` HttpClient），对接自建 harmony-ledger-workers 的健康检查、邮箱登录/注册、概览、记录、礼簿、联系人、统计与家庭协作（切换 / 邀请码加入 / 离开）接口；自绘收送双柱图与事项环形图，礼簿长图由 `RepaintBoundary` 导出并复用原生相册保存/分享通道；内存缓存 + 失败静默，服务地址与 7 天 JWT 存系统保险箱 |
 
 主要依赖：`pointycastle`（AES-GCM）、`crypto`、`local_auth`（生物识别）、`flutter_secure_storage`、`path_provider`、`path`、`file_picker`（选图选视频）、`cached_network_image`（图片磁盘缓存）、`video_player`（App 内视频播放）、`url_launcher`（打开外链）。
 
@@ -220,7 +221,7 @@ lib/
 │   ├── moments_cloud/            # 云端瞬间（域名配置、登录、API、记录流、发布、评论、视频播放）
 │   ├── dida_diary/               # 滴答日记（域名配置、双重鉴权、列表与编辑、AI 润色、Markdown 预览、JSON 备份、API）
 │   ├── loan_ledger/              # 借还账本（模型、本地存储、WebDAV 同步、总览/明细/编辑/同步页）
-│   ├── harmony_ledger/           # 礼尚账本（模型、REST API、状态缓存、连接登录/概览/礼簿/往来/统计/设置页）
+│   ├── harmony_ledger/           # 礼尚账本（模型、REST API、状态缓存、自绘图表、家庭协作、礼簿导出长图与各页面）
 │   ├── sync/                     # WebDAV 账号、客户端、密码库同步
 │   └── settings/                 # 设置、App 更新
 └── shared/                       # 主题令牌、通用 UI 组件（Rz*）
@@ -259,7 +260,7 @@ test/                             # 单元测试与页面测试（flutter test�
 | `REQUEST_INSTALL_PACKAGES` | App 内更新下载后安装 |
 | `ACCESS_WIFI_STATE` / `CHANGE_WIFI_MULTICAST_STATE` | 局域网 SSDP 搜索电视、文件快传判断 Wi-Fi 与局域网地址 |
 | `WAKE_LOCK` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` / `FOREGROUND_SERVICE_DATA_SYNC` | 投屏息屏后台继续播放、文件快传息屏 / 切后台继续下载 |
-| `WRITE_EXTERNAL_STORAGE`（maxSdkVersion 28） | 拼图工坊在 Android 9 及以下保存图片到相册；Android 10+ 走 MediaStore 免权限 |
+| `WRITE_EXTERNAL_STORAGE`（maxSdkVersion 28） | 拼图工坊与礼尚账本导出长图在 Android 9 及以下保存图片到相册；Android 10+ 走 MediaStore 免权限 |
 
 > 此外，清单声明了 http/https 的 `VIEW` 意图查询（`<queries>`），仅用于「云端瞬间」「滴答日记」「礼尚账本」打开项目主页或在线演示，不涉及额外权限。
 

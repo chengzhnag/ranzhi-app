@@ -291,6 +291,53 @@ class HarmonyApi {
     return _asMap(data)['id']?.toString() ?? '';
   }
 
+  // ── 家庭协作（V2） ──────────────────────────────────────────────
+
+  Future<List<HarmonyFamilySummary>> fetchFamilies(String userId) async {
+    final data = await _send(
+      'GET',
+      '/api/user/families',
+      query: <String, String>{'userId': userId},
+    );
+    if (data is! List) return const <HarmonyFamilySummary>[];
+    return data
+        .whereType<Map>()
+        .map((e) => HarmonyFamilySummary.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<HarmonyFamilyInfo> fetchFamilyInfo(String familyId) async {
+    final data = await _send(
+      'GET',
+      '/api/family/info',
+      query: <String, String>{'familyId': familyId},
+    );
+    return HarmonyFamilyInfo.fromJson(_asMap(data));
+  }
+
+  Future<HarmonySession> switchFamily(String familyId) async {
+    final data = await _send(
+      'POST',
+      '/api/family/switch',
+      body: <String, dynamic>{'familyId': familyId},
+    );
+    return HarmonySession.fromJson(_asMap(data));
+  }
+
+  Future<HarmonySession> joinFamily(String inviteCode) async {
+    final data = await _send(
+      'POST',
+      '/api/family/join',
+      body: <String, dynamic>{'inviteCode': inviteCode.trim()},
+    );
+    return HarmonySession.fromJson(_asMap(data));
+  }
+
+  Future<HarmonySession> leaveFamily(String familyId) async {
+    final data = await _send('POST', '/api/family/leave/$familyId');
+    return HarmonySession.fromJson(_asMap(data));
+  }
+
   static List<HarmonyRecord> _filterType(
     List<HarmonyRecord> records,
     HarmonyType? type,

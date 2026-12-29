@@ -4,6 +4,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/harmony_models.dart';
 import '../data/harmony_store.dart';
+import 'harmony_families_page.dart';
 import 'harmony_widgets.dart';
 
 /// 连接与账号设置页：查看当前服务与家庭，刷新远端数据，退出登录或重新配置。
@@ -89,9 +90,9 @@ class _HarmonySettingsPageState extends State<HarmonySettingsPage> {
                         session?.email ?? '—'),
                     const SizedBox(height: 10),
                     _row(Icons.family_restroom_outlined, '当前家庭',
-                        widget.store.familyId.isEmpty
+                        widget.store.familyName.isEmpty
                             ? '—'
-                            : widget.store.familyId),
+                            : widget.store.familyName),
                     const SizedBox(height: 10),
                     _row(
                       Icons.sync_rounded,
@@ -120,6 +121,26 @@ class _HarmonySettingsPageState extends State<HarmonySettingsPage> {
                       : RzNoteTone.warn,
                 ),
               ],
+              const SizedBox(height: 20),
+              const RzSectionTitle(title: '家庭协作'),
+              const SizedBox(height: 8),
+              RzSheet(
+                padding: EdgeInsets.zero,
+                child: RzMenuRow(
+                  icon: Icons.family_restroom_outlined,
+                  title: '家庭与邀请码',
+                  subtitle: '查看邀请码、切换家庭或凭邀请码加入',
+                  onTap: () async {
+                    final changed = await Navigator.of(context).push<bool>(
+                      MaterialPageRoute<bool>(
+                        builder: (_) =>
+                            HarmonyFamiliesPage(store: widget.store),
+                      ),
+                    );
+                    if (changed == true && mounted) Navigator.of(context).pop();
+                  },
+                ),
+              ),
               const SizedBox(height: 20),
               const RzSectionTitle(title: '账号操作'),
               const SizedBox(height: 8),

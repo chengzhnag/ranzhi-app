@@ -55,6 +55,17 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
     );
   }
 
+  Future<void> _openLedger(String ledgerId) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HarmonyLedgerDetailPage(
+          store: widget.store,
+          ledgerId: ledgerId,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -72,6 +83,7 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
               onViewAll: () => setState(() => _tab = 2),
               onViewLedgers: () => setState(() => _tab = 1),
               onViewContacts: () => setState(() => _tab = 2),
+              onOpenLedger: _openLedger,
               onNewRecord: _openNewRecord,
             ),
             HarmonyLedgersPage(store: widget.store),
@@ -133,6 +145,7 @@ class HarmonyOverviewTab extends StatelessWidget {
   final VoidCallback onViewAll;
   final VoidCallback onViewLedgers;
   final VoidCallback onViewContacts;
+  final Future<void> Function(String ledgerId) onOpenLedger;
   final VoidCallback onNewRecord;
 
   const HarmonyOverviewTab({
@@ -144,6 +157,7 @@ class HarmonyOverviewTab extends StatelessWidget {
     required this.onViewAll,
     required this.onViewLedgers,
     required this.onViewContacts,
+    required this.onOpenLedger,
     required this.onNewRecord,
   }) : super(key: key);
 
@@ -211,6 +225,13 @@ class HarmonyOverviewTab extends StatelessWidget {
               ),
             ],
           ),
+          if (store.reminders.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _UpcomingReminders(
+              reminders: store.reminders,
+              onOpen: onOpenLedger,
+            ),
+          ],
           if (store.lastError != null) ...[
             const SizedBox(height: 10),
             RzInfoNote(
@@ -279,10 +300,90 @@ class HarmonyOverviewTab extends StatelessWidget {
 
   static String sessionCaption(HarmonyStore store) {
     final user = store.session?.name;
+    final family = store.familyName;
     if (user != null && user.isNotEmpty) {
-      return '$user 的人情往来 · 数据存在你自己的礼尚服务';
+      final scope = family.isNotEmpty && family != store.familyId
+          ? '$family · '
+          : '';
+      return '$user 的$scope人情往来 · 数据存在你自己的礼尚服务';
     }
     return '收送结余一目了然';
+  }
+}
+
+/// 概览页「即将到来」礼簿提醒卡（V2），点条目直接进对应礼簿详情。
+class _UpcomingReminders extends StatelessWidget {
+  final List<HarmonyReminder> reminders;
+  final Future<void> Function(String ledgerId) onOpen;
+
+  const _UpcomingReminders({
+    Key? key,
+    required this.reminders,
+    required this.onOpen,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final list = reminders.take(2).toList();
+    return RzSheet(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.event_available_outlined,
+                  size: 14, color: HarmonyTone.give),
+              const SizedBox(width: 6),
+              Text(
+                '即将到来',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.inkSoft,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ...list.map(
+            (r) => Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () => onOpen(r.id),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          r.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: AppTheme.ink,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        formatHarmonyDate(
+                          DateTime.fromMillisecondsSinceEpoch(r.date),
+                        ),
+                        style: TextStyle(fontSize: 10.5, color: AppTheme.muted),
+                      ),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 15, color: AppTheme.faint),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -62,6 +62,7 @@ class HarmonySession {
   final String activeFamilyId;
   final List<String> familyIds;
   final String token;
+  final String familyName;
 
   const HarmonySession({
     required this.id,
@@ -70,6 +71,7 @@ class HarmonySession {
     required this.activeFamilyId,
     required this.familyIds,
     this.token = '',
+    this.familyName = '',
   });
 
   factory HarmonySession.fromJson(Map<String, dynamic> json) {
@@ -83,6 +85,7 @@ class HarmonySession {
           ? ids.map((e) => e.toString()).toList()
           : <String>[],
       token: (json['token'] ?? '').toString(),
+      familyName: (json['familyName'] ?? '').toString(),
     );
   }
 
@@ -92,6 +95,7 @@ class HarmonySession {
         'email': email,
         'activeFamilyId': activeFamilyId,
         'familyIds': familyIds,
+        'familyName': familyName,
       };
 }
 
@@ -389,6 +393,42 @@ class HarmonyContact {
   }
 }
 
+/// 家庭列表项（GET /api/user/families）。
+class HarmonyFamilySummary {
+  final String id;
+  final String name;
+
+  const HarmonyFamilySummary({required this.id, required this.name});
+
+  factory HarmonyFamilySummary.fromJson(Map<String, dynamic> json) {
+    return HarmonyFamilySummary(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+    );
+  }
+}
+
+/// 家庭详细信息（GET /api/family/info），含邀请码。
+class HarmonyFamilyInfo {
+  final String id;
+  final String name;
+  final String inviteCode;
+
+  const HarmonyFamilyInfo({
+    required this.id,
+    required this.name,
+    required this.inviteCode,
+  });
+
+  factory HarmonyFamilyInfo.fromJson(Map<String, dynamic> json) {
+    return HarmonyFamilyInfo(
+      id: (json['id'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      inviteCode: (json['inviteCode'] ?? json['invite_code'] ?? '').toString(),
+    );
+  }
+}
+
 /// 礼簿提醒（GET /api/stats/reminders）。
 class HarmonyReminder {
   final String id;
@@ -448,4 +488,65 @@ String formatHarmonyDateTime(DateTime date) {
   String two(int n) => n.toString().padLeft(2, '0');
   return '${date.year}-${two(date.month)}-${two(date.day)} '
       '${two(date.hour)}:${two(date.minute)}';
+}
+
+/// 把任意一组记录按最近 [months] 个月聚合成收送趋势（升序，补齐无数据月份）。
+/// 统计页与联系人详情页共用，保证柱状图口径一致。
+List<HarmonyMonthlyTrend> harmonyMonthlyTrends(
+  List<HarmonyRecord> records, {
+  int months = 6,
+  DateTime? now,
+}) {
+  final base = now ?? DateTime.now();
+  final keys = <String>[];
+  for (var i = months - 1; i >= 0; i--) {
+    final d = DateTime(base.year, base.month - i, 1);
+    keys.add('${d.year.toString().padLeft(4, '0')}-'
+        '${d.month.toString().padLeft(2, '0')}');
+  }
+  final give = <String, double>{for (final k in keys) k: 0};
+  final receive = <String, double>{for (final k in keys) k: 0};
+  for (final r in records) {
+    if (!give.containsKey(r.monthKey)) continue;
+    if (r.type == HarmonyType.give) {
+      give[r.monthKey] = (give[r.monthKey] ?? 0) + r.amount;
+    } else {
+      receive[r.monthKey] = (receive[r.monthKey] ?? 0) + r.amount;
+    }
+  }
+  return keys
+      .map((k) => HarmonyMonthlyTrend(
+            month: k,
+            give: give[k] ?? 0,
+            receive: receive[k] ?? 0,
+          ))
+      .toList();
+}
+
+/// 把任意一组记录按事项汇总金额（降序），用于事项分布环形图。
+List<HarmonyCategoryItem> harmonyCategoryDistribution(
+  List<HarmonyRecord> records,
+) {
+  final totals = <String, double>{};
+  for (final r in records) {
+    final key = r.eventType.isEmpty ? 'other' : r.eventType;
+    totals[key] = (totals[key] ?? 0) + r.amount;
+  }
+  final items = totals.entries
+      .map((e) => HarmonyCategoryItem(name: e.key, value: e.value))
+      .toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  return items;
+}
+
+/// 月份短标签：2026-12 → 12月；跨年时首月带年份（26/1）。
+String harmonyMonthShortLabel(String month, {String? previousMonth}) {
+  final parts = month.split('-');
+  if (parts.length != 2) return month;
+  final year = parts[0];
+  final m = int.tryParse(parts[1]) ?? 0;
+  if (previousMonth != null && previousMonth.split('-').first != year) {
+    return "${year.substring(2)}/$m";
+  }
+  return '$m月';
 }

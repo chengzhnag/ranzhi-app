@@ -6,6 +6,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/harmony_models.dart';
 import '../data/harmony_store.dart';
+import 'harmony_contact_detail_page.dart';
 import 'harmony_record_editor_page.dart';
 import 'harmony_widgets.dart';
 
@@ -492,7 +493,7 @@ class _ContactCard extends StatelessWidget {
   Future<void> _open(BuildContext context) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => _ContactRecordsPage(
+        builder: (_) => HarmonyContactDetailPage(
           store: store,
           contact: contact,
         ),
@@ -546,129 +547,6 @@ class _ContactCard extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 某人全部往来记录。
-class _ContactRecordsPage extends StatefulWidget {
-  final HarmonyStore store;
-  final HarmonyContact contact;
-
-  const _ContactRecordsPage({
-    Key? key,
-    required this.store,
-    required this.contact,
-  }) : super(key: key);
-
-  @override
-  State<_ContactRecordsPage> createState() => _ContactRecordsPageState();
-}
-
-class _ContactRecordsPageState extends State<_ContactRecordsPage> {
-  List<HarmonyRecord> _records = const [];
-  bool _loading = true;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final list = await widget.store.fetchContactRecords(widget.contact.id);
-      if (mounted) setState(() => _records = list);
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final received = _records
-        .where((r) => r.type == HarmonyType.receive)
-        .fold<double>(0, (s, r) => s + r.amount);
-    final given = _records
-        .where((r) => r.type == HarmonyType.give)
-        .fold<double>(0, (s, r) => s + r.amount);
-    return RzScaffold(
-      title: widget.contact.name,
-      eyebrow: 'CONTACT',
-      caption: widget.contact.remarks.isNotEmpty ? widget.contact.remarks : null,
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: HarmonySummaryCard(
-                  label: '收到',
-                  value: formatHarmonyAmount(received),
-                  tone: HarmonyTone.receive,
-                  wash: HarmonyTone.receiveWash,
-                  icon: Icons.arrow_downward_rounded,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: HarmonySummaryCard(
-                  label: '送出',
-                  value: formatHarmonyAmount(given),
-                  tone: HarmonyTone.give,
-                  wash: HarmonyTone.giveWash,
-                  icon: Icons.arrow_upward_rounded,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          RzSectionTitle(title: '往来记录', subtitle: '${_records.length} 笔'),
-          const SizedBox(height: 8),
-          if (_error != null)
-            RzInfoNote(text: _error!, tone: RzNoteTone.warn)
-          else if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 36),
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-            )
-          else if (_records.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 30),
-              child: RzEmptyState(
-                icon: Icons.receipt_long_outlined,
-                title: '还没有往来记录',
-              ),
-            )
-          else
-            ..._records.map(
-              (r) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: HarmonyRecordCard(
-                  record: r,
-                  onTap: () async {
-                    final saved = await Navigator.of(context).push<bool>(
-                      MaterialPageRoute<bool>(
-                        builder: (_) => HarmonyRecordEditorPage(
-                          store: widget.store,
-                          record: r,
-                        ),
-                      ),
-                    );
-                    if (saved == true && mounted) _load();
-                  },
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }

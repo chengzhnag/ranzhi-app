@@ -7,9 +7,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ranzhi_app/features/harmony_ledger/data/harmony_api.dart';
 import 'package:ranzhi_app/features/harmony_ledger/data/harmony_models.dart';
 import 'package:ranzhi_app/features/harmony_ledger/data/harmony_store.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_charts.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_contact_detail_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_families_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_home_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_ledgers_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_main_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_record_editor_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_settings_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_setup_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_stats_page.dart';
 import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
 import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
@@ -650,6 +657,367 @@ void main() {
       await tester.pump();
     });
   });
+group('礼尚账本 V2 数据聚合', () {
+  test('家庭列表与邀请码解析兼容驼峰与下划线', () {
+    final f = HarmonyFamilySummary.fromJson(<String, dynamic>{
+      'id': 'f-1',
+      'name': '张家',
+    });
+    expect(f.id, 'f-1');
+    expect(f.name, '张家');
+    final info = HarmonyFamilyInfo.fromJson(<String, dynamic>{
+      'id': 'f-1',
+      'name': '张家',
+      'invite_code': 'ABC123',
+    });
+    expect(info.inviteCode, 'ABC123');
+    expect(HarmonyFamilyInfo.fromJson(<String, dynamic>{
+      'id': 'f-1',
+      'name': '张家',
+      'inviteCode': 'XYZ',
+    }).inviteCode, 'XYZ');
+  });
+
+  test('月度趋势补齐最近 6 个月并正确汇总收送', () {
+    final now = DateTime(2026, 12, 25);
+    final records = [
+      HarmonyRecord(
+        id: 'r1',
+        familyId: 'f-1',
+        type: HarmonyType.receive,
+        amount: 1000,
+        personName: '王五',
+        eventType: 'wedding',
+        timestamp: DateTime(2026, 12, 10).millisecondsSinceEpoch,
+      ),
+      HarmonyRecord(
+        id: 'r2',
+        familyId: 'f-1',
+        type: HarmonyType.give,
+        amount: 600,
+        personName: '王五',
+        eventType: 'birthday',
+        timestamp: DateTime(2026, 12, 20).millisecondsSinceEpoch,
+      ),
+      HarmonyRecord(
+        id: 'r3',
+        familyId: 'f-1',
+        type: HarmonyType.give,
+        amount: 200,
+        personName: '赵六',
+        eventType: 'festival',
+        timestamp: DateTime(2025, 8, 1).millisecondsSinceEpoch,
+      ),
+    ];
+    final trends = harmonyMonthlyTrends(records, months: 6, now: now);
+    expect(trends.length, 6);
+    expect(trends.first.month, '2026-07');
+    expect(trends.last.month, '2026-12');
+    expect(trends.last.receive, 1000);
+    expect(trends.last.give, 600);
+    expect(trends.first.receive, 0);
+    expect(harmonyMonthShortLabel('2026-12'), '12月');
+    expect(
+      harmonyMonthShortLabel('2027-01', previousMonth: '2026-12'),
+      '27/1',
+    );
+  });
+
+  test('事项分布按金额降序并映射中文名', () {
+    final cats = harmonyCategoryDistribution([
+      const HarmonyRecord(
+        id: 'r1',
+        familyId: 'f-1',
+        type: HarmonyType.give,
+        amount: 300,
+        personName: '甲',
+        eventType: 'birthday',
+        timestamp: 1,
+      ),
+      const HarmonyRecord(
+        id: 'r2',
+        familyId: 'f-1',
+        type: HarmonyType.receive,
+        amount: 1000,
+        personName: '乙',
+        eventType: 'wedding',
+        timestamp: 2,
+      ),
+      const HarmonyRecord(
+        id: 'r3',
+        familyId: 'f-1',
+        type: HarmonyType.give,
+        amount: 500,
+        personName: '丙',
+        eventType: 'wedding',
+        timestamp: 3,
+      ),
+    ]);
+    expect(cats.length, 2);
+    expect(cats.first.name, 'wedding');
+    expect(cats.first.value, 1500);
+    expect(cats.first.label, '结婚');
+    expect(cats.last.label, '生日');
+    expect(harmonyChartPalette(3).length, 3);
+  });
+});
+
+group('礼尚账本 V2 家庭 API 与状态', () {
+  test('家庭列表、邀请码、切换、加入、离开接口', () async {
+    await HttpOverrides.runZoned(() async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final base = 'http://127.0.0.1:${server.port}';
+      const jwt = 'harmony-v2-jwt';
+      final calls = <String>[];
+
+      server.listen((req) async {
+        final raw = await utf8.decoder.bind(req).join();
+        final body = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+        final key = '${req.method} ${req.uri.path}';
+        calls.add(key);
+        dynamic data;
+        if (key == 'POST /api/auth/login') {
+          data = <String, dynamic>{
+            'id': 'u-1',
+            'name': '张三',
+            'email': 'a@b.com',
+            'activeFamilyId': 'f-1',
+            'familyIds': ['f-1'],
+            'token': jwt,
+          };
+        } else if (key == 'GET /api/user/families') {
+          data = [
+            <String, dynamic>{'id': 'f-1', 'name': '张家'},
+            <String, dynamic>{'id': 'f-2', 'name': '李家'},
+          ];
+        } else if (key == 'GET /api/family/info') {
+          data = <String, dynamic>{
+            'id': req.uri.queryParameters['familyId'],
+            'name': '张家',
+            'inviteCode': 'CODE-ZHANG',
+          };
+        } else if (key == 'POST /api/family/switch') {
+          data = <String, dynamic>{
+            'id': 'u-1',
+            'name': '张三',
+            'email': 'a@b.com',
+            'activeFamilyId': body['familyId'],
+            'familyIds': ['f-1', 'f-2'],
+          };
+        } else if (key == 'POST /api/family/join') {
+          data = <String, dynamic>{
+            'id': 'u-1',
+            'name': '张三',
+            'email': 'a@b.com',
+            'activeFamilyId': 'f-2',
+            'familyIds': ['f-1', 'f-2'],
+            'familyName': '李家',
+          };
+        } else if (key == 'POST /api/family/leave/f-2') {
+          data = <String, dynamic>{
+            'id': 'u-1',
+            'name': '张三',
+            'email': 'a@b.com',
+            'activeFamilyId': 'f-1',
+            'familyIds': ['f-1'],
+          };
+        }
+        final encoded = jsonEncode(<String, dynamic>{
+          'success': data != null,
+          'data': data,
+          'error': data == null ? 'not found' : null,
+        });
+        req.response.headers.set('Content-Type', 'application/json');
+        req.response.add(utf8.encode(encoded));
+        await req.response.close();
+      });
+
+      final api = HarmonyApi(baseUrl: base);
+      final session = await api.login(email: 'a@b.com', password: 'x');
+      final authed = HarmonyApi(baseUrl: base, token: session.token);
+      try {
+        final families = await authed.fetchFamilies(session.id);
+        expect(families.map((f) => f.name), ['张家', '李家']);
+        final info = await authed.fetchFamilyInfo('f-1');
+        expect(info.inviteCode, 'CODE-ZHANG');
+        final switched = await authed.switchFamily('f-2');
+        expect(switched.activeFamilyId, 'f-2');
+        final joined = await authed.joinFamily('  CODE-LI  ');
+        expect(joined.familyName, '李家');
+        final left = await authed.leaveFamily('f-2');
+        expect(left.activeFamilyId, 'f-1');
+        expect(calls, contains('POST /api/family/leave/f-2'));
+      } finally {
+        api.close();
+        authed.close();
+      }
+    }, createHttpClient: (context) =>
+        _RealHttpOverrides().createHttpClient(context));
+  });
+
+  test('切换与加入家庭后刷新缓存并保留登录令牌', () async {
+    _seedV2Store();
+    final store = HarmonyStore.instance;
+    await store.refresh();
+    expect(store.families.length, 2);
+    expect(store.familyName, '张家');
+    expect(store.familyInfo?.inviteCode, 'CODE-ZHANG');
+
+    await store.switchFamily('f-2');
+    expect(store.familyId, 'f-2');
+    expect(store.familyName, '李家');
+    expect(store.familyInfo?.inviteCode, 'CODE-LI');
+    expect(store.session?.token, 'jwt');
+
+    final joinedName = await store.joinFamily('CODE-LI');
+    expect(joinedName, '李家');
+    expect(store.familyId, 'f-2');
+
+    await store.leaveFamily('f-2');
+    expect(store.familyId, 'f-1');
+    expect(store.familyName, '张家');
+    await store.logout();
+  });
+});
+
+group('礼尚账本 V2 页面', () {
+  testWidgets('家庭管理页展示邀请码、家庭列表与加入入口', (tester) async {
+    _seedV2Store();
+    final store = HarmonyStore.instance;
+    await store.refresh();
+    _setTestViewport(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: HarmonyFamiliesPage(store: store),
+    ));
+    await tester.pump();
+
+    expect(find.text('当前家庭'), findsOneWidget);
+    expect(find.text('CODE-ZHANG'), findsOneWidget);
+    expect(find.text('我的家庭'), findsOneWidget);
+    expect(find.text('张家'), findsWidgets);
+    expect(find.text('李家'), findsWidgets);
+    expect(find.text('加入其它家庭'), findsOneWidget);
+    expect(find.text('加入家庭'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await store.logout();
+  });
+
+  testWidgets('设置页显示家庭名称并开放家庭协作入口', (tester) async {
+    _seedV2Store();
+    final store = HarmonyStore.instance;
+    await store.refresh();
+    _setTestViewport(tester);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: HarmonySettingsPage(store: store),
+    ));
+    await tester.pump();
+
+    expect(find.text('家庭与邀请码'), findsOneWidget);
+    expect(find.text('张家'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await store.logout();
+  });
+
+  testWidgets('联系人详情展示月度柱状图、事项环形图与时间轴', (tester) async {
+    _seedV2Store();
+    final store = HarmonyStore.instance;
+    _setTestViewport(tester, height: 1600);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: HarmonyContactDetailPage(
+        store: store,
+        contact: const HarmonyContact(
+          id: 'c-1',
+          familyId: 'f-1',
+          name: '王五',
+          remarks: '表哥',
+        ),
+      ),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('月度收送'), findsOneWidget);
+    expect(find.text('事项分布'), findsOneWidget);
+    expect(find.text('往来时间轴'), findsOneWidget);
+    expect(find.text('表哥 · 2 笔往来'), findsOneWidget);
+    expect(find.text('收到'), findsWidgets);
+    expect(find.text('送出'), findsWidgets);
+    expect(find.text('结余'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await store.logout();
+  });
+
+  testWidgets('统计页升级为柱状图与环形图且提醒可点进礼簿', (tester) async {
+    _seedV2Store();
+    final store = HarmonyStore.instance;
+    await store.refresh();
+    _setTestViewport(tester, height: 1600);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: HarmonyStatsPage(store: store),
+    ));
+    await tester.pump();
+
+    expect(find.text('月度趋势'), findsOneWidget);
+    expect(find.text('事项分布'), findsOneWidget);
+    expect(find.text('最近礼簿'), findsOneWidget);
+    await tester.tap(find.text('表哥婚礼'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('LEDGER DETAIL'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await store.logout();
+  });
+
+  testWidgets('礼簿详情提供导出长图入口并可预览', (tester) async {
+    _seedV2Store();
+    final store = HarmonyStore.instance;
+    await store.refresh();
+    _setTestViewport(tester, height: 1400);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: HarmonyLedgerDetailPage(store: store, ledgerId: 'l-1'),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.byTooltip('导出长图'), findsOneWidget);
+    await tester.tap(find.byTooltip('导出长图'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('导出礼簿长图'), findsOneWidget);
+    expect(find.text('保存到相册'), findsOneWidget);
+    expect(find.text('系统分享这张长图'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await store.logout();
+  });
+
+  testWidgets('概览展示即将到来提醒并可点开对应礼簿', (tester) async {
+    _seedV2Store();
+    final store = HarmonyStore.instance;
+    await store.refresh();
+    _setTestViewport(tester, height: 1400);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light,
+      home: HarmonyMainPage(store: store),
+    ));
+    await tester.pump();
+
+    expect(find.text('即将到来'), findsOneWidget);
+    expect(find.text('表哥婚礼'), findsWidgets);
+    await tester.tap(find.text('表哥婚礼').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('LEDGER DETAIL'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await store.logout();
+  });
+});
+
 }
 
 /// 用于状态缓存与 UI 测试的轻量假客户端。
@@ -760,4 +1128,114 @@ class _FakeHarmonyApi extends HarmonyApi {
       HarmonyReminder(id: 'l-1', title: '表哥婚礼', date: 1711000000000),
     ];
   }
+
+  @override
+  Future<List<HarmonyRecord>> fetchByContact(
+    String familyId,
+    String contactId,
+  ) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return [
+      HarmonyRecord(
+        id: 'r-1',
+        familyId: familyId,
+        contactId: contactId,
+        type: HarmonyType.receive,
+        amount: 1000,
+        personName: '王五',
+        eventType: 'wedding',
+        timestamp: DateTime(2026, 11, 12).millisecondsSinceEpoch,
+      ),
+      HarmonyRecord(
+        id: 'r-2',
+        familyId: familyId,
+        contactId: contactId,
+        type: HarmonyType.give,
+        amount: 600,
+        personName: '王五',
+        eventType: 'birthday',
+        timestamp: DateTime(2026, 12, 20).millisecondsSinceEpoch,
+      ),
+    ];
+  }
+
+  @override
+  Future<List<HarmonyFamilySummary>> fetchFamilies(String userId) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return const [
+      HarmonyFamilySummary(id: 'f-1', name: '张家'),
+      HarmonyFamilySummary(id: 'f-2', name: '李家'),
+    ];
+  }
+
+  @override
+  Future<HarmonyFamilyInfo> fetchFamilyInfo(String familyId) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return HarmonyFamilyInfo(
+      id: familyId,
+      name: familyId == 'f-2' ? '李家' : '张家',
+      inviteCode: familyId == 'f-2' ? 'CODE-LI' : 'CODE-ZHANG',
+    );
+  }
+
+  @override
+  Future<HarmonySession> switchFamily(String familyId) async =>
+      HarmonySession(
+        id: 'u-1',
+        name: '张三',
+        email: 'a@b.com',
+        activeFamilyId: familyId,
+        familyIds: const ['f-1', 'f-2'],
+      );
+
+  @override
+  Future<HarmonySession> joinFamily(String inviteCode) async =>
+      const HarmonySession(
+        id: 'u-1',
+        name: '张三',
+        email: 'a@b.com',
+        activeFamilyId: 'f-2',
+        familyIds: ['f-1', 'f-2'],
+        familyName: '李家',
+      );
+
+  @override
+  Future<HarmonySession> leaveFamily(String familyId) async =>
+      const HarmonySession(
+        id: 'u-1',
+        name: '张三',
+        email: 'a@b.com',
+        activeFamilyId: 'f-1',
+        familyIds: ['f-1'],
+      );
+}
+
+/// V2 测试用固定会话，避免依赖系统安全存储。
+const _v2Session = HarmonySession(
+  id: 'u-1',
+  name: '张三',
+  email: 'a@b.com',
+  activeFamilyId: 'f-1',
+  familyIds: ['f-1', 'f-2'],
+  token: 'jwt',
+);
+
+void _seedV2Store() {
+  final store = HarmonyStore.instance;
+  store.seedForTest(domain: 'https://ledge.test', session: _v2Session);
+  HarmonyStore.apiFactory = (baseUrl, token) =>
+      _FakeHarmonyApi(shouldFail: () => false);
+}
+
+void _setTestViewport(WidgetTester tester, {double height = 1200}) {
+  tester.binding.window.physicalSizeTestValue = Size(390, height);
+  tester.binding.window.devicePixelRatioTestValue = 1.0;
+  addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+  addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+  const secureChannel =
+      MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+  tester.binding.defaultBinaryMessenger
+      .setMockMethodCallHandler(secureChannel, (call) async => null);
+  addTearDown(() => tester.binding.defaultBinaryMessenger
+      .setMockMethodCallHandler(secureChannel, null));
 }

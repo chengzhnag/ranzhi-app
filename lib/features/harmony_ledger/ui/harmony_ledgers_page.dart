@@ -4,6 +4,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/harmony_models.dart';
 import '../data/harmony_store.dart';
+import 'harmony_ledger_export_page.dart';
 import 'harmony_record_editor_page.dart';
 import 'harmony_widgets.dart';
 
@@ -344,6 +345,18 @@ class _HarmonyLedgerDetailPageState extends State<HarmonyLedgerDetailPage> {
     }
   }
 
+  Future<void> _openExport(HarmonyLedger ledger) async {
+    if (_loading) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HarmonyLedgerExportPage(
+          ledger: ledger,
+          records: _records,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -365,7 +378,15 @@ class _HarmonyLedgerDetailPageState extends State<HarmonyLedgerDetailPage> {
           caption: '${ledger.dateText}${ledger.description.isNotEmpty ? ' · ${ledger.description}' : ''}',
           actions: [
             Padding(
-              padding: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.only(right: 4),
+              child: RzHeaderButton(
+                icon: Icons.image_outlined,
+                tooltip: '导出长图',
+                onTap: _deleting || _loading ? null : () => _openExport(ledger),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
               child: RzHeaderButton(
                 icon: Icons.edit_outlined,
                 tooltip: '编辑礼簿',
