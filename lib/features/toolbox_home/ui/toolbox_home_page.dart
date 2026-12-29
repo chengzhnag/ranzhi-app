@@ -14,6 +14,9 @@ import '../../dida_diary/ui/dida_diary_home_page.dart';
 import '../../loan_ledger/data/loan_models.dart';
 import '../../loan_ledger/data/loan_store.dart';
 import '../../loan_ledger/ui/loan_ledger_home_page.dart';
+import '../../harmony_ledger/data/harmony_models.dart';
+import '../../harmony_ledger/data/harmony_store.dart';
+import '../../harmony_ledger/ui/harmony_home_page.dart';
 import '../../travel_guides/data/guide_store.dart';
 import '../../cast/data/cast_store.dart';
 import '../../cast/ui/cast_home_page.dart';
@@ -29,7 +32,7 @@ import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部十个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分、云端瞬间、滴答日记、借还账本），等权重呈现，
+/// 全部十一个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分、云端瞬间、滴答日记、借还账本、礼尚账本），等权重呈现，
 /// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
 /// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
@@ -60,6 +63,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _loadMoments();
     _loadGuides();
     _loadLoanLedger();
+    _loadHarmonyLedger();
     _loadCast();
     _orderStore.ensureLoaded().then((_) {
       if (mounted) setState(() {});
@@ -244,6 +248,15 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     }
   }
 
+  Future<void> _loadHarmonyLedger() async {
+    try {
+      await HarmonyStore.instance.load(refreshRemote: false);
+      if (mounted) setState(() {});
+    } catch (_) {
+      // 礼尚账本会话读取失败不影响首页其他模块。
+    }
+  }
+
   Future<void> _openGuides() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const GuideHomePage()),
@@ -308,6 +321,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const LoanLedgerHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openHarmonyLedger() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const HarmonyHomePage()),
     );
     if (mounted) setState(() {});
   }
@@ -555,7 +575,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '08',
+                _orderStore.order.length.toString().padLeft(2, '0'),
                 style: TextStyle(
                   fontFamily: AppTheme.mono,
                   fontSize: 7,
@@ -665,6 +685,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         return _buildDidaDiaryTile(index: index);
       case 'loan_ledger':
         return _buildLoanLedgerTile(index: index);
+      case 'harmony_ledger':
+        return _buildHarmonyLedgerTile(index: index);
       default:
         return const SizedBox.shrink();
     }
@@ -840,6 +862,24 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
       statValue: unpaid,
       statUnit: '未结清净额',
       onTap: _openLoanLedger,
+    );
+  }
+
+  /// 礼尚账本：第 11 个模块，harmony-ledger-workers 开源项目的手机客户端。
+  Widget _buildHarmonyLedgerTile({required String index}) {
+    final store = HarmonyStore.instance;
+    final hasBalance = store.loggedIn && store.lastSyncedAt != null;
+    return _buildTile(
+      accent: AppTheme.chartPalette[4],
+      icon: Icons.card_giftcard_rounded,
+      index: index,
+      title: '礼尚账本',
+      subtitle: '人情礼金，收送结余一目了然',
+      statValue: hasBalance
+          ? formatHarmonySigned(store.summary.netBalance)
+          : 'WEB',
+      statUnit: hasBalance ? '当前结余' : '自建服务',
+      onTap: _openHarmonyLedger,
     );
   }
 
@@ -1126,6 +1166,7 @@ const _kOrderItems = <_OrderItem>[
   _OrderItem('moments_cloud', '云端瞬间', Icons.cloud_queue_rounded),
   _OrderItem('dida_diary', '滴答日记', Icons.menu_book_rounded),
   _OrderItem('loan_ledger', '借还账本', Icons.account_balance_wallet_outlined),
+  _OrderItem('harmony_ledger', '礼尚账本', Icons.card_giftcard_rounded),
 ];
 
 /// 首页模块排序抽屉：拖动排序，或用右侧上下箭头微调；改动即时保存并生效。

@@ -552,6 +552,47 @@ class SecureStore {
   static Future<void> clearDidaAuth() =>
       _storage.delete(key: _kDidaToken);
 
+  // ---- 礼尚账本（harmony-ledger-workers 客户端）----
+  // 服务地址与 JWT 会话都放系统保险箱；切换服务或退出登录时一起清。
+  static const String _kHarmonyDomain = 'harmony_ledger_domain';
+  static const String _kHarmonyToken = 'harmony_ledger_token';
+  static const String _kHarmonySession = 'harmony_ledger_session';
+
+  static Future<String?> readHarmonyDomain() =>
+      _storage.read(key: _kHarmonyDomain);
+
+  static Future<void> saveHarmonyDomain(String domain) =>
+      _storage.write(key: _kHarmonyDomain, value: domain);
+
+  static Future<String?> readHarmonyToken() =>
+      _storage.read(key: _kHarmonyToken);
+
+  static Future<void> saveHarmonyToken(String token) =>
+      _storage.write(key: _kHarmonyToken, value: token);
+
+  static Future<Map<String, dynamic>?> readHarmonySession() async {
+    final raw = await _storage.read(key: _kHarmonySession);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> saveHarmonySession(Map<String, dynamic> session) =>
+      _storage.write(key: _kHarmonySession, value: jsonEncode(session));
+
+  static Future<void> clearHarmonyAuth() async {
+    await _storage.delete(key: _kHarmonyToken);
+    await _storage.delete(key: _kHarmonySession);
+  }
+
+  static Future<void> clearHarmonyConfig() async {
+    await clearHarmonyAuth();
+    await _storage.delete(key: _kHarmonyDomain);
+  }
+
   /// 生成安全随机字节（Random.secure 来自系统熵源，不可预测）。
   static Uint8List _randomBytes(int length) {
     final random = Random.secure();

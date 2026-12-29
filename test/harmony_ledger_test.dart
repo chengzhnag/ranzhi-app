@@ -1,0 +1,737 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ranzhi_app/features/harmony_ledger/data/harmony_api.dart';
+import 'package:ranzhi_app/features/harmony_ledger/data/harmony_models.dart';
+import 'package:ranzhi_app/features/harmony_ledger/data/harmony_store.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_home_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_setup_page.dart';
+import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
+import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
+import 'package:ranzhi_app/shared/theme.dart';
+
+/// 在 flutter_test 的 HttpClient 拦截之外创建真实客户端，用于本地回环模拟服务。
+class _RealHttpOverrides extends HttpOverrides {
+  @override
+  // ignore: unnecessary_overrides
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context);
+}
+
+void main() {
+  tearDown(() {
+    HarmonyStore.apiFactory = null;
+  });
+
+  group('礼尚账本数据模型', () {
+    test('正确解析登录会话与 JWT', () {
+      final session = HarmonySession.fromJson(<String, dynamic>{
+        'id': 'u-1',
+        'name': '张三',
+        'email': 'z@example.com',
+        'activeFamilyId': 'f-1',
+        'familyIds': ['f-1', 'f-2'],
+        'token': 'jwt-abc',
+      });
+      expect(session.id, 'u-1');
+      expect(session.name, '张三');
+      expect(session.activeFamilyId, 'f-1');
+      expect(session.familyIds, ['f-1', 'f-2']);
+      expect(session.token, 'jwt-abc');
+      expect(session.toJson()['email'], 'z@example.com');
+    });
+
+    test('解析毫秒时间戳、summary、detailed 统计', () {
+      final ts = DateTime(2026, 12, 25, 10, 30).millisecondsSinceEpoch;
+      final record = HarmonyRecord.fromJson(<String, dynamic>{
+        'id': 'r-1',
+        'familyId': 'f-1',
+        'type': 'receive',
+        'amount': 600.5,
+        'personName': '王五',
+        'eventType': 'wedding',
+        'description': '新婚贺礼',
+        'timestamp': ts,
+      });
+      expect(record.type, HarmonyType.receive);
+      expect(record.type.label, '收到');
+      expect(record.amount, 600.5);
+      expect(record.dateTime, DateTime(2026, 12, 25, 10, 30));
+      expect(record.dateText, '2026-12-25');
+      expect(record.monthKey, '2026-12');
+      expect(record.ledger, isNull);
+
+      final summary = HarmonySummary.fromJson(<String, dynamic>{
+        'totalGiven': 10000,
+        'totalReceived': 25000,
+        'netBalance': 15000,
+      });
+      expect(summary.totalReceived, 25000);
+      expect(formatHarmonySigned(summary.netBalance), '+¥15000');
+      expect(formatHarmonyAmount(600.5), '¥600.50');
+      expect(formatHarmonyAmount(600), '¥600');
+
+      final detailed = HarmonyDetailedStats.fromJson(<String, dynamic>{
+        'monthlyTrends': [
+          <String, dynamic>{'month': '2026-12', 'give': 3000, 'receive': 8000},
+        ],
+        'categoryDistribution': [
+          <String, dynamic>{'name': 'wedding', 'value': 15000},
+        ],
+        'topEventType': 'wedding',
+        'maxAmount': 5000,
+        'netBalance': 15000,
+      });
+      expect(detailed.monthlyTrends.length, 1);
+      expect(detailed.categoryDistribution.first.label, '结婚');
+      expect(detailed.topEventType, 'wedding');
+      expect(detailed.maxAmount, 5000);
+    });
+
+    test('10 种事项类型与后端字符串一一对应', () {
+      expect(harmonyEvents.length, 10);
+      expect(harmonyEvents.map((e) => e.key), containsAll([
+            'wedding',
+            'birthday',
+            'graduation',
+            'baby',
+            'first_birthday',
+            'festival',
+            'moving',
+            'visit',
+            'funeral',
+            'other',
+          ]));
+      expect(harmonyEventLabel('first_birthday'), '周岁');
+      expect(harmonyEventLabel('unknown'), 'unknown');
+      expect(HarmonyTypeX.fromApi('give'), HarmonyType.give);
+      expect(HarmonyTypeX.fromApi('receive'), HarmonyType.receive);
+    });
+
+    test('礼簿与联系人解析正确', () {
+      final ledger = HarmonyLedger.fromJson(<String, dynamic>{
+        'id': 'l-1',
+        'familyId': 'f-1',
+        'title': '表哥婚礼',
+        'date': 1711000000000,
+        'description': '婚礼',
+        'totalGiven': 5000,
+        'totalReceived': 15000,
+      });
+      expect(ledger.title, '表哥婚礼');
+      expect(ledger.dateText, formatHarmonyDate(ledger.dateTime));
+      expect(ledger.toCreateBody('f-1')['familyId'], 'f-1');
+
+      final contact = HarmonyContact.fromJson(<String, dynamic>{
+        'id': 'c-1',
+        'familyId': 'f-1',
+        'name': '王五',
+        'remarks': '表哥',
+        'updatedAt': 1712000000000,
+      });
+      expect(contact.name, '王五');
+      expect(contact.remarks, '表哥');
+    });
+  });
+
+  group('礼尚账本 API 配置', () {
+    test('地址规范化自动补 https 并去尾部斜杠', () {
+      expect(
+        HarmonyApi.normalizeBaseUrl('  ledge.952737.xyz///  '),
+        'https://ledge.952737.xyz',
+      );
+      expect(
+        HarmonyApi.normalizeBaseUrl('http://127.0.0.1:8787/'),
+        'http://127.0.0.1:8787',
+      );
+    });
+
+    test('空地址或非法协议给出可读提示', () {
+      expect(
+        () => HarmonyApi.normalizeBaseUrl('   '),
+        throwsA(isA<HarmonyApiException>()
+            .having((e) => e.message, 'message', contains('请输入礼尚服务地址'))),
+      );
+      expect(
+        () => HarmonyApi.normalizeBaseUrl('ftp://example.com'),
+        throwsA(isA<HarmonyApiException>()
+            .having((e) => e.message, 'message', contains('只支持 http 或 https'))),
+      );
+    });
+  });
+
+  group('礼尚账本 API 全流程（本地模拟服务）', () {
+    test('健康检查、登录、概览、记一笔、礼簿、联系人、401', () async {
+      await HttpOverrides.runZoned(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final base = 'http://127.0.0.1:${server.port}';
+        const jwt = 'harmony-test-jwt';
+        final records = <String, Map<String, dynamic>>{};
+        final ledgers = <String, Map<String, dynamic>>{};
+        final contacts = <String, Map<String, dynamic>>{
+          'c-1': <String, dynamic>{
+            'id': 'c-1',
+            'familyId': 'f-1',
+            'name': '王五',
+            'remarks': '表哥',
+            'updatedAt': 1712000000000,
+          },
+        };
+        int seq = 1;
+
+        server.listen((req) async {
+          final raw = await utf8.decoder.bind(req).join();
+          final body = raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw);
+          final q = req.uri.queryParameters;
+          final authorized =
+              req.headers.value('authorization') == 'Bearer $jwt';
+          dynamic data;
+          String? error;
+          int status = 200;
+
+          if (req.uri.path == '/api/health') {
+            data = <String, dynamic>{'status': 'healthy'};
+          } else if (!authorized &&
+              req.uri.path != '/api/auth/login' &&
+              req.uri.path != '/api/auth/register') {
+            status = 401;
+            error = 'Unauthorized';
+          } else if (req.method == 'POST' && req.uri.path == '/api/auth/login') {
+            if (body['email'] == 'a@b.com' && body['password'] == 'secret') {
+              data = <String, dynamic>{
+                'id': 'u-1',
+                'name': '张三',
+                'email': 'a@b.com',
+                'activeFamilyId': 'f-1',
+                'familyIds': ['f-1'],
+                'token': jwt,
+              };
+            } else {
+              status = 400;
+              error = 'Invalid email or password';
+            }
+          } else if (req.method == 'POST' &&
+              req.uri.path == '/api/auth/register') {
+            data = <String, dynamic>{
+              'id': 'u-new',
+              'name': body['name'],
+              'email': body['email'],
+              'activeFamilyId': 'f-1',
+              'familyIds': ['f-1'],
+              'token': jwt,
+            };
+          } else if (req.method == 'GET' &&
+              req.uri.path == '/api/stats/summary') {
+            final given = records.values
+                .where((r) => r['type'] == 'give')
+                .fold<double>(0, (s, r) => s + (r['amount'] as num).toDouble());
+            final received = records.values
+                .where((r) => r['type'] == 'receive')
+                .fold<double>(0, (s, r) => s + (r['amount'] as num).toDouble());
+            data = <String, dynamic>{
+              'totalGiven': given,
+              'totalReceived': received,
+              'netBalance': received - given,
+            };
+          } else if (req.method == 'GET' &&
+              req.uri.path == '/api/stats/detailed') {
+            data = <String, dynamic>{
+              'monthlyTrends': [
+                <String, dynamic>{'month': '2026-12', 'give': 600, 'receive': 1000},
+              ],
+              'categoryDistribution': [
+                <String, dynamic>{'name': 'wedding', 'value': 1600},
+              ],
+              'topEventType': 'wedding',
+              'maxAmount': 1000,
+              'netBalance': 400,
+            };
+          } else if (req.method == 'GET' &&
+              req.uri.path == '/api/stats/reminders') {
+            data = ledgers.values.take(5).toList();
+          } else if (req.method == 'GET' &&
+              req.uri.path == '/api/records/timeline') {
+            final list = records.values.toList()
+              ..sort((a, b) => (b['timestamp'] as int)
+                  .compareTo(a['timestamp'] as int));
+            data = <String, dynamic>{
+              'records': list,
+              'total': list.length,
+              'page': 1,
+              'limit': 30,
+              'totalPages': 1,
+            };
+          } else if (req.method == 'GET' &&
+              req.uri.path == '/api/records') {
+            var list = records.values.toList()
+              ..sort((a, b) => (b['timestamp'] as int)
+                  .compareTo(a['timestamp'] as int));
+            if (q['query'] != null && q['query']!.isNotEmpty) {
+              list = list
+                  .where((r) => (r['personName'] as String).contains(q['query']!))
+                  .toList();
+            }
+            if (q['type'] != null) {
+              list = list.where((r) => r['type'] == q['type']).toList();
+            }
+            data = <String, dynamic>{
+              'records': list,
+              'total': list.length,
+              'page': 1,
+              'limit': 30,
+              'totalPages': 1,
+            };
+          } else if (req.method == 'POST' && req.uri.path == '/api/records') {
+            final id = 'r-${seq++}';
+            final rec = Map<String, dynamic>.from(body)
+              ..['id'] = id
+              ..['timestamp'] = body['timestamp'] ?? 1712000000000;
+            records[id] = rec;
+            data = <String, dynamic>{'id': id};
+          } else if (req.method == 'PATCH' &&
+              req.uri.path.startsWith('/api/records/')) {
+            final id = req.uri.path.split('/').last;
+            records[id]?.addAll(Map<String, dynamic>.from(body));
+            data = true;
+          } else if (req.method == 'DELETE' &&
+              req.uri.path.startsWith('/api/records/')) {
+            records.remove(req.uri.path.split('/').last);
+            data = true;
+          } else if (req.method == 'GET' && req.uri.path == '/api/ledgers') {
+            data = ledgers.values.toList();
+          } else if (req.method == 'POST' && req.uri.path == '/api/ledgers') {
+            final id = 'l-${seq++}';
+            ledgers[id] = Map<String, dynamic>.from(body)
+              ..['id'] = id
+              ..['totalGiven'] = 0
+              ..['totalReceived'] = 0;
+            data = <String, dynamic>{'id': id};
+          } else if (req.method == 'PATCH' &&
+              req.uri.path.startsWith('/api/ledgers/')) {
+            ledgers[req.uri.path.split('/').last]
+                ?.addAll(Map<String, dynamic>.from(body));
+            data = true;
+          } else if (req.method == 'DELETE' &&
+              req.uri.path.startsWith('/api/ledgers/')) {
+            ledgers.remove(req.uri.path.split('/').last);
+            data = true;
+          } else if (req.method == 'GET' &&
+              req.uri.path == '/api/contacts/search') {
+            var list = contacts.values.toList();
+            if (q['q'] != null && q['q']!.isNotEmpty) {
+              list = list
+                  .where((c) => (c['name'] as String).contains(q['q']!))
+                  .toList();
+            }
+            data = list;
+          } else if (req.method == 'POST' && req.uri.path == '/api/contacts') {
+            final id = 'c-${seq++}';
+            contacts[id] = Map<String, dynamic>.from(body)..['id'] = id;
+            data = <String, dynamic>{'id': id};
+          } else if (req.method == 'GET' &&
+              req.uri.path.startsWith('/api/records/by-contact/')) {
+            final cid = req.uri.path.split('/').last;
+            data = records.values
+                .where((r) => r['contactId'] == cid)
+                .toList();
+          } else {
+            status = 404;
+            error = 'Not found: ${req.method} ${req.uri.path}';
+          }
+
+          req.response.statusCode = status;
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(jsonEncode(<String, dynamic>{
+            'success': status >= 200 && status < 300,
+            'data': data,
+            'error': error,
+          }));
+          await req.response.close();
+        });
+
+        final api = HarmonyApi(baseUrl: base);
+        addTearDown(api.close);
+
+        await api.probe();
+        await expectLater(
+          api.login(email: 'a@b.com', password: 'wrong'),
+          throwsA(isA<HarmonyApiException>()
+              .having((e) => e.message, 'message', contains('Invalid email'))),
+        );
+
+        final session = await api.login(email: 'a@b.com', password: 'secret');
+        expect(session.token, jwt);
+        expect(session.activeFamilyId, 'f-1');
+
+        final authed = HarmonyApi(baseUrl: base, token: session.token);
+        addTearDown(authed.close);
+
+        final summary = await authed.fetchSummary(session.activeFamilyId);
+        expect(summary.netBalance, 0);
+
+        final ledgerId = await authed.createLedger(HarmonyLedger(
+          id: '',
+          familyId: session.activeFamilyId,
+          title: '表哥婚礼',
+          date: 1711000000000,
+          description: '婚礼',
+        ));
+        expect(ledgerId, 'l-1');
+
+        final recordId = await authed.createRecord(HarmonyRecord(
+          id: '',
+          familyId: session.activeFamilyId,
+          ledgerId: ledgerId,
+          contactId: 'c-1',
+          type: HarmonyType.give,
+          amount: 600,
+          personName: '王五',
+          eventType: 'wedding',
+          timestamp: 1712000000000,
+        ));
+        expect(recordId, 'r-2');
+
+        final afterGive = await authed.fetchSummary(session.activeFamilyId);
+        expect(afterGive.totalGiven, 600);
+        expect(afterGive.netBalance, -600);
+
+        await authed.patchRecord(recordId, <String, dynamic>{
+          'type': 'receive',
+          'amount': 1000,
+        });
+        final afterPatch = await authed.fetchSummary(session.activeFamilyId);
+        expect(afterPatch.totalReceived, 1000);
+        expect(afterPatch.totalGiven, 0);
+        expect(afterPatch.netBalance, 1000);
+
+        final page = await authed.fetchRecords(session.activeFamilyId);
+        expect(page.records.length, 1);
+        expect(page.records.first.type, HarmonyType.receive);
+
+        final timeline = await authed.fetchTimeline(session.activeFamilyId);
+        expect(timeline.records.length, 1);
+
+        final byContact =
+            await authed.fetchByContact(session.activeFamilyId, 'c-1');
+        expect(byContact.length, 1);
+
+        final ledgerList = await authed.fetchLedgers(session.activeFamilyId);
+        expect(ledgerList.first.title, '表哥婚礼');
+
+        final contactList = await authed.fetchContacts(session.activeFamilyId);
+        expect(contactList.length, 1);
+        expect(contactList.first.name, '王五');
+
+        final newContactId = await authed.createContact(
+          familyId: session.activeFamilyId,
+          name: '李四',
+        );
+        expect(newContactId, 'c-3');
+
+        await authed.deleteRecord(recordId);
+        expect((await authed.fetchRecords(session.activeFamilyId)).records, isEmpty);
+        await authed.deleteLedger(ledgerId);
+        expect(await authed.fetchLedgers(session.activeFamilyId), isEmpty);
+
+        final expired = HarmonyApi(baseUrl: base, token: 'bad-token');
+        addTearDown(expired.close);
+        await expectLater(
+          expired.fetchSummary('f-1'),
+          throwsA(isA<HarmonyApiException>()
+              .having((e) => e.isUnauthorized, 'isUnauthorized', isTrue)),
+        );
+      },
+          createHttpClient: (context) =>
+              _RealHttpOverrides().createHttpClient(context));
+    });
+  });
+
+  group('礼尚账本状态缓存与失败静默', () {
+    test('刷新失败时保留上次成功的数据并给出一行提示', () async {
+      final store = HarmonyStore.instance;
+      await store.logout();
+      var shouldFail = false;
+      const session = HarmonySession(
+        id: 'u-1',
+        name: '张三',
+        email: 'a@b.com',
+        activeFamilyId: 'f-1',
+        familyIds: ['f-1'],
+        token: 'jwt',
+      );
+      HarmonyStore.apiFactory = (baseUrl, token) =>
+          _FakeHarmonyApi(shouldFail: () => shouldFail);
+      store.seedForTest(domain: 'https://ledge.test', session: session);
+
+      await store.refresh();
+      expect(store.summary.netBalance, 400);
+      expect(store.recentRecords.length, 1);
+      expect(store.ledgers.length, 1);
+      expect(store.contacts.length, 1);
+      expect(store.lastError, isNull);
+      expect(store.lastSyncedAt, isNotNull);
+
+      shouldFail = true;
+      await store.refresh();
+      expect(store.summary.netBalance, 400);
+      expect(store.recentRecords.length, 1);
+      expect(store.lastError, contains('暂时没能连上'));
+      expect(store.loggedIn, isTrue);
+
+      await store.logout();
+      expect(store.loggedIn, isFalse);
+      expect(store.summary.netBalance, 0);
+      expect(store.lastError, isNull);
+    });
+  });
+
+  group('礼尚账本页面与首页入口', () {
+    testWidgets('连接登录页展示服务地址、测试连接与登录入口', (tester) async {
+      const secureChannel =
+          MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+      tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureChannel, (call) async => null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(secureChannel, null));
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1600);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+      final store = HarmonyStore.instance;
+      store.invalidateToken();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonySetupPage(store: store, onDone: () {}),
+      ));
+      await tester.pump();
+
+      expect(find.text('礼尚账本'), findsWidgets);
+      expect(find.text('HARMONY LEDGER'), findsOneWidget);
+      expect(find.text('服务地址'), findsOneWidget);
+      expect(find.text('测试连接'), findsOneWidget);
+      expect(find.text('登录'), findsOneWidget);
+      expect(find.text('还没有账号？去注册'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('模块入口已登录时直接展示概览与最近活动', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const secureChannel =
+          MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+      messenger.setMockMethodCallHandler(secureChannel, (call) async => null);
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(secureChannel, null));
+
+      final store = HarmonyStore.instance;
+      const session = HarmonySession(
+        id: 'u-1',
+        name: '张三',
+        email: 'a@b.com',
+        activeFamilyId: 'f-1',
+        familyIds: ['f-1'],
+        token: 'jwt',
+      );
+      store.seedForTest(domain: 'https://ledge.test', session: session);
+      HarmonyStore.apiFactory = (baseUrl, token) =>
+          _FakeHarmonyApi(shouldFail: () => false);
+      await store.refresh();
+
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const HarmonyHomePage(),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('当前结余'), findsNWidgets(2));
+      expect(find.text('+¥400'), findsNWidgets(2));
+      expect(find.text('最近活动'), findsOneWidget);
+      expect(find.text('王五'), findsNWidgets(2));
+      expect(find.text('记一笔'), findsOneWidget);
+      expect(find.text('概览'), findsOneWidget);
+      expect(find.text('礼簿'), findsNWidgets(2));
+      expect(find.text('往来'), findsOneWidget);
+      expect(find.text('统计'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+
+      store.invalidateToken();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+
+    testWidgets('工具箱首页出现礼尚账本卡片并支持排序', (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      const secureChannel =
+          MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+      messenger.setMockMethodCallHandler(secureChannel, (call) async => null);
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (call) async => throw PlatformException(code: 'unavailable'),
+      );
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('com.ranzhi.app/cast'),
+        (call) async => true,
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(secureChannel, null);
+        messenger.setMockMethodCallHandler(
+          const MethodChannel('plugins.flutter.io/path_provider'),
+          null,
+        );
+        messenger.setMockMethodCallHandler(
+          const MethodChannel('com.ranzhi.app/cast'),
+          null,
+        );
+      });
+
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1400);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+
+      await HomeOrderStore.instance.reset();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const ToolboxHomePage(),
+      ));
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(HomeOrderStore.instance.order.length, 11);
+      expect(HomeOrderStore.instance.order.last, 'harmony_ledger');
+      expect(find.text('礼尚账本'), findsOneWidget);
+      expect(find.text('人情礼金，收送结余一目了然'), findsOneWidget);
+      expect(find.text('11'), findsNWidgets(2));
+
+      await tester.tap(find.text('排序'));
+      await tester.pumpAndSettle();
+      expect(find.text('礼尚账本'), findsNWidgets(2));
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+    });
+  });
+}
+
+/// 用于状态缓存与 UI 测试的轻量假客户端。
+class _FakeHarmonyApi extends HarmonyApi {
+  final bool Function() shouldFail;
+
+  _FakeHarmonyApi({required this.shouldFail})
+      : super(baseUrl: 'https://ledge.test', token: 'jwt');
+
+  @override
+  Future<void> probe() async {}
+
+  @override
+  Future<HarmonySummary> fetchSummary(String familyId) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return const HarmonySummary(
+      totalGiven: 600,
+      totalReceived: 1000,
+      netBalance: 400,
+    );
+  }
+
+  @override
+  Future<HarmonyDetailedStats> fetchDetailed(String familyId) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return const HarmonyDetailedStats(
+      monthlyTrends: [
+        HarmonyMonthlyTrend(month: '2026-12', give: 600, receive: 1000),
+      ],
+      categoryDistribution: [
+        HarmonyCategoryItem(name: 'wedding', value: 1600),
+      ],
+      topEventType: 'wedding',
+      maxAmount: 1000,
+      netBalance: 400,
+    );
+  }
+
+  @override
+  Future<HarmonyRecordPage> fetchTimeline(
+    String familyId, {
+    String? ledgerId,
+    int page = 1,
+    int limit = 30,
+  }) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return HarmonyRecordPage(
+      records: [
+        HarmonyRecord(
+          id: 'r-1',
+          familyId: familyId,
+          type: HarmonyType.receive,
+          amount: 1000,
+          personName: '王五',
+          eventType: 'wedding',
+          timestamp: 1712000000000,
+        ),
+      ],
+      total: 1,
+    );
+  }
+
+  @override
+  Future<HarmonyRecordPage> fetchRecords(
+    String familyId, {
+    String? ledgerId,
+    String? query,
+    HarmonyType? type,
+    int page = 1,
+    int limit = 30,
+  }) =>
+      fetchTimeline(familyId, ledgerId: ledgerId, page: page, limit: limit);
+
+  @override
+  Future<List<HarmonyLedger>> fetchLedgers(String familyId) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return [
+      HarmonyLedger(
+        id: 'l-1',
+        familyId: familyId,
+        title: '表哥婚礼',
+        date: 1711000000000,
+        totalReceived: 1000,
+      ),
+    ];
+  }
+
+  @override
+  Future<List<HarmonyContact>> fetchContacts(
+    String familyId, {
+    String query = '',
+  }) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return [
+      HarmonyContact(
+        id: 'c-1',
+        familyId: familyId,
+        name: '王五',
+        remarks: '表哥',
+      ),
+    ];
+  }
+
+  @override
+  Future<List<HarmonyReminder>> fetchReminders(String familyId) async {
+    if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
+    return const [
+      HarmonyReminder(id: 'l-1', title: '表哥婚礼', date: 1711000000000),
+    ];
+  }
+}
