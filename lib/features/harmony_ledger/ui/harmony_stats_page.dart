@@ -38,33 +38,9 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
           eyebrow: 'STATISTICS',
           caption: '看看这些年的人情往来',
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
             children: [
-              HarmonyHeroCard(summary: s, recordCount: widget.store.recentRecords.length),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: HarmonySummaryCard(
-                      label: '总收到',
-                      value: formatHarmonyAmount(s.totalReceived),
-                      tone: AppTheme.success,
-                      wash: AppTheme.successWash,
-                      icon: Icons.arrow_downward_rounded,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: HarmonySummaryCard(
-                      label: '总送出',
-                      value: formatHarmonyAmount(s.totalGiven),
-                      tone: AppTheme.primary,
-                      wash: AppTheme.primaryWash,
-                      icon: Icons.arrow_upward_rounded,
-                    ),
-                  ),
-                ],
-              ),
+              _CompactStatsStrip(summary: s),
               const SizedBox(height: 18),
               const RzSectionTitle(title: '关键数字'),
               const SizedBox(height: 8),
@@ -94,9 +70,16 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
                 ],
               ),
               const SizedBox(height: 18),
-              const RzSectionTitle(
-                title: '月度趋势',
-                subtitle: '最近 6 个月收送对比',
+              Row(
+                children: [
+                  const Expanded(
+                    child: RzSectionTitle(
+                      title: '月度趋势',
+                      subtitle: '最近 6 个月收送对比',
+                    ),
+                  ),
+                  _buildLegend(),
+                ],
               ),
               const SizedBox(height: 8),
               RzSheet(
@@ -116,7 +99,6 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
                               child: _TrendRow(trend: t),
                             ),
                           ),
-                          _buildLegend(),
                         ],
                       ),
               ),
@@ -201,11 +183,11 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
 
   Widget _buildLegend() {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        _legendDot(AppTheme.success, '收到'),
-        const SizedBox(width: 12),
-        _legendDot(AppTheme.primary, '送出'),
+        _legendDot(HarmonyTone.receive, '收到'),
+        const SizedBox(width: 10),
+        _legendDot(HarmonyTone.give, '送出'),
       ],
     );
   }
@@ -224,6 +206,72 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
         ),
         const SizedBox(width: 4),
         Text(label, style: TextStyle(fontSize: 10.5, color: AppTheme.muted)),
+      ],
+    );
+  }
+}
+
+/// 统计页紧凑摘要条：三项核心数字并排，把首屏空间让给趋势与分布。
+class _CompactStatsStrip extends StatelessWidget {
+  final HarmonySummary summary;
+
+  const _CompactStatsStrip({Key? key, required this.summary}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return RzSheet(
+      padding: const EdgeInsets.fromLTRB(8, 13, 8, 13),
+      child: Row(
+        children: [
+          Expanded(
+            child: _cell(
+              '当前结余',
+              formatHarmonySigned(summary.netBalance),
+              AppTheme.ink,
+            ),
+          ),
+          Container(width: 1, height: 34, color: AppTheme.hairline),
+          Expanded(
+            child: _cell(
+              '总收到',
+              formatHarmonyAmount(summary.totalReceived),
+              HarmonyTone.receive,
+            ),
+          ),
+          Container(width: 1, height: 34, color: AppTheme.hairline),
+          Expanded(
+            child: _cell(
+              '总送出',
+              formatHarmonyAmount(summary.totalGiven),
+              HarmonyTone.give,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _cell(String label, String value, Color color) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          label,
+          style: TextStyle(fontSize: 10.5, color: AppTheme.muted),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: AppTheme.mono,
+            fontFeatures: AppTheme.tabular,
+            fontSize: 13.5,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
       ],
     );
   }
@@ -316,19 +364,20 @@ class _TrendRow extends StatelessWidget {
             const Spacer(),
             Text(
               '收 ${formatHarmonyAmount(trend.receive)}',
-              style: const TextStyle(fontSize: 10.5, color: AppTheme.success),
+              style:
+                  TextStyle(fontSize: 10.5, color: HarmonyTone.receive),
             ),
             const SizedBox(width: 8),
             Text(
               '送 ${formatHarmonyAmount(trend.give)}',
-              style: TextStyle(fontSize: 10.5, color: AppTheme.primary),
+              style: TextStyle(fontSize: 10.5, color: HarmonyTone.give),
             ),
           ],
         ),
         const SizedBox(height: 6),
-        _bar(trend.receive, max, AppTheme.success),
+        _bar(trend.receive, max, HarmonyTone.receive),
         const SizedBox(height: 4),
-        _bar(trend.give, max, AppTheme.primary),
+        _bar(trend.give, max, HarmonyTone.give),
       ],
     );
   }

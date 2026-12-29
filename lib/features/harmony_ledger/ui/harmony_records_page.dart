@@ -293,7 +293,7 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
           Expanded(
             child: ListView(
               controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 108),
               children: [
                 if (_error != null)
                   Padding(
@@ -419,8 +419,18 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
               controller: _contactSearch,
               label: '',
               hint: '搜索联系人',
-              suffixIcon: Icon(Icons.search_rounded,
-                  size: 18, color: AppTheme.muted),
+              suffixIcon: _contactSearch.text.isNotEmpty
+                  ? IconButton(
+                      icon: Icon(Icons.clear_rounded,
+                          size: 16, color: AppTheme.muted),
+                      onPressed: () {
+                        _contactSearch.clear();
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        setState(() {});
+                      },
+                    )
+                  : Icon(Icons.search_rounded,
+                      size: 18, color: AppTheme.muted),
               onChanged: (_) => setState(() {}),
             ),
           ),
@@ -452,7 +462,7 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
                     ),
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 108),
                     itemCount: contacts.length,
                     itemBuilder: (_, i) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -603,8 +613,8 @@ class _ContactRecordsPageState extends State<_ContactRecordsPage> {
                 child: HarmonySummaryCard(
                   label: '收到',
                   value: formatHarmonyAmount(received),
-                  tone: AppTheme.success,
-                  wash: AppTheme.successWash,
+                  tone: HarmonyTone.receive,
+                  wash: HarmonyTone.receiveWash,
                   icon: Icons.arrow_downward_rounded,
                 ),
               ),
@@ -613,8 +623,8 @@ class _ContactRecordsPageState extends State<_ContactRecordsPage> {
                 child: HarmonySummaryCard(
                   label: '送出',
                   value: formatHarmonyAmount(given),
-                  tone: AppTheme.primary,
-                  wash: AppTheme.primaryWash,
+                  tone: HarmonyTone.give,
+                  wash: HarmonyTone.giveWash,
                   icon: Icons.arrow_upward_rounded,
                 ),
               ),

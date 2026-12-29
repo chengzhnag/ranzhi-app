@@ -435,6 +435,10 @@ String formatHarmonySigned(double amount) {
   return '${amount > 0 ? '+' : '-'}${formatHarmonyAmount(amount)}';
 }
 
+/// 单笔往来的方向金额：收到 +¥、送出 -¥，扫一眼就知道钱往哪边走。
+String formatHarmonyFlow(double amount, HarmonyType type) =>
+    '${type == HarmonyType.receive ? '+' : '-'}${formatHarmonyAmount(amount)}';
+
 String formatHarmonyDate(DateTime date) {
   String two(int n) => n.toString().padLeft(2, '0');
   return '${date.year}-${two(date.month)}-${two(date.day)}';

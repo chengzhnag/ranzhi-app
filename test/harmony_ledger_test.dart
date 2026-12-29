@@ -8,6 +8,7 @@ import 'package:ranzhi_app/features/harmony_ledger/data/harmony_api.dart';
 import 'package:ranzhi_app/features/harmony_ledger/data/harmony_models.dart';
 import 'package:ranzhi_app/features/harmony_ledger/data/harmony_store.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_home_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_record_editor_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_setup_page.dart';
 import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
 import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
@@ -73,6 +74,8 @@ void main() {
       expect(formatHarmonySigned(summary.netBalance), '+¥15000');
       expect(formatHarmonyAmount(600.5), '¥600.50');
       expect(formatHarmonyAmount(600), '¥600');
+      expect(formatHarmonyFlow(600, HarmonyType.receive), '+¥600');
+      expect(formatHarmonyFlow(600, HarmonyType.give), '-¥600');
 
       final detailed = HarmonyDetailedStats.fromJson(<String, dynamic>{
         'monthlyTrends': [
@@ -518,6 +521,25 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('记一笔页日期可直接点选且选人入口收进输入框', (tester) async {
+      final store = HarmonyStore.instance;
+      tester.binding.window.physicalSizeTestValue = const Size(390, 1400);
+      tester.binding.window.devicePixelRatioTestValue = 1.0;
+      addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+      addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyRecordEditorPage(store: store),
+      ));
+      await tester.pump();
+
+      expect(find.text('金额（元）'), findsOneWidget);
+      expect(find.text('点击上方日期框可另选日期'), findsOneWidget);
+      expect(find.byTooltip('从通讯录选择'), findsOneWidget);
+      expect(find.text('选择日期'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('模块入口已登录时直接展示概览与最近活动', (tester) async {
       final messenger = tester.binding.defaultBinaryMessenger;
       const secureChannel =
@@ -554,6 +576,10 @@ void main() {
 
       expect(find.text('当前结余'), findsNWidgets(2));
       expect(find.text('+¥400'), findsNWidgets(2));
+      expect(find.text('总收到'), findsNWidgets(2));
+      expect(find.text('总送出'), findsNWidgets(2));
+      expect(find.text('礼簿归档'), findsOneWidget);
+      expect(find.text('常来常往'), findsOneWidget);
       expect(find.text('最近活动'), findsOneWidget);
       expect(find.text('王五'), findsNWidgets(2));
       expect(find.text('记一笔'), findsOneWidget);

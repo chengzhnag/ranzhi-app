@@ -53,7 +53,7 @@ class _HarmonyLedgersPageState extends State<HarmonyLedgersPage> {
           eyebrow: 'LEDGERS',
           caption: '按宴席归档，收送金额自动汇总',
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
             children: [
               Row(
                 children: [
@@ -196,7 +196,7 @@ class _LedgerCard extends StatelessWidget {
                     child: _miniAmount(
                       '收到',
                       formatHarmonyAmount(ledger.totalReceived),
-                      AppTheme.success,
+                      HarmonyTone.receive,
                     ),
                   ),
                   Container(width: 1, height: 26, color: AppTheme.hairline),
@@ -204,7 +204,7 @@ class _LedgerCard extends StatelessWidget {
                     child: _miniAmount(
                       '送出',
                       formatHarmonyAmount(ledger.totalGiven),
-                      AppTheme.primary,
+                      HarmonyTone.give,
                     ),
                   ),
                 ],
@@ -388,8 +388,8 @@ class _HarmonyLedgerDetailPageState extends State<HarmonyLedgerDetailPage> {
                     child: HarmonySummaryCard(
                       label: '收到',
                       value: formatHarmonyAmount(ledger.totalReceived),
-                      tone: AppTheme.success,
-                      wash: AppTheme.successWash,
+                      tone: HarmonyTone.receive,
+                      wash: HarmonyTone.receiveWash,
                       icon: Icons.arrow_downward_rounded,
                     ),
                   ),
@@ -398,8 +398,8 @@ class _HarmonyLedgerDetailPageState extends State<HarmonyLedgerDetailPage> {
                     child: HarmonySummaryCard(
                       label: '送出',
                       value: formatHarmonyAmount(ledger.totalGiven),
-                      tone: AppTheme.primary,
-                      wash: AppTheme.primaryWash,
+                      tone: HarmonyTone.give,
+                      wash: HarmonyTone.giveWash,
                       icon: Icons.arrow_upward_rounded,
                     ),
                   ),

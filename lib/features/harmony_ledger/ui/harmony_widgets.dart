@@ -8,6 +8,22 @@ import '../data/harmony_models.dart';
 
 /// 礼尚账本通用组件：沿用借还账本 / 云端瞬间同一套视觉语言。
 
+/// 收 / 送方向语义色：送出用品牌主色、收到用暖金色，
+/// 在默认「松烟墨绿」主题下对比鲜明；赤陶主题主色本身偏暖，
+/// 收到改用稳健绿，避免两种方向撞色。
+class HarmonyTone {
+  HarmonyTone._();
+
+  static Color get give => AppTheme.primary;
+  static Color get giveWash => AppTheme.primaryWash;
+  static Color get receive =>
+      AppTheme.palette.id == 'terracotta' ? AppTheme.success : AppTheme.warn;
+  static Color get receiveWash =>
+      AppTheme.palette.id == 'terracotta'
+          ? AppTheme.successWash
+          : AppTheme.warnWash;
+}
+
 /// 主操作按钮：主题渐变、纯白字，禁用态灰底灰字，loading 时 spinner 与文案同显。
 class HarmonyPrimaryButton extends StatelessWidget {
   final String label;
@@ -165,13 +181,16 @@ class HarmonyTextField extends StatelessWidget {
   final TextInputType keyboardType;
   final TextInputAction? textInputAction;
   final bool obscureText;
+  final Widget? prefixIcon;
   final Widget? suffixIcon;
   final int? maxLength;
   final int? minLines;
   final int? maxLines;
   final List<TextInputFormatter>? inputFormatters;
+  final TextStyle? style;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
+  final GestureTapCallback? onTap;
 
   const HarmonyTextField({
     Key? key,
@@ -181,13 +200,16 @@ class HarmonyTextField extends StatelessWidget {
     this.keyboardType = TextInputType.text,
     this.textInputAction,
     this.obscureText = false,
+    this.prefixIcon,
     this.suffixIcon,
     this.maxLength,
     this.minLines,
     this.maxLines = 1,
     this.inputFormatters,
+    this.style,
     this.onChanged,
     this.onSubmitted,
+    this.onTap,
   }) : super(key: key);
 
   @override
@@ -219,10 +241,12 @@ class HarmonyTextField extends StatelessWidget {
           inputFormatters: inputFormatters,
           onChanged: onChanged,
           onSubmitted: onSubmitted,
-          style: TextStyle(fontSize: 13, color: AppTheme.ink),
+          onTap: onTap,
+          style: style ?? TextStyle(fontSize: 13, color: AppTheme.ink),
           decoration: InputDecoration(
             hintText: hint,
             hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.faint),
+            prefixIcon: prefixIcon,
             suffixIcon: suffixIcon,
             filled: true,
             fillColor: AppTheme.surface,
@@ -293,7 +317,7 @@ class HarmonyAvatar extends StatelessWidget {
   }
 }
 
-/// 送出 / 收到方向标签：送出用主色、收到用绿色，附同色细描边。
+/// 送出 / 收到方向标签：箭头 + 撞色区分，附同色细描边。
 class HarmonyDirectionTag extends StatelessWidget {
   final HarmonyType type;
 
@@ -302,28 +326,39 @@ class HarmonyDirectionTag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isGive = type == HarmonyType.give;
-    final color = isGive ? AppTheme.primary : AppTheme.success;
-    final bg = isGive ? AppTheme.primaryWash : AppTheme.successWash;
+    final color = isGive ? HarmonyTone.give : HarmonyTone.receive;
+    final bg = isGive ? HarmonyTone.giveWash : HarmonyTone.receiveWash;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withOpacity(0.18)),
+        border: Border.all(color: color.withOpacity(0.22)),
       ),
-      child: Text(
-        type.label,
-        style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isGive ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+            size: 11,
+            color: color,
+          ),
+          const SizedBox(width: 2),
+          Text(
+            type.label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// 品牌渐变主卡：当前结余大数字 + 总收到 / 总送出，柔光晕层次。
+/// 品牌渐变主卡：当前结余是唯一视觉焦点，下方用「收送比例条」代替重复的双卡。
 class HarmonyHeroCard extends StatelessWidget {
   final HarmonySummary summary;
   final int recordCount;
@@ -336,6 +371,11 @@ class HarmonyHeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final total = summary.totalReceived + summary.totalGiven;
+    final receiveRatio = total > 0 ? summary.totalReceived / total : 0.0;
+    final receiveTone =
+        Color.lerp(HarmonyTone.receive, Colors.white, 0.42) ??
+            const Color(0xFFF3C478);
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
       child: Stack(
@@ -362,6 +402,23 @@ class HarmonyHeroCard extends StatelessWidget {
                 gradient: RadialGradient(
                   colors: [
                     Colors.white.withOpacity(0.18),
+                    Colors.white.withOpacity(0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: -24,
+            bottom: -46,
+            child: Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    Colors.white.withOpacity(0.08),
                     Colors.white.withOpacity(0),
                   ],
                 ),
@@ -396,7 +453,7 @@ class HarmonyHeroCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          '$recordCount 笔往来',
+                          '最近 $recordCount 笔',
                           style: TextStyle(
                             fontSize: 10.5,
                             fontWeight: FontWeight.w600,
@@ -406,7 +463,7 @@ class HarmonyHeroCard extends StatelessWidget {
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Text(
                   formatHarmonySigned(summary.netBalance),
                   maxLines: 1,
@@ -414,7 +471,7 @@ class HarmonyHeroCard extends StatelessWidget {
                   style: const TextStyle(
                     fontFamily: AppTheme.mono,
                     fontFeatures: AppTheme.tabular,
-                    fontSize: 27,
+                    fontSize: 30,
                     fontWeight: FontWeight.w700,
                     height: 1.15,
                     color: Colors.white,
@@ -433,24 +490,44 @@ class HarmonyHeroCard extends StatelessWidget {
                     color: AppTheme.onDarkAccent.withOpacity(0.9),
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 13),
                 Container(height: 1, color: Colors.white.withOpacity(0.18)),
-                const SizedBox(height: 10),
+                const SizedBox(height: 11),
                 Row(
                   children: [
                     Expanded(
                       child: _heroMini(
                         '总收到',
                         formatHarmonyAmount(summary.totalReceived),
+                        receiveTone,
                       ),
                     ),
                     Expanded(
                       child: _heroMini(
                         '总送出',
                         formatHarmonyAmount(summary.totalGiven),
+                        Colors.white.withOpacity(0.82),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 9),
+                Container(
+                  height: 5,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: FractionallySizedBox(
+                        widthFactor: total > 0 ? receiveRatio : 0.0,
+                        child: Container(color: receiveTone),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -460,28 +537,42 @@ class HarmonyHeroCard extends StatelessWidget {
     );
   }
 
-  Widget _heroMini(String label, String value) {
+  Widget _heroMini(String label, String value, Color tone) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 10.5,
-            color: AppTheme.onDarkAccent.withOpacity(0.75),
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: tone,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5,
+                color: AppTheme.onDarkAccent.withOpacity(0.8),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 3),
         Text(
           value,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
+          style: TextStyle(
             fontFamily: AppTheme.mono,
             fontFeatures: AppTheme.tabular,
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w700,
-            color: Colors.white,
+            color: tone,
           ),
         ),
       ],
@@ -565,7 +656,7 @@ class HarmonyRecordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isGive = record.type == HarmonyType.give;
-    final amountColor = isGive ? AppTheme.primary : AppTheme.success;
+    final amountColor = isGive ? HarmonyTone.give : HarmonyTone.receive;
     return Material(
       color: AppTheme.surface,
       borderRadius: BorderRadius.circular(14),
@@ -666,7 +757,7 @@ class HarmonyRecordCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    formatHarmonyAmount(record.amount),
+                    formatHarmonyFlow(record.amount, record.type),
                     style: TextStyle(
                       fontFamily: AppTheme.mono,
                       fontFeatures: AppTheme.tabular,
@@ -789,12 +880,12 @@ class HarmonyProjectInfoCard extends StatelessWidget {
             style: TextStyle(fontSize: 12, height: 1.6, color: AppTheme.inkSoft),
           ),
           const SizedBox(height: 10),
-          OutlinedButton.icon(
+          HarmonySecondaryButton(
+            label: '查看开源项目与部署教程',
+            icon: Icons.code_rounded,
             onPressed: () => didaOpenExternalUrl(
               'https://github.com/chengzhnag/harmony-ledger-workers',
             ),
-            icon: const Icon(Icons.code_rounded, size: 15),
-            label: const Text('查看开源项目与部署教程'),
           ),
         ],
       ),

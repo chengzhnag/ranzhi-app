@@ -70,6 +70,8 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
               onRefresh: _refresh,
               onSettings: _openSettings,
               onViewAll: () => setState(() => _tab = 2),
+              onViewLedgers: () => setState(() => _tab = 1),
+              onViewContacts: () => setState(() => _tab = 2),
               onNewRecord: _openNewRecord,
             ),
             HarmonyLedgersPage(store: widget.store),
@@ -129,6 +131,8 @@ class HarmonyOverviewTab extends StatelessWidget {
   final VoidCallback onRefresh;
   final VoidCallback onSettings;
   final VoidCallback onViewAll;
+  final VoidCallback onViewLedgers;
+  final VoidCallback onViewContacts;
   final VoidCallback onNewRecord;
 
   const HarmonyOverviewTab({
@@ -138,6 +142,8 @@ class HarmonyOverviewTab extends StatelessWidget {
     required this.onRefresh,
     required this.onSettings,
     required this.onViewAll,
+    required this.onViewLedgers,
+    required this.onViewContacts,
     required this.onNewRecord,
   }) : super(key: key);
 
@@ -185,22 +191,22 @@ class HarmonyOverviewTab extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: HarmonySummaryCard(
-                  label: '总收到',
-                  value: formatHarmonyAmount(store.summary.totalReceived),
-                  tone: AppTheme.success,
-                  wash: AppTheme.successWash,
-                  icon: Icons.arrow_downward_rounded,
+                child: _QuickEntryCard(
+                  icon: Icons.menu_book_outlined,
+                  label: '礼簿归档',
+                  value: '${store.ledgers.length} 本',
+                  hint: '按宴席查看',
+                  onTap: () => onViewLedgers(),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: HarmonySummaryCard(
-                  label: '总送出',
-                  value: formatHarmonyAmount(store.summary.totalGiven),
-                  tone: AppTheme.primary,
-                  wash: AppTheme.primaryWash,
-                  icon: Icons.arrow_upward_rounded,
+                child: _QuickEntryCard(
+                  icon: Icons.contacts_rounded,
+                  label: '常来常往',
+                  value: '${store.contacts.length} 位',
+                  hint: '按人查往来',
+                  onTap: () => onViewContacts(),
                 ),
               ),
             ],
@@ -277,5 +283,90 @@ class HarmonyOverviewTab extends StatelessWidget {
       return '$user 的人情往来 · 数据存在你自己的礼尚服务';
     }
     return '收送结余一目了然';
+  }
+}
+
+/// 概览页快捷入口：把礼簿、联系人数量与跳转合在一张卡里，不与主卡数字重复。
+class _QuickEntryCard extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final String hint;
+  final VoidCallback onTap;
+
+  const _QuickEntryCard({
+    Key? key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.hint,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppTheme.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(12, 11, 10, 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.hairline),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: AppTheme.primaryWash,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Icon(icon, size: 15, color: AppTheme.primary),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppTheme.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      value,
+                      style: TextStyle(
+                        fontFamily: AppTheme.mono,
+                        fontFeatures: AppTheme.tabular,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      hint,
+                      style: TextStyle(fontSize: 10, color: AppTheme.faint),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded,
+                  size: 15, color: AppTheme.faint),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

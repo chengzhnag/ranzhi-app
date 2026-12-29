@@ -258,38 +258,47 @@ class _HarmonyRecordEditorPageState extends State<HarmonyRecordEditorPage> {
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
             ],
+            prefixIcon: Padding(
+              padding: const EdgeInsets.only(left: 12, right: 2),
+              child: Text(
+                '¥',
+                style: TextStyle(
+                  fontFamily: AppTheme.mono,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.primary,
+                ),
+              ),
+            ),
+            style: TextStyle(
+              fontFamily: AppTheme.mono,
+              fontFeatures: AppTheme.tabular,
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: AppTheme.ink,
+            ),
           ),
           const SizedBox(height: 16),
           const RzSectionTitle(title: '事项类型', subtitle: '选一个最贴近的'),
           const SizedBox(height: 8),
           _buildEventGrid(),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: HarmonyTextField(
-                  controller: _nameCtrl,
-                  label: '姓名',
-                  hint: '对方姓名',
-                  maxLength: 30,
-                  onChanged: (_) {
-                    if (_contactId != null) {
-                      setState(() => _contactId = null);
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Padding(
-                padding: const EdgeInsets.only(top: 18),
-                child: HarmonySecondaryButton(
-                  label: '选人',
-                  icon: Icons.contacts_rounded,
-                  height: 44,
-                  onPressed: _pickContact,
-                ),
-              ),
-            ],
+          HarmonyTextField(
+            controller: _nameCtrl,
+            label: '姓名',
+            hint: '对方姓名，或从通讯录选',
+            maxLength: 30,
+            suffixIcon: IconButton(
+              tooltip: '从通讯录选择',
+              icon: Icon(Icons.contacts_rounded,
+                  size: 19, color: AppTheme.primary),
+              onPressed: _pickContact,
+            ),
+            onChanged: (_) {
+              if (_contactId != null) {
+                setState(() => _contactId = null);
+              }
+            },
           ),
           const SizedBox(height: 16),
           const RzSectionTitle(title: '关联礼簿', subtitle: '不选则作为独立记录'),
@@ -311,37 +320,25 @@ class _HarmonyRecordEditorPageState extends State<HarmonyRecordEditorPage> {
             child: HarmonyTextField(
               controller: _dateCtrl,
               label: '日期',
-              hint: '选择日期',
+              hint: '点击选择日期',
               keyboardType: TextInputType.none,
               suffixIcon: Icon(
                 Icons.calendar_today_outlined,
                 size: 17,
                 color: isEdit ? AppTheme.faint : AppTheme.primary,
               ),
+              onTap: isEdit ? null : _pickDate,
             ),
           ),
-          if (!isEdit)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _pickDate,
-                  icon: Icon(Icons.edit_calendar_outlined,
-                      size: 15, color: AppTheme.primary),
-                  label: Text('选择日期',
-                      style: TextStyle(fontSize: 12, color: AppTheme.primary)),
-                ),
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                '编辑时日期不可修改（服务端暂不支持改期）',
-                style: TextStyle(fontSize: 10.5, color: AppTheme.faint),
-              ),
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              isEdit
+                  ? '编辑时日期不可修改（服务端暂不支持改期）'
+                  : '点击上方日期框可另选日期',
+              style: TextStyle(fontSize: 10.5, color: AppTheme.faint),
             ),
+          ),
           const SizedBox(height: 16),
           HarmonyTextField(
             controller: _noteCtrl,
@@ -391,8 +388,8 @@ class _HarmonyRecordEditorPageState extends State<HarmonyRecordEditorPage> {
   Widget _typeChip(HarmonyType type) {
     final active = _type == type;
     final color = type == HarmonyType.give
-        ? AppTheme.primary
-        : AppTheme.success;
+        ? HarmonyTone.give
+        : HarmonyTone.receive;
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: () => setState(() => _type = type),
