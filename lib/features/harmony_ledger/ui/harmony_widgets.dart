@@ -191,6 +191,7 @@ class HarmonyTextField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
   final GestureTapCallback? onTap;
+  final FocusNode? focusNode;
 
   const HarmonyTextField({
     Key? key,
@@ -210,6 +211,7 @@ class HarmonyTextField extends StatelessWidget {
     this.onChanged,
     this.onSubmitted,
     this.onTap,
+    this.focusNode,
   }) : super(key: key);
 
   @override
@@ -232,6 +234,7 @@ class HarmonyTextField extends StatelessWidget {
         ],
         TextField(
           controller: controller,
+          focusNode: focusNode,
           keyboardType: keyboardType,
           textInputAction: textInputAction,
           obscureText: obscureText,
@@ -780,6 +783,71 @@ class HarmonyRecordCard extends StatelessWidget {
 }
 
 /// 通用二次确认弹窗。
+/// 礼尚账本统一弹窗：更宽、内边距减半，避免窄弹窗里表单拥挤。
+Widget harmonyDialog({
+  required Widget title,
+  required Widget content,
+  required List<Widget> actions,
+}) {
+  return Builder(
+    builder: (ctx) {
+      final width = MediaQuery.of(ctx).size.width;
+      // 手机上左右只留 8（默认 40），宽屏最大 440。
+      final side = width > 456 ? (width - 440) / 2 : 8.0;
+      return AlertDialog(
+        title: title,
+        content: content,
+        actions: actions,
+        insetPadding: EdgeInsets.symmetric(horizontal: side, vertical: 24),
+        titlePadding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+        contentPadding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+        actionsPadding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+      );
+    },
+  );
+}
+
+/// 首次进入模块的统一加载态：进度指示 + 文案，避免先闪一屏全 0。
+class HarmonyLoadingState extends StatelessWidget {
+  final String message;
+
+  const HarmonyLoadingState({
+    Key? key,
+    this.message = '正在加载…',
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return RzScaffold(
+      header: false,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 30,
+              height: 30,
+              child: CircularProgressIndicator(
+                color: AppTheme.primary,
+                strokeWidth: 2.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 Future<bool> showHarmonyConfirm(
   BuildContext context, {
   required String title,
@@ -789,7 +857,7 @@ Future<bool> showHarmonyConfirm(
 }) async {
   final ok = await showDialog<bool>(
     context: context,
-    builder: (_) => AlertDialog(
+    builder: (_) => harmonyDialog(
       title: Text(
         title,
         style: TextStyle(

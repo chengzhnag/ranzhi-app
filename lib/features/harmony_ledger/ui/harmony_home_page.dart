@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../../shared/theme.dart';
 import '../data/harmony_store.dart';
+import 'harmony_login_page.dart';
 import 'harmony_main_page.dart';
 import 'harmony_setup_page.dart';
 
-/// 礼尚账本模块入口：按「未配置/未登录 → 连接登录页 / 已登录 → 主界面」切换。
-/// 工具箱只 push 这一个页面，返回键始终回到工具箱，不会在模块里堆路由。
+/// 礼尚账本模块入口：按「未配置 → 介绍与服务地址 / 未登录 → 独立登录页 / 已登录 → 主界面」切换。
+/// 与「云端瞬间」保持一致；工具箱只 push 这一个页面，返回键始终回到工具箱。
 class HarmonyHomePage extends StatefulWidget {
   const HarmonyHomePage({Key? key}) : super(key: key);
 
@@ -25,6 +26,10 @@ class _HarmonyHomePageState extends State<HarmonyHomePage> {
     });
   }
 
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -41,13 +46,11 @@ class _HarmonyHomePageState extends State<HarmonyHomePage> {
             ),
           );
         }
-        if (!_store.configured || !_store.loggedIn) {
-          return HarmonySetupPage(
-            store: _store,
-            onDone: () {
-              if (mounted) setState(() {});
-            },
-          );
+        if (!_store.configured) {
+          return HarmonySetupPage(store: _store, onDone: _refresh);
+        }
+        if (!_store.loggedIn) {
+          return HarmonyLoginPage(store: _store, onDone: _refresh);
         }
         return HarmonyMainPage(store: _store);
       },

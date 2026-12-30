@@ -11,10 +11,16 @@ import 'harmony_record_editor_page.dart';
 import 'harmony_widgets.dart';
 
 /// 记录与联系人页：双 Tab，支持按姓名搜索、送出/收到筛选与分页加载。
+/// subTab 由外层传入，供首页「常来常往」直接切到联系人子 Tab。
 class HarmonyRecordsPage extends StatefulWidget {
   final HarmonyStore store;
+  final ValueNotifier<int>? subTab;
 
-  const HarmonyRecordsPage({Key? key, required this.store}) : super(key: key);
+  const HarmonyRecordsPage({
+    Key? key,
+    required this.store,
+    this.subTab,
+  }) : super(key: key);
 
   @override
   State<HarmonyRecordsPage> createState() => _HarmonyRecordsPageState();
@@ -36,17 +42,27 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
+  int _lastDataVersion = -1;
 
   @override
   void initState() {
     super.initState();
-    _tab = TabController(length: 2, vsync: this);
+    _tab = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.subTab?.value == 1 ? 1 : 0,
+    );
+    _lastDataVersion = widget.store.dataVersion;
+    widget.store.addListener(_onStoreChanged);
+    widget.subTab?.addListener(_onSubTabChanged);
     _scroll.addListener(_onScroll);
     _loadRecords(reset: true);
   }
 
   @override
   void dispose() {
+    widget.store.removeListener(_onStoreChanged);
+    widget.subTab?.removeListener(_onSubTabChanged);
     _debounce?.cancel();
     _scroll.removeListener(_onScroll);
     _scroll.dispose();
@@ -54,6 +70,29 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
     _recordSearch.dispose();
     _contactSearch.dispose();
     super.dispose();
+  }
+
+  /// 远端数据更新（例如从最近活动或礼簿详情删除了一笔）后重拉第一页，
+  /// 避免这里继续展示已删除的记录。
+  void _onStoreChanged() {
+    final version = widget.store.dataVersion;
+    if (_lastDataVersion < 0) {
+      _lastDataVersion = version;
+      return;
+    }
+    if (version == _lastDataVersion) return;
+    _lastDataVersion = version;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadRecords(reset: true);
+    });
+  }
+
+  void _onSubTabChanged() {
+    final target = widget.subTab?.value;
+    if (target == null || target == _tab.index) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && target >= 0 && target < 2) _tab.index = target;
+    });
   }
 
   void _onScroll() {
@@ -128,7 +167,7 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialog) => AlertDialog(
+        builder: (ctx, setDialog) => harmonyDialog(
           title: Text(
             '新建联系人',
             style: TextStyle(
@@ -150,7 +189,7 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
                 },
               ),
               if (error != null) ...[
-                const SizedBox(height: 6),
+                const SizedBox(height: 4),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Text(error!,
@@ -158,7 +197,7 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
                           fontSize: 11.5, color: AppTheme.error)),
                 ),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
               HarmonyTextField(
                 controller: noteCtrl,
                 label: '备注（选填）',

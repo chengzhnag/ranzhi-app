@@ -557,9 +557,17 @@ class SecureStore {
   static const String _kHarmonyDomain = 'harmony_ledger_domain';
   static const String _kHarmonyToken = 'harmony_ledger_token';
   static const String _kHarmonySession = 'harmony_ledger_session';
+  // 记住登录邮箱：登录态失效或主动退出后保留，重新登录只需输入密码。
+  static const String _kHarmonyEmail = 'harmony_ledger_email';
 
   static Future<String?> readHarmonyDomain() =>
       _storage.read(key: _kHarmonyDomain);
+
+  static Future<String?> readHarmonyEmail() =>
+      _storage.read(key: _kHarmonyEmail);
+
+  static Future<void> saveHarmonyEmail(String email) =>
+      _storage.write(key: _kHarmonyEmail, value: email);
 
   static Future<void> saveHarmonyDomain(String domain) =>
       _storage.write(key: _kHarmonyDomain, value: domain);
@@ -588,9 +596,13 @@ class SecureStore {
     await _storage.delete(key: _kHarmonySession);
   }
 
+  static Future<void> clearHarmonyEmail() =>
+      _storage.delete(key: _kHarmonyEmail);
+
   static Future<void> clearHarmonyConfig() async {
     await clearHarmonyAuth();
     await _storage.delete(key: _kHarmonyDomain);
+    await _storage.delete(key: _kHarmonyEmail);
   }
 
   /// 生成安全随机字节（Random.secure 来自系统熵源，不可预测）。

@@ -500,7 +500,7 @@ void main() {
   });
 
   group('礼尚账本页面与首页入口', () {
-    testWidgets('连接登录页展示服务地址、测试连接与登录入口', (tester) async {
+    testWidgets('配置页只展示项目介绍与服务地址，不带登录表单', (tester) async {
       const secureChannel =
           MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
       tester.binding.defaultBinaryMessenger
@@ -521,10 +521,11 @@ void main() {
 
       expect(find.text('礼尚账本'), findsWidgets);
       expect(find.text('HARMONY LEDGER'), findsOneWidget);
-      expect(find.text('服务地址'), findsOneWidget);
-      expect(find.text('测试连接'), findsOneWidget);
-      expect(find.text('登录'), findsOneWidget);
-      expect(find.text('还没有账号？去注册'), findsOneWidget);
+      expect(find.text('礼尚账本 · Harmony Ledger'), findsOneWidget);
+      expect(find.text('你的服务域名'), findsOneWidget);
+      expect(find.text('连接并继续'), findsOneWidget);
+      expect(find.text('测试连接'), findsNothing);
+      expect(find.text('还没有账号？去注册'), findsNothing);
       expect(tester.takeException(), isNull);
     });
 
@@ -567,19 +568,19 @@ void main() {
       store.seedForTest(domain: 'https://ledge.test', session: session);
       HarmonyStore.apiFactory = (baseUrl, token) =>
           _FakeHarmonyApi(shouldFail: () => false);
-      await store.refresh();
+            await store.refresh();
 
       tester.binding.window.physicalSizeTestValue = const Size(390, 1200);
       tester.binding.window.devicePixelRatioTestValue = 1.0;
       addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
       addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
 
-      await tester.pumpWidget(MaterialApp(
+            await tester.pumpWidget(MaterialApp(
         theme: AppTheme.light,
         home: const HarmonyHomePage(),
       ));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 250));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 250));
 
       expect(find.text('当前结余'), findsNWidgets(2));
       expect(find.text('+¥400'), findsNWidgets(2));
@@ -591,9 +592,9 @@ void main() {
       expect(find.text('王五'), findsNWidgets(2));
       expect(find.text('记一笔'), findsOneWidget);
       expect(find.text('概览'), findsOneWidget);
-      expect(find.text('礼簿'), findsNWidgets(2));
+      expect(find.text('礼簿'), findsOneWidget);
       expect(find.text('往来'), findsOneWidget);
-      expect(find.text('统计'), findsNWidgets(2));
+      expect(find.text('统计'), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       store.invalidateToken();
@@ -1018,17 +1019,237 @@ group('礼尚账本 V2 页面', () {
   });
 });
 
+
+  group('礼尚账本体验修复', () {
+    testWidgets('未配置进配置页，配置后进独立登录页并记住账号', (tester) async {
+      _setTestViewport(tester);
+      final store = HarmonyStore.instance;
+      await store.clearConfig();
+      HarmonyStore.apiFactory = (_, __) =>
+          _FakeHarmonyApi(shouldFail: () => false);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const HarmonyHomePage(),
+      ));
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('你的服务域名'), findsOneWidget);
+      expect(find.text('连接并继续'), findsOneWidget);
+      expect(find.text('登录'), findsNothing);
+
+      // 已配置未登录：独立登录页，记住账号时只需输入密码。
+      const noTokenSession = HarmonySession(
+        id: 'u-1',
+        name: '张三',
+        email: 'a@b.com',
+        activeFamilyId: 'f-1',
+        familyIds: ['f-1'],
+        token: '',
+      );
+      store.seedForTest(
+        domain: 'https://ledge.test',
+        session: noTokenSession,
+        rememberedEmail: 'a@b.com',
+      );
+      await tester.pump();
+      expect(find.text('登录礼尚账本'), findsOneWidget);
+      expect(find.text('已记住上次登录的账号，输入密码即可进入'), findsOneWidget);
+      expect(find.text('a@b.com'), findsOneWidget);
+      expect(find.text('换账号'), findsOneWidget);
+      expect(find.text('邮箱'), findsNothing);
+
+      // 登录态失效：仍保留账号，提示重新登录。
+      store.invalidateToken();
+      await tester.pump();
+      expect(find.text('登录态已失效，请输入密码重新登录'), findsOneWidget);
+      expect(find.text('a@b.com'), findsOneWidget);
+
+      await tester.tap(find.text('换账号'));
+      await tester.pump();
+      expect(find.text('邮箱'), findsOneWidget);
+      await store.logout();
+    });
+
+    test('首页头部描述不重复拼接用户名与家庭名', () async {
+      _seedV2Store();
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      final caption = HarmonyOverviewTab.sessionCaption(store);
+      expect(caption, contains('张家'));
+      expect(caption, isNot(contains('张三 的')));
+      expect(caption, contains('人情往来'));
+      await store.logout();
+    });
+
+    testWidgets('四个 Tab 共享外层头部且右侧都是设置', (tester) async {
+      _seedV2Store();
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      _setTestViewport(tester);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+
+      for (final label in ['概览', '礼簿', '往来', '统计']) {
+        await tester.tap(find.text(label));
+        await tester.pump();
+        expect(find.text('HARMONY LEDGER'), findsOneWidget);
+        expect(find.byTooltip('设置'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+      await store.logout();
+    });
+
+    testWidgets('首页常来常往直接落到往来下的联系人 Tab', (tester) async {
+      _seedV2Store();
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      _setTestViewport(tester);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+
+      await tester.tap(find.text('常来常往'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+      expect(tabBar.controller!.index, 1);
+      expect(tester.takeException(), isNull);
+      await store.logout();
+    });
+
+    testWidgets('新建礼簿与新建联系人弹窗更宽且内边距减半', (tester) async {
+      _seedV2Store();
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      _setTestViewport(tester);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+
+      await tester.tap(find.text('礼簿'));
+      await tester.pump();
+      await tester.tap(find.text('新建礼簿'));
+      await tester.pump();
+            AlertDialog dialog = tester.widget(find.byType(AlertDialog));
+            expect(dialog.insetPadding.resolve(TextDirection.ltr).left, lessThanOrEqualTo(10));
+      expect(dialog.titlePadding!.resolve(TextDirection.ltr).left, lessThanOrEqualTo(16));
+      expect(dialog.contentPadding.resolve(TextDirection.ltr).left, lessThanOrEqualTo(12));
+      await tester.tap(find.text('取消'));
+      await tester.pump();
+
+      await tester.tap(find.text('往来'));
+      await tester.pump();
+      await tester.tap(find.text('联系人'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.text('新建联系人'));
+      await tester.pump();
+      dialog = tester.widget(find.byType(AlertDialog));
+      expect(dialog.insetPadding.resolve(TextDirection.ltr).left, lessThanOrEqualTo(10));
+      expect(dialog.contentPadding.resolve(TextDirection.ltr).left, lessThanOrEqualTo(12));
+      expect(tester.takeException(), isNull);
+      await store.logout();
+    });
+
+    testWidgets('从最近活动或礼簿删除后往来列表同步移除', (tester) async {
+      final deleted = <String>{};
+      _seedV2Store();
+      HarmonyStore.apiFactory = (_, __) => _FakeHarmonyApi(
+        shouldFail: () => false,
+        deletedIds: deleted,
+      );
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      _setTestViewport(tester);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+      await tester.tap(find.text('往来'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('王五'), findsWidgets);
+
+      await store.deleteRecord('r-1');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('还没有礼金记录'), findsNWidgets(2));
+      expect(find.text('王五'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await store.logout();
+    });
+
+    testWidgets('首页与统计页首次拉取数据时显示 loading', (tester) async {
+      _setTestViewport(tester);
+      final store = HarmonyStore.instance;
+      await store.logout();
+      store.seedForTest(domain: 'https://ledge.test', session: _v2Session);
+      HarmonyStore.apiFactory = (_, __) => _FakeHarmonyApi(
+        shouldFail: () => false,
+        latency: const Duration(milliseconds: 300),
+      );
+      final pending = store.refresh(silent: true);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+            expect(find.text('正在拉取礼尚数据…'), findsWidgets);
+      await tester.pump(const Duration(milliseconds: 400));
+      await pending;
+      await tester.pump();
+      expect(find.text('正在拉取礼尚数据…'), findsNothing);
+      expect(find.text('当前结余'), findsNWidgets(2));
+
+      // 统计页同样有首次加载态。
+      await store.logout();
+      store.seedForTest(domain: 'https://ledge.test', session: _v2Session);
+      final pendingStats = store.refresh(silent: true);
+      await tester.tap(find.text('统计'));
+      await tester.pump();
+            expect(find.text('正在拉取礼尚数据…'), findsWidgets);
+      await tester.pump(const Duration(milliseconds: 400));
+      await pendingStats;
+      await tester.pump();
+      expect(find.text('正在拉取礼尚数据…'), findsNothing);
+      expect(find.text('关键数字'), findsOneWidget);
+      await store.logout();
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+  });
+
 }
 
 /// 用于状态缓存与 UI 测试的轻量假客户端。
 class _FakeHarmonyApi extends HarmonyApi {
   final bool Function() shouldFail;
+  final Set<String> deletedIds;
+  final Duration latency;
 
-  _FakeHarmonyApi({required this.shouldFail})
-      : super(baseUrl: 'https://ledge.test', token: 'jwt');
+  _FakeHarmonyApi({
+    required this.shouldFail,
+    Set<String>? deletedIds,
+    this.latency = Duration.zero,
+  })  : deletedIds = deletedIds ?? <String>{},
+        super(baseUrl: 'https://ledge.test', token: 'jwt');
 
   @override
   Future<void> probe() async {}
+
+  @override
+  Future<void> deleteRecord(String id) async {
+    if (latency > Duration.zero) await Future<void>.delayed(latency);
+    deletedIds.add(id);
+  }
 
   @override
   Future<HarmonySummary> fetchSummary(String familyId) async {
@@ -1063,21 +1284,20 @@ class _FakeHarmonyApi extends HarmonyApi {
     int page = 1,
     int limit = 30,
   }) async {
+    if (latency > Duration.zero) await Future<void>.delayed(latency);
     if (shouldFail()) throw const HarmonyApiException('暂时没能连上礼尚服务');
-    return HarmonyRecordPage(
-      records: [
-        HarmonyRecord(
-          id: 'r-1',
-          familyId: familyId,
-          type: HarmonyType.receive,
-          amount: 1000,
-          personName: '王五',
-          eventType: 'wedding',
-          timestamp: 1712000000000,
-        ),
-      ],
-      total: 1,
-    );
+    final records = [
+      HarmonyRecord(
+        id: 'r-1',
+        familyId: familyId,
+        type: HarmonyType.receive,
+        amount: 1000,
+        personName: '王五',
+        eventType: 'wedding',
+        timestamp: 1712000000000,
+      ),
+    ].where((r) => !deletedIds.contains(r.id)).toList();
+    return HarmonyRecordPage(records: records, total: records.length);
   }
 
   @override

@@ -43,12 +43,13 @@ class _HarmonyStatsPageState extends State<HarmonyStatsPage> {
     return AnimatedBuilder(
       animation: widget.store,
       builder: (_, __) {
+        if (widget.store.initialLoading) {
+          return const HarmonyLoadingState(message: '正在拉取礼尚数据…');
+        }
         final s = widget.store.summary;
         final d = widget.store.detailed;
         return RzScaffold(
-          title: '统计',
-          eyebrow: 'STATISTICS',
-          caption: '看看这些年的人情往来',
+          header: false,
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
             children: [

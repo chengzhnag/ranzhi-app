@@ -50,9 +50,7 @@ class _HarmonyLedgersPageState extends State<HarmonyLedgersPage> {
       builder: (_, __) {
         final ledgers = widget.store.ledgers;
         return RzScaffold(
-          title: '礼簿',
-          eyebrow: 'LEDGERS',
-          caption: '按宴席归档，收送金额自动汇总',
+          header: false,
           body: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
             children: [
@@ -562,7 +560,7 @@ class _LedgerEditorDialogState extends State<_LedgerEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return harmonyDialog(
       title: Text(
         widget.existing == null ? '新建礼簿' : '编辑礼簿',
         style: TextStyle(
@@ -581,7 +579,7 @@ class _LedgerEditorDialogState extends State<_LedgerEditorDialog> {
               hint: '如：表哥婚礼、外婆寿宴',
               maxLength: 40,
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 6),
             HarmonyTextField(
               controller: _dateCtrl,
               label: '日期',
@@ -607,7 +605,7 @@ class _LedgerEditorDialogState extends State<_LedgerEditorDialog> {
               maxLength: 80,
             ),
             if (_error != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               RzInfoNote(text: _error!, tone: RzNoteTone.warn),
             ],
           ],

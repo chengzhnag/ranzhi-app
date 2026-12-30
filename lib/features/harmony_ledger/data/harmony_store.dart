@@ -19,6 +19,7 @@ class HarmonyStore extends ChangeNotifier {
 
   bool _loaded = false;
   String? _domain;
+  String? _rememberedEmail;
   HarmonySession? _session;
 
   HarmonySummary _summary = const HarmonySummary();
@@ -33,11 +34,13 @@ class HarmonyStore extends ChangeNotifier {
   DateTime? _lastSyncedAt;
   String? _lastError;
   bool _refreshing = false;
+  int _dataVersion = 0;
 
   bool get loaded => _loaded;
   bool get configured => _domain != null && _domain!.isNotEmpty;
   bool get loggedIn => _session != null && _session!.token.isNotEmpty;
   String? get domain => _domain;
+  String? get rememberedEmail => _rememberedEmail;
   HarmonySession? get session => _session;
   String get familyId => _session?.activeFamilyId ?? '';
 
@@ -67,6 +70,12 @@ class HarmonyStore extends ChangeNotifier {
   String? get lastError => _lastError;
   bool get refreshing => _refreshing;
 
+  /// 首次进入且正在拉取远端数据：页面据此显示 loading，避免先闪一屏全 0。
+  bool get initialLoading => loggedIn && _lastSyncedAt == null && _refreshing;
+
+  /// 远端数据成功更新的版本号：列表页据此重拉，避免删除后残留旧记录。
+  int get dataVersion => _dataVersion;
+
   HarmonyApi _makeApi() {
     final api = apiFactory != null
         ? apiFactory!(_domain ?? '', _session?.token ?? '')
@@ -85,7 +94,9 @@ class HarmonyStore extends ChangeNotifier {
       final domain = await SecureStore.readHarmonyDomain();
       final token = await SecureStore.readHarmonyToken();
       final rawSession = await SecureStore.readHarmonySession();
+      final email = await SecureStore.readHarmonyEmail();
       _domain = (domain == null || domain.isEmpty) ? null : domain;
+      _rememberedEmail = (email == null || email.isEmpty) ? null : email;
       _session = (token == null || token.isEmpty || rawSession == null)
           ? null
           : HarmonySession.fromJson(rawSession).copyWithToken(token);
@@ -104,9 +115,11 @@ class HarmonyStore extends ChangeNotifier {
   void seedForTest({
     required String domain,
     required HarmonySession session,
+    String? rememberedEmail,
   }) {
     _domain = domain;
     _session = session;
+    _rememberedEmail = rememberedEmail;
     _loaded = true;
     notifyListeners();
   }
@@ -121,10 +134,12 @@ class HarmonyStore extends ChangeNotifier {
     } finally {
       api.close();
     }
-    // 换了服务地址，旧 token / 会话与缓存一并失效（不同部署的账号体系不同）。
+    // 换了服务地址，旧 token / 会话、记住的账号与缓存一并失效（不同部署的账号体系不同）。
     if (normalized != _domain) {
       await SecureStore.clearHarmonyAuth();
+      await SecureStore.clearHarmonyEmail().catchError((_) {});
       _session = null;
+      _rememberedEmail = null;
       _clearCache();
     }
     _domain = normalized;
@@ -170,7 +185,13 @@ class HarmonyStore extends ChangeNotifier {
     await SecureStore.saveHarmonyToken(session.token).catchError((_) {});
     await SecureStore.saveHarmonySession(session.toJson())
         .catchError((_) {});
+    // 记住邮箱：登录态失效或主动退出后，重新登录只需输入密码。
+    if (session.email.isNotEmpty) {
+      _rememberedEmail = session.email;
+      await SecureStore.saveHarmonyEmail(session.email).catchError((_) {});
+    }
     _clearCache();
+    _dataVersion++;
     notifyListeners();
   }
 
@@ -186,6 +207,7 @@ class HarmonyStore extends ChangeNotifier {
     await SecureStore.clearHarmonyConfig().catchError((_) {});
     _domain = null;
     _session = null;
+    _rememberedEmail = null;
     _clearCache();
     notifyListeners();
   }
@@ -271,6 +293,7 @@ class HarmonyStore extends ChangeNotifier {
       }
       if (successCount > 0) {
         _lastSyncedAt = DateTime.now();
+        _dataVersion++;
         if (_lastError != null && successCount >= 4) {
           // 核心数据都成功，仅个别扩展接口失败时静默处理。
           _lastError = null;

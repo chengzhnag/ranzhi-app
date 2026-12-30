@@ -11,7 +11,7 @@ import 'harmony_settings_page.dart';
 import 'harmony_stats_page.dart';
 import 'harmony_widgets.dart';
 
-/// 登录后主界面：底部 4 Tab（概览 / 礼簿 / 往来 / 统计）+ 全局「记一笔」。
+/// 登录后主界面：外层统一头部（右侧设置）+ 底部 4 Tab（概览 / 礼簿 / 往来 / 统计）+ 全局「记一笔」。
 class HarmonyMainPage extends StatefulWidget {
   final HarmonyStore store;
 
@@ -24,6 +24,7 @@ class HarmonyMainPage extends StatefulWidget {
 class _HarmonyMainPageState extends State<HarmonyMainPage> {
   int _tab = 0;
   bool _refreshing = false;
+  final ValueNotifier<int> _recordsSubTab = ValueNotifier<int>(0);
 
   @override
   void initState() {
@@ -31,6 +32,12 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
     if (widget.store.lastSyncedAt == null) {
       widget.store.refresh(silent: true);
     }
+  }
+
+  @override
+  void dispose() {
+    _recordsSubTab.dispose();
+    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -66,29 +73,64 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
     );
   }
 
+  /// 跳转到「往来」Tab 的指定子页；0 = 往来记录，1 = 联系人。
+  void _openRecords(int subTab) {
+    _recordsSubTab.value = subTab;
+    setState(() => _tab = 2);
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: widget.store,
-      builder: (_, __) => Scaffold(
-        backgroundColor: AppTheme.background,
-        body: IndexedStack(
-          index: _tab,
+      builder: (_, __) => RzScaffold(
+        header: false,
+        body: Column(
           children: [
-            HarmonyOverviewTab(
-              store: widget.store,
-              refreshing: _refreshing,
-              onRefresh: _refresh,
-              onSettings: _openSettings,
-              onViewAll: () => setState(() => _tab = 2),
-              onViewLedgers: () => setState(() => _tab = 1),
-              onViewContacts: () => setState(() => _tab = 2),
-              onOpenLedger: _openLedger,
-              onNewRecord: _openNewRecord,
+            RzHeader(
+              title: '礼尚账本',
+              eyebrow: 'HARMONY LEDGER',
+              caption: HarmonyOverviewTab.sessionCaption(widget.store),
+              showBack: ModalRoute.of(context)?.canPop ?? false,
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: RzHeaderButton(
+                    icon: Icons.refresh_rounded,
+                    tooltip: '刷新数据',
+                    onTap: _refreshing || widget.store.initialLoading
+                        ? null
+                        : _refresh,
+                  ),
+                ),
+                RzHeaderButton(
+                  icon: Icons.settings_outlined,
+                  tooltip: '设置',
+                  onTap: _openSettings,
+                ),
+              ],
             ),
-            HarmonyLedgersPage(store: widget.store),
-            HarmonyRecordsPage(store: widget.store),
-            HarmonyStatsPage(store: widget.store),
+            Expanded(
+              child: IndexedStack(
+                index: _tab,
+                children: [
+                  HarmonyOverviewTab(
+                    store: widget.store,
+                    onViewAll: () => _openRecords(0),
+                    onViewLedgers: () => setState(() => _tab = 1),
+                    onViewContacts: () => _openRecords(1),
+                    onOpenLedger: _openLedger,
+                    onNewRecord: _openNewRecord,
+                  ),
+                  HarmonyLedgersPage(store: widget.store),
+                  HarmonyRecordsPage(
+                    store: widget.store,
+                    subTab: _recordsSubTab,
+                  ),
+                  HarmonyStatsPage(store: widget.store),
+                ],
+              ),
+            ),
           ],
         ),
         bottomNavigationBar: BottomNavigationBar(
@@ -137,11 +179,9 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
 }
 
 /// 首页概览：结余主卡 + 总收/总送 + 最近活动 + 快捷入口。
+/// 头部由外层 HarmonyMainPage 统一提供，四个 Tab 共享。
 class HarmonyOverviewTab extends StatelessWidget {
   final HarmonyStore store;
-  final bool refreshing;
-  final VoidCallback onRefresh;
-  final VoidCallback onSettings;
   final VoidCallback onViewAll;
   final VoidCallback onViewLedgers;
   final VoidCallback onViewContacts;
@@ -151,9 +191,6 @@ class HarmonyOverviewTab extends StatelessWidget {
   const HarmonyOverviewTab({
     Key? key,
     required this.store,
-    required this.refreshing,
-    required this.onRefresh,
-    required this.onSettings,
     required this.onViewAll,
     required this.onViewLedgers,
     required this.onViewContacts,
@@ -174,26 +211,12 @@ class HarmonyOverviewTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (store.initialLoading) {
+      return const HarmonyLoadingState(message: '正在拉取礼尚数据…');
+    }
     final recent = store.recentRecords;
     return RzScaffold(
-      title: '礼尚账本',
-      eyebrow: 'HARMONY LEDGER',
-      caption: sessionCaption(store),
-      actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: RzHeaderButton(
-            icon: Icons.refresh_rounded,
-            tooltip: '刷新数据',
-            onTap: refreshing ? null : onRefresh,
-          ),
-        ),
-        RzHeaderButton(
-          icon: Icons.settings_outlined,
-          tooltip: '连接与账号',
-          onTap: onSettings,
-        ),
-      ],
+      header: false,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
         children: [
@@ -298,16 +321,13 @@ class HarmonyOverviewTab extends StatelessWidget {
     );
   }
 
+  /// 头部描述：直接用家庭名或用户名，避免「张三 的张三的家」这类重复拼接。
   static String sessionCaption(HarmonyStore store) {
-    final user = store.session?.name;
     final family = store.familyName;
-    if (user != null && user.isNotEmpty) {
-      final scope = family.isNotEmpty && family != store.familyId
-          ? '$family · '
-          : '';
-      return '$user 的$scope人情往来 · 数据存在你自己的礼尚服务';
-    }
-    return '收送结余一目了然';
+    final hasFamily = family.isNotEmpty && family != store.familyId;
+    final name = hasFamily ? family : (store.session?.name ?? '');
+    if (name.isEmpty) return '收送结余一目了然 · 数据存在你自己的礼尚服务';
+    return '$name · 人情往来 · 数据存在你自己的礼尚服务';
   }
 }
 
