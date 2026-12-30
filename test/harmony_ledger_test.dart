@@ -17,6 +17,7 @@ import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_record_editor_page
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_settings_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_setup_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_stats_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_timeline_page.dart';
 import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
 import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
@@ -1227,6 +1228,183 @@ group('礼尚账本 V2 页面', () {
     });
   });
 
+  group('礼尚账本 V3 与问题修复', () {
+    test('新建记录手填新姓名自动建联系人并备注当前时间+自动创建', () async {
+      final createdContacts = <Map<String, String>>[];
+      final createdRecords = <HarmonyRecord>[];
+      _seedV2Store();
+      HarmonyStore.apiFactory = (_, __) => _FakeHarmonyApi(
+        shouldFail: () => false,
+        createdContacts: createdContacts,
+        createdRecords: createdRecords,
+      );
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      Future<void> add(String name) => store.saveRecord(
+            type: HarmonyType.give,
+            amount: 600,
+            personName: name,
+            eventType: 'wedding',
+            description: '',
+            timestamp: DateTime(2026, 12, 30).millisecondsSinceEpoch,
+            ledgerId: null,
+            contactId: null,
+          );
+      await add('赵六');
+      expect(createdContacts, hasLength(1));
+      expect(createdContacts.first['name'], '赵六');
+      expect(
+        RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2} 自动创建$')
+            .hasMatch(createdContacts.first['remarks'] ?? ''),
+        isTrue,
+      );
+      expect(createdRecords.first.contactId, 'c-auto-1');
+      // 同名联系人复用，不重复建。
+      await add('赵六');
+      expect(createdContacts, hasLength(1));
+      expect(createdRecords.last.contactId, 'c-auto-1');
+      await store.logout();
+    });
+
+    test('联系人编辑与删除走 PATCH / DELETE 并刷新缓存', () async {
+      final patched = <Map<String, dynamic>>[];
+      final deleted = <String>[];
+      _seedV2Store();
+      HarmonyStore.apiFactory = (_, __) => _FakeHarmonyApi(
+        shouldFail: () => false,
+        patchedContacts: patched,
+        deletedContacts: deleted,
+      );
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      const contact = HarmonyContact(id: 'c-1', familyId: 'f-1', name: '王五');
+      await store.updateContact(contact, name: '王五五', remarks: '表哥');
+      expect(patched, hasLength(1));
+      expect(patched.first['id'], 'c-1');
+      expect(patched.first['name'], '王五五');
+      await store.deleteContact('c-1');
+      expect(deleted, ['c-1']);
+      await store.logout();
+    });
+
+    testWidgets('礼簿页首次拉取显示 loading', (tester) async {
+      _setTestViewport(tester);
+      final store = HarmonyStore.instance;
+      await store.logout();
+      store.seedForTest(domain: 'https://ledge.test', session: _v2Session);
+      HarmonyStore.apiFactory = (_, __) => _FakeHarmonyApi(
+        shouldFail: () => false,
+        latency: const Duration(milliseconds: 300),
+      );
+      final pending = store.refresh(silent: true);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+      await tester.tap(find.text('礼簿'));
+      await tester.pump();
+      expect(find.text('正在拉取礼簿…'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400));
+      await pending;
+      await tester.pump();
+      expect(find.text('正在拉取礼簿…'), findsNothing);
+      expect(find.text('全部礼簿'), findsOneWidget);
+      await store.logout();
+      await tester.pump(const Duration(milliseconds: 400));
+    });
+
+    test('礼簿导出目录已在 FileProvider 白名单，系统分享可用', () {
+      final xml =
+          File('android/app/src/main/res/xml/file_paths.xml').readAsStringSync();
+      expect(xml, contains('<cache-path name="harmony_ledger_export"'));
+    });
+
+    testWidgets('联系人卡片可打开编辑弹窗并有删除入口', (tester) async {
+      _seedV2Store();
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      _setTestViewport(tester);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+      await tester.tap(find.text('往来'));
+      await tester.pump();
+      await tester.tap(find.text('联系人'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.tap(find.byTooltip('编辑联系人'));
+      await tester.pump();
+      expect(find.text('编辑联系人'), findsOneWidget);
+      expect(find.text('删除'), findsOneWidget);
+      expect(find.text('保存'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await store.logout();
+    });
+
+    test('时间轴按年与月分组并保持倒序', () {
+      final records = [
+        HarmonyRecord(
+          id: 'r-1',
+          familyId: 'f-1',
+          type: HarmonyType.give,
+          amount: 600,
+          personName: '张三',
+          eventType: 'wedding',
+          timestamp: DateTime(2026, 12, 20).millisecondsSinceEpoch,
+        ),
+        HarmonyRecord(
+          id: 'r-2',
+          familyId: 'f-1',
+          type: HarmonyType.receive,
+          amount: 1000,
+          personName: '王五',
+          eventType: 'birthday',
+          timestamp: DateTime(2025, 3, 5).millisecondsSinceEpoch,
+        ),
+        HarmonyRecord(
+          id: 'r-3',
+          familyId: 'f-1',
+          type: HarmonyType.give,
+          amount: 200,
+          personName: '李四',
+          eventType: 'festival',
+          timestamp: DateTime(2026, 12, 2).millisecondsSinceEpoch,
+        ),
+      ];
+      final groups = groupTimelineByYearMonth(records);
+      expect(groups.keys.toList(), ['2026', '2025']);
+      expect(groups['2026']!.keys.toList(), ['12']);
+      expect(groups['2026']!['12']!.map((r) => r.id).toList(), ['r-1', 'r-3']);
+    });
+
+    testWidgets('时间轴入口可进入年月视图并打开导出长图预览', (tester) async {
+      _seedV2Store();
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      _setTestViewport(tester);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+      await tester.tap(find.text('时间轴').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('往来时间轴'), findsOneWidget);
+      expect(find.text('2024 年'), findsOneWidget);
+      await tester.tap(find.byTooltip('导出时间轴长图'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('导出往来时间轴'), findsOneWidget);
+      expect(find.text('系统分享这张长图'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await store.logout();
+    });
+  });
+
 }
 
 /// 用于状态缓存与 UI 测试的轻量假客户端。
@@ -1234,12 +1412,24 @@ class _FakeHarmonyApi extends HarmonyApi {
   final bool Function() shouldFail;
   final Set<String> deletedIds;
   final Duration latency;
+  final List<Map<String, String>> createdContacts;
+  final List<Map<String, dynamic>> patchedContacts;
+  final List<String> deletedContacts;
+  final List<HarmonyRecord> createdRecords;
 
   _FakeHarmonyApi({
     required this.shouldFail,
     Set<String>? deletedIds,
     this.latency = Duration.zero,
+    List<Map<String, String>>? createdContacts,
+    List<Map<String, dynamic>>? patchedContacts,
+    List<String>? deletedContacts,
+    List<HarmonyRecord>? createdRecords,
   })  : deletedIds = deletedIds ?? <String>{},
+        createdContacts = createdContacts ?? <Map<String, String>>[],
+        patchedContacts = patchedContacts ?? <Map<String, dynamic>>[],
+        deletedContacts = deletedContacts ?? <String>[],
+        createdRecords = createdRecords ?? <HarmonyRecord>[],
         super(baseUrl: 'https://ledge.test', token: 'jwt');
 
   @override
@@ -1249,6 +1439,37 @@ class _FakeHarmonyApi extends HarmonyApi {
   Future<void> deleteRecord(String id) async {
     if (latency > Duration.zero) await Future<void>.delayed(latency);
     deletedIds.add(id);
+  }
+
+  @override
+  Future<String> createContact({
+    required String familyId,
+    required String name,
+    String remarks = '',
+  }) async {
+    final id = 'c-auto-${createdContacts.length + 1}';
+    createdContacts.add(<String, String>{
+      'familyId': familyId,
+      'name': name,
+      'remarks': remarks,
+    });
+    return id;
+  }
+
+  @override
+  Future<void> patchContact(String id, Map<String, dynamic> updates) async {
+    patchedContacts.add(<String, dynamic>{'id': id, ...updates});
+  }
+
+  @override
+  Future<void> deleteContact(String id) async {
+    deletedContacts.add(id);
+  }
+
+  @override
+  Future<String> createRecord(HarmonyRecord record) async {
+    createdRecords.add(record);
+    return 'r-auto-${createdRecords.length + 1}';
   }
 
   @override
@@ -1338,6 +1559,13 @@ class _FakeHarmonyApi extends HarmonyApi {
         name: '王五',
         remarks: '表哥',
       ),
+      for (var i = 0; i < createdContacts.length; i++)
+        HarmonyContact(
+          id: 'c-auto-${i + 1}',
+          familyId: familyId,
+          name: createdContacts[i]['name'] ?? '',
+          remarks: createdContacts[i]['remarks'] ?? '',
+        ),
     ];
   }
 

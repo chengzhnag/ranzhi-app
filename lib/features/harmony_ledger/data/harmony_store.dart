@@ -321,19 +321,50 @@ class HarmonyStore extends ChangeNotifier {
     String? contactId,
   }) async {
     final api = _makeApi();
+    final name = personName.trim();
     try {
       if (existing == null) {
+        // 手填新姓名时自动建成联系人，备注记「当前时间 自动创建」，
+        // 并把新联系人关联到这笔记录；已有同名联系人则直接复用，避免重复。
+        var resolvedContactId = contactId;
+        if ((resolvedContactId == null || resolvedContactId.isEmpty) &&
+            name.isNotEmpty) {
+          for (final c in _contacts) {
+            if (c.name == name) {
+              resolvedContactId = c.id;
+              break;
+            }
+          }
+          if (resolvedContactId == null || resolvedContactId.isEmpty) {
+            try {
+              final createdId = await api.createContact(
+                familyId: familyId,
+                name: name,
+                remarks: '${formatHarmonyDateTime(DateTime.now())} 自动创建',
+              );
+              if (createdId.isNotEmpty) resolvedContactId = createdId;
+            } on HarmonyApiException catch (e) {
+              if (e.isUnauthorized) {
+                invalidateToken();
+                rethrow;
+              }
+              // 联系人自动创建失败不阻挡记账主流程。
+            } catch (_) {
+              // 同上，静默降级为无联系人关联的记录。
+            }
+          }
+        }
         await api.createRecord(HarmonyRecord(
           id: '',
           familyId: familyId,
           type: type,
           amount: amount,
-          personName: personName.trim(),
+          personName: name,
           eventType: eventType,
           description: description.trim(),
           timestamp: timestamp,
           ledgerId: ledgerId,
-          contactId: contactId,
+          contactId: resolvedContactId,
         ));
       } else {
         await api.patchRecord(existing.id, <String, dynamic>{
@@ -430,6 +461,63 @@ class HarmonyStore extends ChangeNotifier {
       api.close();
     }
     await refresh(silent: true);
+  }
+
+  /// 编辑联系人姓名 / 备注（V3）。
+  Future<void> updateContact(
+    HarmonyContact contact, {
+    required String name,
+    String remarks = '',
+  }) async {
+    final api = _makeApi();
+    try {
+      await api.patchContact(contact.id, <String, dynamic>{
+        'name': name.trim(),
+        'remarks': remarks.trim(),
+      });
+    } on HarmonyApiException catch (e) {
+      if (e.isUnauthorized) invalidateToken();
+      rethrow;
+    } finally {
+      api.close();
+    }
+    await refresh(silent: true);
+  }
+
+  /// 删除联系人（V3）；已有关联记录由服务端保留，仅解除关联。
+  Future<void> deleteContact(String id) async {
+    final api = _makeApi();
+    try {
+      await api.deleteContact(id);
+    } on HarmonyApiException catch (e) {
+      if (e.isUnauthorized) invalidateToken();
+      rethrow;
+    } finally {
+      api.close();
+    }
+    await refresh(silent: true);
+  }
+
+  /// 分页拉取时间轴记录（V3），服务端额外带回关联礼簿信息。
+  Future<HarmonyRecordPage> fetchTimelinePage({
+    int page = 1,
+    int limit = 30,
+    String? ledgerId,
+  }) async {
+    final api = _makeApi();
+    try {
+      return await api.fetchTimeline(
+        familyId,
+        page: page,
+        limit: limit,
+        ledgerId: ledgerId,
+      );
+    } on HarmonyApiException catch (e) {
+      if (e.isUnauthorized) invalidateToken();
+      rethrow;
+    } finally {
+      api.close();
+    }
   }
 
   /// 拉取全部分页记录（用于「往来」页的搜索与筛选）。

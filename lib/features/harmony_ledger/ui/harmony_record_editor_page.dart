@@ -286,7 +286,7 @@ class _HarmonyRecordEditorPageState extends State<HarmonyRecordEditorPage> {
           HarmonyTextField(
             controller: _nameCtrl,
             label: '姓名',
-            hint: '对方姓名，或从通讯录选',
+            hint: '输入新姓名会自动建联系人，或从通讯录选',
             maxLength: 30,
             suffixIcon: IconButton(
               tooltip: '从通讯录选择',

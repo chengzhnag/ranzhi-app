@@ -9,6 +9,7 @@ import 'harmony_records_page.dart';
 import 'harmony_record_editor_page.dart';
 import 'harmony_settings_page.dart';
 import 'harmony_stats_page.dart';
+import 'harmony_timeline_page.dart';
 import 'harmony_widgets.dart';
 
 /// 登录后主界面：外层统一头部（右侧设置）+ 底部 4 Tab（概览 / 礼簿 / 往来 / 统计）+ 全局「记一笔」。
@@ -73,6 +74,14 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
     );
   }
 
+  Future<void> _openTimeline() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HarmonyTimelinePage(store: widget.store),
+      ),
+    );
+  }
+
   /// 跳转到「往来」Tab 的指定子页；0 = 往来记录，1 = 联系人。
   void _openRecords(int subTab) {
     _recordsSubTab.value = subTab;
@@ -119,6 +128,7 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
                     onViewAll: () => _openRecords(0),
                     onViewLedgers: () => setState(() => _tab = 1),
                     onViewContacts: () => _openRecords(1),
+                    onOpenTimeline: _openTimeline,
                     onOpenLedger: _openLedger,
                     onNewRecord: _openNewRecord,
                   ),
@@ -186,6 +196,7 @@ class HarmonyOverviewTab extends StatelessWidget {
   final VoidCallback onViewLedgers;
   final VoidCallback onViewContacts;
   final Future<void> Function(String ledgerId) onOpenLedger;
+  final VoidCallback onOpenTimeline;
   final VoidCallback onNewRecord;
 
   const HarmonyOverviewTab({
@@ -195,6 +206,7 @@ class HarmonyOverviewTab extends StatelessWidget {
     required this.onViewLedgers,
     required this.onViewContacts,
     required this.onOpenLedger,
+    required this.onOpenTimeline,
     required this.onNewRecord,
   }) : super(key: key);
 
@@ -272,6 +284,17 @@ class HarmonyOverviewTab extends StatelessWidget {
                 ),
               ),
               const Spacer(),
+              TextButton(
+                onPressed: onOpenTimeline,
+                child: Text(
+                  '时间轴',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppTheme.primary,
+                  ),
+                ),
+              ),
               if (recent.isNotEmpty)
                 TextButton(
                   onPressed: onViewAll,

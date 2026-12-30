@@ -291,6 +291,16 @@ class HarmonyApi {
     return _asMap(data)['id']?.toString() ?? '';
   }
 
+  /// 编辑联系人姓名与备注（V3）。
+  Future<void> patchContact(String id, Map<String, dynamic> updates) async {
+    await _send('PATCH', '/api/contacts/$id', body: updates);
+  }
+
+  /// 删除联系人（V3）；服务端保留已有礼金记录，仅解除关联。
+  Future<void> deleteContact(String id) async {
+    await _send('DELETE', '/api/contacts/$id');
+  }
+
   // ── 家庭协作（V2） ──────────────────────────────────────────────
 
   Future<List<HarmonyFamilySummary>> fetchFamilies(String userId) async {

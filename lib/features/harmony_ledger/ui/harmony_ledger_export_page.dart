@@ -30,6 +30,67 @@ class HarmonyLedgerExportPage extends StatefulWidget {
       _HarmonyLedgerExportPageState();
 }
 
+/// 礼尚账本导出长图公共能力：礼簿长图与时间轴长图共用同一渲染与原生通道。
+/// 图片落在 cache/harmony_ledger_export/，已在 file_paths.xml 对 FileProvider 授权，
+/// 系统分享才能正常拿到 content:// 临时读取权限。
+Future<String?> renderHarmonyExportPng(GlobalKey key) async {
+  final ctx = key.currentContext;
+  if (ctx == null) return null;
+  final boundary = ctx.findRenderObject();
+  if (boundary is! RenderRepaintBoundary) return null;
+  await WidgetsBinding.instance.endOfFrame;
+  final size = boundary.size;
+  if (size.width <= 0 || size.height <= 0) return null;
+  var ratio = 1080 / size.width;
+  if (ratio > 2.0) ratio = 2.0;
+  if (ratio < 1.0) ratio = 1.0;
+  const maxHeight = 12000.0;
+  if (size.height * ratio > maxHeight) ratio = maxHeight / size.height;
+  if (ratio < 0.5) ratio = 0.5;
+  final image = await boundary.toImage(pixelRatio: ratio);
+  final ByteData? data =
+      await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  if (data == null) return null;
+  final temp = await getTemporaryDirectory();
+  final dir = Directory(p.join(temp.path, 'harmony_ledger_export'));
+  if (!await dir.exists()) await dir.create(recursive: true);
+  final file = File(
+    p.join(
+      dir.path,
+      'ranzhi-ledger-${DateTime.now().millisecondsSinceEpoch}.png',
+    ),
+  );
+  await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
+  // 只保留最新一张导出图，避免临时目录堆积。
+  try {
+    await for (final ent in dir.list()) {
+      if (ent is File && ent.path != file.path) {
+        try {
+          await ent.delete();
+        } catch (_) {
+          // 单文件清理失败不影响本次导出。
+        }
+      }
+    }
+  } catch (_) {
+    // 目录枚举失败忽略。
+  }
+  return file.path;
+}
+
+Future<void> saveHarmonyExportPng({
+  required String path,
+  required String displayName,
+}) =>
+    CollageNative.saveToGallery(path: path, displayName: displayName);
+
+Future<void> shareHarmonyExportPng({
+  required String path,
+  required String title,
+}) =>
+    CollageNative.shareFile(path: path, title: title);
+
 class _HarmonyLedgerExportPageState extends State<HarmonyLedgerExportPage> {
   final GlobalKey _cardKey = GlobalKey();
   bool _busy = false;
@@ -41,63 +102,17 @@ class _HarmonyLedgerExportPageState extends State<HarmonyLedgerExportPage> {
     );
   }
 
-  Future<String?> _renderPng() async {
-    final ctx = _cardKey.currentContext;
-    if (ctx == null) return null;
-    final boundary = ctx.findRenderObject();
-    if (boundary is! RenderRepaintBoundary) return null;
-    await WidgetsBinding.instance.endOfFrame;
-    final size = boundary.size;
-    if (size.width <= 0 || size.height <= 0) return null;
-    var ratio = 1080 / size.width;
-    if (ratio > 2.0) ratio = 2.0;
-    if (ratio < 1.0) ratio = 1.0;
-    const maxHeight = 12000.0;
-    if (size.height * ratio > maxHeight) ratio = maxHeight / size.height;
-    if (ratio < 0.5) ratio = 0.5;
-    final image = await boundary.toImage(pixelRatio: ratio);
-    final ByteData? data =
-        await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    if (data == null) return null;
-    final temp = await getTemporaryDirectory();
-    final dir = Directory(p.join(temp.path, 'harmony_ledger_export'));
-    if (!await dir.exists()) await dir.create(recursive: true);
-    final file = File(
-      p.join(
-        dir.path,
-        'ranzhi-ledger-${DateTime.now().millisecondsSinceEpoch}.png',
-      ),
-    );
-    await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
-    // 只保留最新一张导出图，避免临时目录堆积。
-    try {
-      await for (final ent in dir.list()) {
-        if (ent is File && ent.path != file.path) {
-          try {
-            await ent.delete();
-          } catch (_) {
-            // 单文件清理失败不影响本次导出。
-          }
-        }
-      }
-    } catch (_) {
-      // 目录枚举失败忽略。
-    }
-    return file.path;
-  }
-
   Future<void> _save() async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final path = await _renderPng();
+      final path = await renderHarmonyExportPng(_cardKey);
       if (path == null) throw const CollageNativeException('生成图片失败');
       final safeTitle = widget.ledger.title.replaceAll(
         RegExp(r'[\\/:*?"<>|]'),
         '_',
       );
-      await CollageNative.saveToGallery(
+      await saveHarmonyExportPng(
         path: path,
         displayName: '礼簿-$safeTitle.png',
       );
@@ -115,9 +130,9 @@ class _HarmonyLedgerExportPageState extends State<HarmonyLedgerExportPage> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final path = await _renderPng();
+      final path = await renderHarmonyExportPng(_cardKey);
       if (path == null) throw const CollageNativeException('生成图片失败');
-      await CollageNative.shareFile(
+      await shareHarmonyExportPng(
         path: path,
         title: '分享礼簿「${widget.ledger.title}」',
       );

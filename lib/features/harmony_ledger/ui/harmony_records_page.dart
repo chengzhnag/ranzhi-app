@@ -8,6 +8,7 @@ import '../data/harmony_models.dart';
 import '../data/harmony_store.dart';
 import 'harmony_contact_detail_page.dart';
 import 'harmony_record_editor_page.dart';
+import 'harmony_timeline_page.dart';
 import 'harmony_widgets.dart';
 
 /// 记录与联系人页：双 Tab，支持按姓名搜索、送出/收到筛选与分页加载。
@@ -160,16 +161,27 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
     if (saved == true && mounted) _loadRecords(reset: true);
   }
 
-  Future<void> _addContact() async {
-    final nameCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
+  Future<void> _openTimeline() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HarmonyTimelinePage(store: widget.store),
+      ),
+    );
+  }
+
+  /// 新建 / 编辑联系人（V3）：同一弹窗覆盖两种场景，编辑态额外提供删除。
+  Future<void> _showContactEditor({HarmonyContact? existing}) async {
+    final isEdit = existing != null;
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final noteCtrl = TextEditingController(text: existing?.remarks ?? '');
     String? error;
-    final ok = await showDialog<bool>(
+    bool saving = false;
+    final result = await showDialog<String>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialog) => harmonyDialog(
           title: Text(
-            '新建联系人',
+            isEdit ? '编辑联系人' : '新建联系人',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -207,29 +219,52 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
             ],
           ),
           actions: [
+            if (isEdit)
+              TextButton(
+                onPressed: saving ? null : () => Navigator.of(ctx).pop('delete'),
+                child: const Text('删除',
+                    style: TextStyle(fontSize: 13, color: AppTheme.error)),
+              ),
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
+              onPressed: () => Navigator.of(ctx).pop(),
               child: Text('取消',
                   style: TextStyle(fontSize: 13, color: AppTheme.muted)),
             ),
             TextButton(
-              onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty) {
-                  setDialog(() => error = '请填写姓名');
-                  return;
-                }
-                try {
-                  await widget.store.saveContact(
-                    name: nameCtrl.text,
-                    remarks: noteCtrl.text,
-                  );
-                  if (mounted) Navigator.of(ctx).pop(true);
-                } catch (e) {
-                  setDialog(() => error = e.toString());
-                }
-              },
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (nameCtrl.text.trim().isEmpty) {
+                        setDialog(() => error = '请填写姓名');
+                        return;
+                      }
+                      setDialog(() {
+                        saving = true;
+                        error = null;
+                      });
+                      try {
+                        if (isEdit) {
+                          await widget.store.updateContact(
+                            existing,
+                            name: nameCtrl.text,
+                            remarks: noteCtrl.text,
+                          );
+                        } else {
+                          await widget.store.saveContact(
+                            name: nameCtrl.text,
+                            remarks: noteCtrl.text,
+                          );
+                        }
+                        if (mounted) Navigator.of(ctx).pop('saved');
+                      } catch (e) {
+                        setDialog(() {
+                          saving = false;
+                          error = e.toString();
+                        });
+                      }
+                    },
               child: Text(
-                '添加',
+                isEdit ? '保存' : '添加',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -243,9 +278,34 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
     );
     nameCtrl.dispose();
     noteCtrl.dispose();
-    if (ok == true && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('联系人已添加')));
+    if (!mounted) return;
+    if (result == 'saved') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(isEdit ? '联系人已更新' : '联系人已添加')),
+      );
+    } else if (result == 'delete' && existing != null) {
+      final target = existing;
+      final ok = await showHarmonyConfirm(
+        context,
+        title: '删除联系人',
+        message: '删除「${target.name}」后，已有的礼金记录会保留，但不再归属这个联系人。确定要删除吗？',
+        confirmLabel: '删除',
+      );
+      if (!ok || !mounted) return;
+      try {
+        await widget.store.deleteContact(target.id);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('联系人已删除')),
+          );
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.toString())),
+          );
+        }
+      }
     }
   }
 
@@ -322,6 +382,31 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
                 const SizedBox(width: 8),
                 _filterChip('收到', HarmonyType.receive),
                 const Spacer(),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: _openTimeline,
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.timeline_rounded,
+                            size: 14, color: AppTheme.primary),
+                        const SizedBox(width: 3),
+                        Text(
+                          '时间轴',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
                 if (!_loading)
                   Text(
                     '$_total 笔',
@@ -486,7 +571,7 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
                 HarmonySecondaryButton(
                   label: '新建联系人',
                   icon: Icons.person_add_alt_1_rounded,
-                  onPressed: _addContact,
+                  onPressed: () => _showContactEditor(),
                 ),
               ],
             ),
@@ -509,6 +594,7 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
                       child: _ContactCard(
                         contact: contacts[i],
                         store: widget.store,
+                        onEdit: () => _showContactEditor(existing: contacts[i]),
                       ),
                     ),
                   ),
@@ -522,11 +608,13 @@ class _HarmonyRecordsPageState extends State<HarmonyRecordsPage>
 class _ContactCard extends StatelessWidget {
   final HarmonyContact contact;
   final HarmonyStore store;
+  final VoidCallback onEdit;
 
   const _ContactCard({
     Key? key,
     required this.contact,
     required this.store,
+    required this.onEdit,
   }) : super(key: key);
 
   Future<void> _open(BuildContext context) async {
@@ -581,8 +669,15 @@ class _ContactCard extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded,
-                  size: 16, color: AppTheme.faint),
+              IconButton(
+                tooltip: '编辑联系人',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icon(Icons.edit_outlined,
+                    size: 16, color: AppTheme.muted),
+                onPressed: onEdit,
+              ),
             ],
           ),
         ),

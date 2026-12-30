@@ -48,6 +48,9 @@ class _HarmonyLedgersPageState extends State<HarmonyLedgersPage> {
     return AnimatedBuilder(
       animation: widget.store,
       builder: (_, __) {
+        if (widget.store.initialLoading) {
+          return const HarmonyLoadingState(message: '正在拉取礼簿…');
+        }
         final ledgers = widget.store.ledgers;
         return RzScaffold(
           header: false,
