@@ -605,6 +605,47 @@ class SecureStore {
     await _storage.delete(key: _kHarmonyEmail);
   }
 
+  // ---- Aura Notify（aura-notify-workers 客户端）----
+  // 只保存服务地址与 7 天 JWT；管理员密码不落盘。
+  static const String _kAuraDomain = 'aura_notify_domain';
+  static const String _kAuraToken = 'aura_notify_token';
+  static const String _kAuraSession = 'aura_notify_session';
+
+  static Future<String?> readAuraDomain() =>
+      _storage.read(key: _kAuraDomain);
+
+  static Future<void> saveAuraDomain(String domain) =>
+      _storage.write(key: _kAuraDomain, value: domain);
+
+  static Future<String?> readAuraToken() =>
+      _storage.read(key: _kAuraToken);
+
+  static Future<void> saveAuraToken(String token) =>
+      _storage.write(key: _kAuraToken, value: token);
+
+  static Future<Map<String, dynamic>?> readAuraSession() async {
+    final raw = await _storage.read(key: _kAuraSession);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> saveAuraSession(Map<String, dynamic> session) =>
+      _storage.write(key: _kAuraSession, value: jsonEncode(session));
+
+  static Future<void> clearAuraAuth() async {
+    await _storage.delete(key: _kAuraToken);
+    await _storage.delete(key: _kAuraSession);
+  }
+
+  static Future<void> clearAuraConfig() async {
+    await clearAuraAuth();
+    await _storage.delete(key: _kAuraDomain);
+  }
+
   /// 生成安全随机字节（Random.secure 来自系统熵源，不可预测）。
   static Uint8List _randomBytes(int length) {
     final random = Random.secure();

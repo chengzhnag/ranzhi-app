@@ -1,0 +1,220 @@
+import 'package:flutter/material.dart';
+
+import '../../../shared/theme.dart';
+import '../../../shared/widgets/rz_ui.dart';
+import '../data/aura_store.dart';
+import 'aura_channels_tab.dart';
+import 'aura_logs_tab.dart';
+import 'aura_overview_tab.dart';
+import 'aura_settings_page.dart';
+import 'aura_tasks_tab.dart';
+
+/// Aura Notify 主界面：外层统一头部（右侧刷新 + 设置）+ 4 个 Tab。
+/// 不同 Tab 的头部标题、眉标与描述各自不同，避免固定文案造成误导。
+class AuraMainPage extends StatefulWidget {
+  final AuraStore store;
+
+  const AuraMainPage({Key? key, required this.store}) : super(key: key);
+
+  @override
+  State<AuraMainPage> createState() => _AuraMainPageState();
+}
+
+class _AuraMainPageState extends State<AuraMainPage> {
+  int _tab = 0;
+  bool _refreshing = false;
+  final ValueNotifier<int> _dataVersion = ValueNotifier<int>(0);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_onStoreChanged);
+    if (widget.store.lastSyncedAt == null) {
+      widget.store.refresh(silent: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_onStoreChanged);
+    _dataVersion.dispose();
+    super.dispose();
+  }
+
+  void _onStoreChanged() {
+    if (_dataVersion.value != widget.store.dataVersion) {
+      _dataVersion.value = widget.store.dataVersion;
+    }
+  }
+
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    final before = widget.store.lastSyncedAt;
+    setState(() => _refreshing = true);
+    await widget.store.refresh();
+    if (!mounted) return;
+    setState(() => _refreshing = false);
+    _dataVersion.value = widget.store.dataVersion;
+    if (!widget.store.loggedIn) return;
+    final error = widget.store.lastError;
+    if (error != null) {
+      _toast('刷新失败：$error');
+    } else if (widget.store.lastSyncedAt != null &&
+        widget.store.lastSyncedAt != before) {
+      _toast('已刷新 Aura Notify 数据');
+    } else {
+      _toast('已是最新数据');
+    }
+  }
+
+  static _AuraHeaderMeta _headerFor(int tab) {
+    switch (tab) {
+      case 1:
+        return const _AuraHeaderMeta(
+          '通知任务',
+          'TASKS',
+          '单次 / 周期 / 长期提醒，随时启停与手动触发',
+        );
+      case 2:
+        return const _AuraHeaderMeta(
+          '推送渠道',
+          'CHANNELS',
+          '钉钉、飞书、Telegram、邮件等渠道集中管理',
+        );
+      case 3:
+        return const _AuraHeaderMeta(
+          '执行历史',
+          'HISTORY',
+          '每条推送的成功与失败都留有记录',
+        );
+      default:
+        return const _AuraHeaderMeta(
+          'Aura Notify',
+          'AURA NOTIFY',
+          '个人自动化通知中心 · 数据存在你自己的服务',
+        );
+    }
+  }
+
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AuraSettingsPage(store: widget.store),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.store,
+      builder: (_, __) {
+        final header = _headerFor(_tab);
+        return RzScaffold(
+          header: false,
+          body: Column(
+            children: [
+              RzHeader(
+                title: header.title,
+                eyebrow: header.eyebrow,
+                caption: header.caption,
+                showBack: ModalRoute.of(context)?.canPop ?? false,
+                actions: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: RzHeaderButton(
+                      icon: Icons.refresh_rounded,
+                      tooltip: '刷新数据',
+                      onTap: _refreshing || widget.store.initialLoading
+                          ? null
+                          : _refresh,
+                    ),
+                  ),
+                  RzHeaderButton(
+                    icon: Icons.settings_outlined,
+                    tooltip: '设置',
+                    onTap: _openSettings,
+                  ),
+                ],
+              ),
+              Expanded(
+                child: IndexedStack(
+                  index: _tab,
+                  children: [
+                    AuraOverviewTab(
+                      store: widget.store,
+                      dataVersion: _dataVersion,
+                      onOpenTasks: () => setState(() => _tab = 1),
+                      onOpenChannels: () => setState(() => _tab = 2),
+                      onOpenLogs: () => setState(() => _tab = 3),
+                    ),
+                    AuraTasksTab(
+                      store: widget.store,
+                      dataVersion: _dataVersion,
+                    ),
+                    AuraChannelsTab(
+                      store: widget.store,
+                      dataVersion: _dataVersion,
+                    ),
+                    AuraLogsTab(
+                      store: widget.store,
+                      dataVersion: _dataVersion,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          bottomNavigationBar: BottomNavigationBar(
+            type: BottomNavigationBarType.fixed,
+            currentIndex: _tab,
+            onTap: (i) => setState(() => _tab = i),
+            backgroundColor: AppTheme.surface,
+            selectedItemColor: AppTheme.primary,
+            unselectedItemColor: AppTheme.muted,
+            selectedFontSize: 11,
+            unselectedFontSize: 10.5,
+            elevation: 0,
+            items: const [
+              BottomNavigationBarItem(
+                icon: Icon(Icons.dashboard_outlined),
+                activeIcon: Icon(Icons.dashboard_rounded),
+                label: '概览',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.alarm_outlined),
+                activeIcon: Icon(Icons.alarm_rounded),
+                label: '任务',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.send_outlined),
+                activeIcon: Icon(Icons.send_rounded),
+                label: '渠道',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.list_alt_outlined),
+                activeIcon: Icon(Icons.list_alt_rounded),
+                label: '日志',
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AuraHeaderMeta {
+  final String title;
+  final String eyebrow;
+  final String caption;
+
+  const _AuraHeaderMeta(this.title, this.eyebrow, this.caption);
+}

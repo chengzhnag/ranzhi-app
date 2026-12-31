@@ -17,6 +17,8 @@ import '../../loan_ledger/ui/loan_ledger_home_page.dart';
 import '../../harmony_ledger/data/harmony_models.dart';
 import '../../harmony_ledger/data/harmony_store.dart';
 import '../../harmony_ledger/ui/harmony_home_page.dart';
+import '../../aura_notify/data/aura_store.dart';
+import '../../aura_notify/ui/aura_home_page.dart';
 import '../../travel_guides/data/guide_store.dart';
 import '../../cast/data/cast_store.dart';
 import '../../cast/ui/cast_home_page.dart';
@@ -30,7 +32,7 @@ import '../../sync/data/auto_sync.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
-/// 全部十一个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分、云端瞬间、滴答日记、借还账本、礼尚账本），等权重呈现，
+/// 全部十二个模块（时光记、行迹攻略、投屏排播、密码库、文件快传、拼图工坊、娱乐计分、云端瞬间、滴答日记、借还账本、礼尚账本、Aura Notify），等权重呈现，
 /// 密码库不展示任何未解锁状态。整体字号、图标与卡片尺寸放大，保证清晰锐利，
 /// 颜色全部取自当前主题令牌，四套主题自动适配。
 class ToolboxHomePage extends StatefulWidget {
@@ -59,6 +61,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _loadGuides();
     _loadLoanLedger();
     _loadHarmonyLedger();
+    _loadAuraNotify();
     _loadCast();
     _orderStore.ensureLoaded().then((_) {
       if (mounted) setState(() {});
@@ -208,6 +211,15 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     }
   }
 
+  Future<void> _loadAuraNotify() async {
+    try {
+      await AuraStore.instance.load(refreshRemote: false);
+      if (mounted) setState(() {});
+    } catch (_) {
+      // Aura Notify 会话读取失败不影响首页其他模块。
+    }
+  }
+
   Future<void> _openGuides() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const GuideHomePage()),
@@ -279,6 +291,13 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   Future<void> _openHarmonyLedger() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => const HarmonyHomePage()),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openAuraNotify() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const AuraHomePage()),
     );
     if (mounted) setState(() {});
   }
@@ -601,6 +620,8 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         return _buildLoanLedgerTile(index: index);
       case 'harmony_ledger':
         return _buildHarmonyLedgerTile(index: index);
+      case 'aura_notify':
+        return _buildAuraNotifyTile(index: index);
       default:
         return const SizedBox.shrink();
     }
@@ -794,6 +815,22 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
           : 'WEB',
       statUnit: hasBalance ? '当前结余' : '自建服务',
       onTap: _openHarmonyLedger,
+    );
+  }
+
+  /// Aura Notify：第 12 个模块，aura-notify-workers 开源项目的手机客户端。
+  Widget _buildAuraNotifyTile({required String index}) {
+    final store = AuraStore.instance;
+    final hasData = store.loggedIn && store.lastSyncedAt != null;
+    return _buildTile(
+      accent: AppTheme.chartPalette[2],
+      icon: Icons.notifications_active_rounded,
+      index: index,
+      title: 'Aura Notify',
+      subtitle: '定时提醒与多渠道推送中心',
+      statValue: hasData ? '${store.activeCount}' : 'WEB',
+      statUnit: hasData ? '运行中任务' : '自建服务',
+      onTap: _openAuraNotify,
     );
   }
 
@@ -1081,6 +1118,7 @@ const _kOrderItems = <_OrderItem>[
   _OrderItem('dida_diary', '滴答日记', Icons.menu_book_rounded),
   _OrderItem('loan_ledger', '借还账本', Icons.account_balance_wallet_outlined),
   _OrderItem('harmony_ledger', '礼尚账本', Icons.card_giftcard_rounded),
+  _OrderItem('aura_notify', 'Aura Notify', Icons.notifications_active_rounded),
 ];
 
 /// 首页模块排序抽屉：拖动排序，或用右侧上下箭头微调；改动即时保存并生效。

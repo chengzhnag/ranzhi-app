@@ -4,9 +4,9 @@
 
 然之是一款 **Android 私人工具箱**，基于 Flutter 开发，绝大多数数据默认保存在手机本地：
 密码库用主密码加密，时光记、行迹攻略与借还账本的数据也只留在本机，需要时再通过你自己的 WebDAV 做云备份；
-「云端瞬间」「滴答日记」「礼尚账本」三个模块需要连网，连接的都是你自己部署的服务，不经过第三方中转。
+「云端瞬间」「滴答日记」「礼尚账本」「Aura Notify」四个模块需要连网，连接的都是你自己部署的服务，不经过第三方中转。
 
-- 11 个模块：**密码库 · 时光记 · 行迹攻略 · 投屏排播 · 文件快传 · 拼图工坊 · 娱乐计分 · 云端瞬间 · 滴答日记 · 借还账本 · 礼尚账本**，首页顺序可自由拖动调整
+- 12 个模块：**密码库 · 时光记 · 行迹攻略 · 投屏排播 · 文件快传 · 拼图工坊 · 娱乐计分 · 云端瞬间 · 滴答日记 · 借还账本 · 礼尚账本 · Aura Notify**，首页顺序可自由拖动调整
 - 4 套主题：松青（默认）、暖白 · 赤陶、冷白 · 墨黑、雾白 · 无花果
 - 仅 Android（arm64-v8a），APK 通过 GitHub Releases 分发，支持 App 内检查更新
 
@@ -112,6 +112,16 @@
 - V3 往来时间轴：从概览「时间轴」或往来记录筛选行进入，按年 / 月串起全部往来、支持分页加载，右上角可导出时间轴长图保存相册或系统分享
 - 不做 WebDAV 备份（数据本就保存在你自己的礼尚服务上）；服务地址、登录邮箱与 JWT 会话仅存本机系统保险箱，支持退出登录与重新配置
 
+### Aura Notify
+
+- 基于开源项目 [aura-notify-workers](https://github.com/chengzhnag/aura-notify-workers) 的手机客户端，进入流程与「云端瞬间 / 礼尚账本」一致：先看项目介绍并只填服务地址（含「测试连接」与 `/api/init` 初始化提示），连接成功后进入独立管理员密码登录页；密码不落盘，7 天 JWT 存系统保险箱，失效后重新输密码登录，也可点「换一个服务地址」
+- 四个 Tab 外层头部按页面区分名称与描述（概览 / 通知任务 / 推送渠道 / 执行历史），右侧统一为刷新与设置入口，刷新给出 toast 反馈；首次拉取与各列表页均显示加载态
+- 概览：运行中任务 / 全部任务 / 推送渠道三张数字卡 + 「快速发一条」即时通知（可指定渠道类型，弹出各渠道成功/失败结果）+ 最近 5 条执行日志
+- 通知任务：按状态筛选与关键词搜索、分页加载、启用/暂停开关、手动触发（弹各渠道结果）、新建与编辑（单次 / 周期 / 永久、多时间点、每天/工作日/节假日、关联多个渠道、通知标题与 Markdown 内容）
+- 推送渠道：支持后端全部 7 种类型（钉钉、飞书、Telegram、Resend 邮件、微信测试号、WxPusher、PushMe），按类型动态显示配置字段，可启停、发送测试消息、编辑与删除
+- 执行历史：按成功/失败筛选、分页查看响应与错误详情、删除单条或按「仅失败 / 30天前 / 全部」批量清理
+- 不做 WebDAV 备份（数据本就保存在你自己的 Cloudflare Worker / D1 上）；服务地址与 JWT 仅存系统保险箱，登录接口下发的 `Set-Cookie` token 取出后统一以 Bearer 方式调用业务接口
+
 ### 设置与更新
 
 - WebDAV 服务器管理（密码库、时光记、行迹攻略、投屏广告素材、借还账本共用账号；时光记 / 行迹攻略 / 借还账本可各自选择服务器，默认用第一个）
@@ -151,6 +161,7 @@
 | 滴答日记 | 纯 Dart REST 客户端，对接自建 dida-diary 的双重鉴权、日记增删改查、搜索与日期筛选、AI 润色与 JSON 备份接口；内建轻量 Markdown 渲染预览，域名与凭证存系统保险箱，时光锁仅本会话有效 |
 | 借还账本 | 本地 `ledger.json` 清单 + 附件目录存储，原子写入；复用 `WebDavClient` 与全局 WebDAV 账号，按时光记同款「备份 / 恢复」语义做「清单 + 附件」单向备份与补齐式恢复，不做冲突选边 |
 | 礼尚账本 | 纯 Dart REST 客户端（`dart:io` HttpClient），对接自建 harmony-ledger-workers 的健康检查、邮箱登录/注册、概览、记录、礼簿、联系人、统计与家庭协作（切换 / 邀请码加入 / 离开）接口；自绘收送双柱图与事项环形图，礼簿与时间轴长图由 `RepaintBoundary` 导出并复用原生相册保存/分享通道；支持联系人编辑/删除、往来时间轴按年月分页；内存缓存 + 失败静默，服务地址与 7 天 JWT 存系统保险箱 |
+| Aura Notify | 纯 Dart REST 客户端（`dart:io` HttpClient），对接自建 aura-notify-workers 的健康检查、密码登录（`Set-Cookie` 提取 Bearer JWT）、7 类推送渠道、单次/周期/永久任务、执行日志与即时通知接口；内存缓存 + 失败静默，服务地址与 JWT 存系统保险箱 |
 
 主要依赖：`pointycastle`（AES-GCM）、`crypto`、`local_auth`（生物识别）、`flutter_secure_storage`、`path_provider`、`path`、`file_picker`（选图选视频）、`cached_network_image`（图片磁盘缓存）、`video_player`（App 内视频播放）、`url_launcher`（打开外链）。
 
@@ -226,11 +237,12 @@ lib/
 │   ├── dida_diary/               # 滴答日记（域名配置、双重鉴权、列表与编辑、AI 润色、Markdown 预览、JSON 备份、API）
 │   ├── loan_ledger/              # 借还账本（模型、本地存储、WebDAV 同步、总览/明细/编辑/同步页）
 │   ├── harmony_ledger/           # 礼尚账本（模型、REST API、状态缓存、自绘图表、家庭协作、礼簿导出长图与各页面）
+│   ├── aura_notify/              # Aura Notify（模型、REST API、状态缓存、三态入口、概览/任务/渠道/日志各页面）
 │   ├── sync/                     # WebDAV 账号、客户端、密码库同步
 │   └── settings/                 # 设置、App 更新
 └── shared/                       # 主题令牌、通用 UI 组件（Rz*）
 android/app/src/main/kotlin/…     # 原生能力：投屏、文件快传、拼图保存相册、娱乐计分 WebSocket 与网页、时光记媒体与提醒、备份、剪贴板、更新
-test/                             # 单元测试与页面测试（flutter test，220 项）
+test/                             # 单元测试与页面测试（flutter test，276 项）
 ```
 
 ---
@@ -246,7 +258,7 @@ test/                             # 单元测试与页面测试（flutter test�
 - 娱乐计分的实时服务跑在手机本机、仅同一局域网可访问，对局分数与存档保存在本机，不经过外网
 - 云端瞬间连接的是你自行填写的 moments-workers 服务；域名与登录凭证只存本机系统保险箱，图片/视频直接与该服务交互，不经过任何第三方中转
 - 滴答日记连接的是你自行填写的 dida-diary 服务；域名与登录凭证只存本机系统保险箱，时光锁密码不落盘，日记内容只与你的服务交互
-- 礼尚账本连接的是你自行填写的 harmony-ledger-workers 服务；地址、登录邮箱与 7 天 JWT 只存本机系统保险箱，礼金数据只与你的服务交互，不做 WebDAV 备份
+- 礼尚账本连接的是你自行填写的 harmony-ledger-workers 服务；地址、登录邮箱与 7 天 JWT 只存本机系统保险箱，礼金数据只与你的服务交互，不做 WebDAV 备份；Aura Notify 同理，地址与 7 天 JWT 存系统保险箱，管理员密码不落盘
 - 无统计、无埋点、无广告 SDK
 
 ---
@@ -255,7 +267,7 @@ test/                             # 单元测试与页面测试（flutter test�
 
 | 权限 | 用途 |
 | --- | --- |
-| `INTERNET` / `ACCESS_NETWORK_STATE` | WebDAV 同步、检查更新、局域网投屏与文件快传、娱乐计分局域网服务、云端瞬间 / 滴答日记 / 礼尚账本访问自建服务 |
+| `INTERNET` / `ACCESS_NETWORK_STATE` | WebDAV 同步、检查更新、局域网投屏与文件快传、娱乐计分局域网服务、云端瞬间 / 滴答日记 / 礼尚账本 / Aura Notify 访问自建服务 |
 | `USE_BIOMETRIC` / `USE_FINGERPRINT` | 指纹解锁密码库 |
 | `CAMERA` | 时光记拍照记录 |
 | `POST_NOTIFICATIONS` | 拍摄提醒、投屏、文件快传前台服务通知及娱乐计分服务保活提示 |
@@ -266,7 +278,7 @@ test/                             # 单元测试与页面测试（flutter test�
 | `WAKE_LOCK` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` / `FOREGROUND_SERVICE_DATA_SYNC` | 投屏息屏后台继续播放、文件快传息屏 / 切后台继续下载 |
 | `WRITE_EXTERNAL_STORAGE`（maxSdkVersion 28） | 拼图工坊与礼尚账本导出长图在 Android 9 及以下保存图片到相册；Android 10+ 走 MediaStore 免权限 |
 
-> 此外，清单声明了 http/https 的 `VIEW` 意图查询（`<queries>`），仅用于「云端瞬间」「滴答日记」「礼尚账本」打开项目主页或在线演示，不涉及额外权限。
+> 此外，清单声明了 http/https 的 `VIEW` 意图查询（`<queries>`），仅用于「云端瞬间」「滴答日记」「礼尚账本」「Aura Notify」打开项目主页或在线演示，不涉及额外权限。
 
 ---
 

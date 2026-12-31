@@ -1,0 +1,861 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ranzhi_app/features/aura_notify/data/aura_api.dart';
+import 'package:ranzhi_app/features/aura_notify/data/aura_models.dart';
+import 'package:ranzhi_app/features/aura_notify/data/aura_store.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_channel_editor_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_home_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_login_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_main_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_setup_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_task_editor_page.dart';
+import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
+import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
+import 'package:ranzhi_app/shared/theme.dart';
+
+const _jwt = 'aura-test-jwt-7d';
+
+/// 在 flutter_test 的 HttpClient 拦截之外创建真实客户端，用于本地回环模拟服务。
+class _RealHttpOverrides extends HttpOverrides {
+  @override
+  // ignore: unnecessary_overrides
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context);
+}
+
+void _setTestViewport(WidgetTester tester, {double height = 1200}) {
+  tester.binding.window.physicalSizeTestValue = Size(390, height);
+  tester.binding.window.devicePixelRatioTestValue = 1.0;
+  addTearDown(tester.binding.window.clearPhysicalSizeTestValue);
+  addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
+  const secureChannel =
+      MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
+  tester.binding.defaultBinaryMessenger
+      .setMockMethodCallHandler(secureChannel, (call) async => null);
+  addTearDown(() => tester.binding.defaultBinaryMessenger
+      .setMockMethodCallHandler(secureChannel, null));
+}
+
+void _resetStore() {
+  AuraStore.apiFactory = null;
+  AuraStore.instance.seedForTest(
+    domain: 'https://aura.test',
+    session: const AuraSession(token: _jwt),
+  );
+}
+
+void main() {
+  tearDown(() async {
+    AuraStore.apiFactory = null;
+    await AuraStore.instance.clearDomain();
+  });
+
+  group('Aura Notify 数据模型', () {
+    test('渠道配置与任务 JSON 字符串字段正确解析', () {
+      final channel = AuraChannel.fromJson(<String, dynamic>{
+        'id': 3,
+        'name': '工作群',
+        'type': 'dingtalk',
+        'config': '{"webhookUrl":"https://hook.test","secret":"s"}',
+        'is_active': 1,
+      });
+      expect(channel.isActive, isTrue);
+      expect(channel.typeLabel, '钉钉机器人');
+      expect(channel.configMap()['webhookUrl'], 'https://hook.test');
+
+      final task = AuraTask.fromJson(<String, dynamic>{
+        'id': 7,
+        'name': '每日站会',
+        'title': '站会提醒',
+        'content': '请准时参加',
+        'task_type': 'recurring',
+        'start_date': '2026-01-01',
+        'end_date': '2026-12-31',
+        'frequency': '["09:00","14:30"]',
+        'channel_ids': '[1,3]',
+        'date_types': 'workday',
+        'status': 'active',
+      });
+      expect(task.frequencyList(), ['09:00', '14:30']);
+      expect(task.channelIdList(), [1, 3]);
+      expect(task.taskTypeLabel, '周期任务');
+      expect(task.dateTypeLabel, '工作日');
+      expect(task.scheduleCaption, contains('2026-01-01 ~ 2026-12-31'));
+      expect(task.scheduleCaption, contains('09:00 · 14:30'));
+
+      final trigger = AuraTriggerResult.fromJson(<String, dynamic>{
+        'total': 2,
+        'success': 1,
+        'failed': 1,
+        'results': [
+          <String, dynamic>{
+            'channelId': 1,
+            'channelName': '钉钉',
+            'success': true,
+          },
+          <String, dynamic>{
+            'channelId': 2,
+            'channelName': '邮件',
+            'success': false,
+            'error': 'invalid key',
+          },
+        ],
+      });
+      expect(trigger.summaryText, '成功 1 / 共 2 个渠道，失败 1 个');
+      expect(trigger.results.last.error, 'invalid key');
+      expect(AuraConst.channelTypes.length, 7);
+    });
+  });
+
+  group('Aura Notify API（本地回环模拟服务）', () {
+    test('健康检查、Set-Cookie 登录、Bearer 鉴权与核心接口', () async {
+      await HttpOverrides.runZoned(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final base = 'http://127.0.0.1:${server.port}';
+        Map<String, dynamic>? lastTaskBody;
+        Map<String, dynamic>? lastNoticeBody;
+        String? lastLogQuery;
+
+        server.listen((req) async {
+          final raw = await utf8.decoder.bind(req).join();
+          final body =
+              raw.isEmpty ? <String, dynamic>{} : jsonDecode(raw) as Map<String, dynamic>;
+          final q = req.uri.queryParameters;
+          final authorized = req.headers.value('authorization') == 'Bearer $_jwt';
+          final path = req.uri.path;
+          Map<String, dynamic> envelope(dynamic data,
+                  {Map<String, dynamic>? meta, String message = 'ok'}) =>
+              <String, dynamic>{
+                'code': 0,
+                'success': true,
+                'message': message,
+                'data': data,
+                if (meta != null) 'meta': meta,
+              };
+          Map<String, dynamic> fail(String message, [int status = 400]) =>
+              <String, dynamic>{
+                'code': -1,
+                'success': false,
+                'message': message,
+                'data': null,
+              };
+
+          dynamic payload;
+          int status = 200;
+          if (path == '/api/health') {
+            payload = envelope(<String, dynamic>{'service': 'notification-api'});
+          } else if (path == '/api/auth/login') {
+            if (body['password'] != '123456') {
+              status = 401;
+              payload = fail('密码错误', 401);
+            } else {
+              req.response.headers.add(
+                'Set-Cookie',
+                'token=$_jwt; HttpOnly; Path=/; Max-Age=604800; SameSite=Lax',
+              );
+              payload = envelope(<String, dynamic>{
+                'username': 'admin',
+                'role': 'administrator',
+              }, message: '登录成功');
+            }
+          } else if (req.method == 'POST' && path == '/api/common/notice') {
+            // 后端 /api/common/* 未挂 authMiddleware，公开可调用。
+            lastNoticeBody = body;
+            payload = envelope(<String, dynamic>{
+              'results': <dynamic>[
+                <String, dynamic>{
+                  'channelId': 1,
+                  'channelName': '钉钉群',
+                  'success': true,
+                },
+              ],
+            });
+          } else if (!authorized) {
+            status = 401;
+            payload = fail('未授权访问', 401);
+          } else if (req.method == 'GET' && path == '/api/tasks/active-count') {
+            payload = envelope(
+                <String, dynamic>{'activeCount': 2, 'totalCount': 3});
+          } else if (req.method == 'GET' && path == '/api/channels/all') {
+            payload = envelope(<dynamic>[
+              <String, dynamic>{
+                'id': 1,
+                'name': '钉钉群',
+                'type': 'dingtalk',
+                'config': '{"webhookUrl":"https://hook.test"}',
+                'is_active': 1,
+              },
+            ]);
+          } else if (req.method == 'GET' && path == '/api/tasks') {
+            payload = envelope(
+              <dynamic>[
+                <String, dynamic>{
+                  'id': 11,
+                  'name': '每日提醒',
+                  'title': '提醒',
+                  'content': '内容',
+                  'task_type': 'permanent',
+                  'frequency': '["09:00"]',
+                  'channel_ids': '[1]',
+                  'date_types': 'all',
+                  'status': 'active',
+                },
+              ],
+              meta: <String, dynamic>{
+                'total': 1,
+                'page': 1,
+                'pageSize': 20,
+                'totalPages': 1,
+              },
+            );
+          } else if (req.method == 'POST' && path == '/api/tasks') {
+            lastTaskBody = body;
+            payload = envelope(<String, dynamic>{
+              'id': 12,
+              ...body,
+            });
+          } else if (req.method == 'POST' && path == '/api/tasks/11/trigger') {
+            payload = envelope(<String, dynamic>{
+              'total': 1,
+              'success': 1,
+              'failed': 0,
+              'results': <dynamic>[
+                <String, dynamic>{
+                  'channelId': 1,
+                  'channelName': '钉钉群',
+                  'success': true,
+                }
+              ],
+            });
+          } else if (req.method == 'GET' && path == '/api/logs') {
+            lastLogQuery = q.toString();
+            payload = envelope(
+              <dynamic>[
+                <String, dynamic>{
+                  'id': 99,
+                  'task_id': 11,
+                  'channel_id': 1,
+                  'task_name': '每日提醒',
+                  'channel_name': '钉钉群',
+                  'status': 'success',
+                  'executed_at': '2026-12-31 09:00:00',
+                },
+              ],
+              meta: <String, dynamic>{
+                'total': 1,
+                'page': 1,
+                'pageSize': 20,
+                'totalPages': 1,
+              },
+            );
+          } else if (req.method == 'DELETE' && path == '/api/logs') {
+            payload = envelope(<String, dynamic>{'deleted': 3});
+          } else {
+            status = 404;
+            payload = fail('not found', 404);
+          }
+          req.response.statusCode = status;
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(jsonEncode(payload));
+          await req.response.close();
+        });
+
+        final api = AuraApi(baseUrl: base);
+        await api.probe();
+
+        // 未登录时访问业务接口应被识别为 401。
+        await expectLater(
+          api.fetchAllChannels(),
+          throwsA(predicate<dynamic>(
+            (e) => e is AuraApiException && e.isUnauthorized,
+          )),
+        );
+        final session = await api.login(password: '123456');
+        expect(session.token, _jwt);
+        expect(session.username, 'admin');
+
+        final authed = AuraApi(baseUrl: base, token: session.token);
+        expect(await authed.fetchActiveCount(), 2);
+        expect((await authed.fetchAllChannels()).single.name, '钉钉群');
+        final tasks = await authed.fetchTasks(page: 1, pageSize: 20);
+        expect(tasks.total, 1);
+        expect(tasks.items.single.frequencyList(), ['09:00']);
+        await authed.createTask(<String, dynamic>{
+          'name': '新任务',
+          'title': '标题',
+          'content': '内容',
+          'task_type': 'permanent',
+          'frequency': '["08:00"]',
+          'channel_ids': '[1]',
+          'date_types': 'all',
+        });
+        expect(lastTaskBody!['frequency'], '["08:00"]');
+        expect(lastTaskBody!['channel_ids'], '[1]');
+        expect((await authed.triggerTask(11)).summaryText, '成功 1 / 共 1 个渠道');
+        final logs = await authed.fetchLogs(status: 'success');
+        expect(logs.items.single.taskName, '每日提醒');
+        expect(lastLogQuery, contains('status: success'));
+        expect(await authed.clearLogs(status: 'failed'), 3);
+        final quick = await authed.sendQuickNotice(
+            title: '标题', content: '内容', channels: ['dingtalk']);
+        expect(quick.single.success, isTrue);
+        expect(lastNoticeBody!['channels'], ['dingtalk']);
+        authed.close();
+        api.close();
+      }, createHttpClient: (context) =>
+          _RealHttpOverrides().createHttpClient(context));
+    });
+  });
+
+  group('Aura Notify 状态与三态入口', () {
+    testWidgets('未配置时展示项目介绍与服务地址页', (tester) async {
+      _setTestViewport(tester);
+      await AuraStore.instance.clearDomain();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const AuraHomePage(),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AuraSetupPage), findsOneWidget);
+      expect(find.text('Aura Notify · 通知中心'), findsOneWidget);
+      expect(find.text('测试连接'), findsOneWidget);
+      expect(find.text('连接并继续'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('已配置未登录时进入独立管理员密码登录页', (tester) async {
+      _setTestViewport(tester);
+      AuraStore.instance.seedForTest(
+          domain: 'https://aura.test',
+          session: const AuraSession(token: ''));
+      AuraStore.apiFactory = (_, __) => _FakeAuraApi();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const AuraHomePage(),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AuraLoginPage), findsOneWidget);
+      expect(find.text('管理员密码'), findsOneWidget);
+      expect(find.text('换一个服务地址'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('四个 Tab 的头部名称与描述各不相同且带刷新设置', (tester) async {
+      _setTestViewport(tester);
+      _resetStore();
+      final store = AuraStore.instance;
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await store.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: store),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final headers = [
+        ['概览', 'Aura Notify', 'AURA NOTIFY'],
+        ['任务', '通知任务', 'TASKS'],
+        ['渠道', '推送渠道', 'CHANNELS'],
+        ['日志', '执行历史', 'HISTORY'],
+      ];
+      for (final h in headers) {
+        await tester.tap(find.text(h[0]));
+        for (var i = 0; i < 4; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.text(h[1]), findsWidgets);
+        expect(find.text(h[2]), findsOneWidget);
+        expect(find.byTooltip('设置'), findsOneWidget);
+        expect(find.byTooltip('刷新数据'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('头部刷新按钮点击后给出 toast 反馈', (tester) async {
+      _setTestViewport(tester);
+      _resetStore();
+      AuraStore.apiFactory = (_, __) => _FakeAuraApi();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.byTooltip('刷新数据'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect((tester.widget<SnackBar>(find.byType(SnackBar)).content as Text).data,
+          anyOf('已刷新 Aura Notify 数据', '已是最新数据'));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('概览快速发一条可发送即时通知并弹结果', (tester) async {
+      _setTestViewport(tester, height: 1400);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_通知标题')),
+          '临时提醒');
+      await tester.enterText(
+          find.byKey(
+              const ValueKey<String>('aura_field_通知内容（支持 Markdown）')),
+          '记得打卡');
+      await tester.tap(find.text('立即发送'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('即时通知已发送'), findsOneWidget);
+      expect(find.text('成功 1 / 共 1 个渠道'), findsOneWidget);
+      expect(fake.lastNoticeTitle, '临时提醒');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('任务编辑页可新建单次任务并提交 JSON 字符串', (tester) async {
+      _setTestViewport(tester, height: 1500);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraTaskEditorPage(
+          store: AuraStore.instance,
+          channels: fake.channels,
+        ),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_任务名称 *')),
+          '交房租提醒');
+      await tester.tap(find.text('单次执行'));
+      await tester.pump();
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_执行日期 *')),
+          '2026-12-31');
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_通知标题 *')),
+          '该交房租啦');
+      await tester.enterText(
+          find.byKey(
+              const ValueKey<String>('aura_field_通知内容 *（支持 Markdown）')),
+          '本月房租');
+      await tester.tap(find.text('保存任务'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(fake.createdTask, isNotNull);
+      expect(fake.createdTask!['name'], '交房租提醒');
+      expect(fake.createdTask!['task_type'], 'single');
+      expect(fake.createdTask!['execute_date'], '2026-12-31');
+      expect(jsonDecode(fake.createdTask!['frequency'] as String), ['09:00']);
+      expect(jsonDecode(fake.createdTask!['channel_ids'] as String), [1]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('渠道编辑页切换类型时显示对应配置字段并支持测试消息',
+        (tester) async {
+      _setTestViewport(tester, height: 1500);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraChannelEditorPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Webhook URL *'), findsOneWidget);
+      await tester.tap(find.text('Telegram 机器人'));
+      await tester.pump();
+      expect(find.text('Bot Token *'), findsOneWidget);
+      expect(find.text('Chat ID *'), findsOneWidget);
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_渠道名称 *')),
+          '我的 Telegram');
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_Bot Token *')),
+          'bot-token');
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_Chat ID *')),
+          '-1001');
+      await tester.tap(find.text('发送测试消息'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(fake.lastTestType, 'telegram');
+      expect(jsonDecode(fake.lastTestConfig!)['chatId'], '-1001');
+      expect(find.text('测试消息已发送，请到对应 App 查收'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('登录态失效时回到登录页', (tester) async {
+      _setTestViewport(tester);
+      _resetStore();
+      AuraStore.apiFactory = (_, __) => _FakeAuraApi(unauthorized: true);
+      final store = AuraStore.instance;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const AuraHomePage(),
+      ));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(store.loggedIn, isFalse);
+      expect(find.byType(AuraLoginPage), findsOneWidget);
+      expect(find.text('登录态已失效，请输入管理员密码重新登录'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('首页出现第 12 张 Aura Notify 卡片并显示运行中任务数',
+        (tester) async {
+      _setTestViewport(tester, height: 2400);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await HomeOrderStore.instance.reset();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const ToolboxHomePage(),
+      ));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(HomeOrderStore.instance.order.length, 12);
+      expect(HomeOrderStore.instance.order.last, 'aura_notify');
+      expect(find.text('Aura Notify'), findsWidgets);
+      expect(find.text('定时提醒与多渠道推送中心'), findsOneWidget);
+      expect(find.text('运行中任务'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('任务 Tab 可筛选、手动触发并展示各渠道结果', (tester) async {
+      _setTestViewport(tester, height: 1400);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('任务'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('每日提醒'), findsWidgets);
+      expect(find.text('共 1 个任务'), findsOneWidget);
+      await tester.tap(find.text('立即触发'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('已手动触发「每日提醒」'), findsOneWidget);
+      expect(find.text('成功 1 / 共 1 个渠道'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('渠道 Tab 可发起测试消息并删除渠道', (tester) async {
+      _setTestViewport(tester, height: 1400);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('渠道'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('钉钉群'), findsOneWidget);
+      await tester.tap(find.text('测试消息'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(fake.lastTestType, 'dingtalk');
+      expect(find.text('测试消息已发送，请到对应 App 查收'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('日志 Tab 可按失败筛选并打开清理确认', (tester) async {
+      _setTestViewport(tester, height: 1400);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('日志'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('每日提醒'), findsWidgets);
+      expect(find.text('共 1 条记录'), findsOneWidget);
+      await tester.tap(find.text('清理'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('清理执行日志'), findsOneWidget);
+      expect(find.text('仅失败'), findsOneWidget);
+      expect(find.text('30天前'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('设置页退出登录后回到独立登录页', (tester) async {
+      _setTestViewport(tester, height: 1400);
+      _resetStore();
+      AuraStore.apiFactory = (_, __) => _FakeAuraApi();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const AuraHomePage(),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.byTooltip('设置'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Aura Notify 设置'), findsOneWidget);
+      await tester.tap(find.text('退出登录'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('确认退出登录'), findsNothing);
+      expect(find.text('退出后需要重新输入管理员密码才能进入，确定吗？'),
+          findsOneWidget);
+      await tester.tap(find.text('退出'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(AuraStore.instance.loggedIn, isFalse);
+      expect(find.byType(AuraLoginPage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
+
+/// UI 测试用固定假客户端，覆盖 store 与页面调用的完整接口面。
+class _FakeAuraApi extends AuraApi {
+  final bool unauthorized;
+  String? lastNoticeTitle;
+  String? lastTestType;
+  String? lastTestConfig;
+  Map<String, dynamic>? createdTask;
+
+  _FakeAuraApi({this.unauthorized = false})
+      : super(baseUrl: 'https://aura.test', token: _jwt);
+
+  List<AuraChannel> channels = const [
+    AuraChannel(
+      id: 1,
+      name: '钉钉群',
+      type: 'dingtalk',
+      config: '{"webhookUrl":"https://hook.test"}',
+      isActive: true,
+    ),
+  ];
+
+  List<AuraTask> tasks = const [
+    AuraTask(
+      id: 11,
+      name: '每日提醒',
+      title: '提醒',
+      content: '内容',
+      taskType: 'permanent',
+      frequency: '["09:00"]',
+      channelIds: '[1]',
+      dateTypes: 'all',
+      status: 'active',
+    ),
+  ];
+
+  List<AuraLog> logs = const [
+    AuraLog(
+      id: 99,
+      taskId: 11,
+      channelId: 1,
+      taskName: '每日提醒',
+      channelName: '钉钉群',
+      status: 'success',
+      executedAt: '2026-12-31 09:00:00',
+    ),
+  ];
+
+  @override
+  Future<void> probe() async {}
+
+  @override
+  Future<AuraSession> login({required String password}) async =>
+      const AuraSession(token: _jwt);
+
+  @override
+  Future<void> logout() async {}
+
+  void _check() {
+    if (unauthorized) {
+      throw const AuraApiException('未授权访问', statusCode: 401,
+          isUnauthorized: true);
+    }
+  }
+
+  @override
+  Future<int> fetchActiveCount() async {
+    _check();
+    return 2;
+  }
+
+  @override
+  Future<int> fetchTotalTaskCount() async {
+    _check();
+    return tasks.length;
+  }
+
+  @override
+  Future<List<AuraChannel>> fetchAllChannels() async {
+    _check();
+    return channels;
+  }
+
+  @override
+  Future<AuraPage<AuraTask>> fetchTasks({
+    int page = 1,
+    int pageSize = 20,
+    String? taskType,
+    String? status,
+    String? dateTypes,
+    String? keyword,
+  }) async {
+    _check();
+    return AuraPage<AuraTask>(
+      items: tasks,
+      total: tasks.length,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+    );
+  }
+
+  @override
+  Future<AuraPage<AuraLog>> fetchLogs({
+    int page = 1,
+    int pageSize = 20,
+    int? taskId,
+    int? channelId,
+    String? status,
+    String? startTime,
+    String? endTime,
+  }) async {
+    _check();
+    return AuraPage<AuraLog>(
+      items: logs,
+      total: logs.length,
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+    );
+  }
+
+  @override
+  Future<AuraTask> createTask(Map<String, dynamic> body) async {
+    _check();
+    createdTask = body;
+    return AuraTask.fromJson(<String, dynamic>{'id': 12, ...body});
+  }
+
+  @override
+  Future<AuraTask> updateTask(int id, Map<String, dynamic> body) async {
+    _check();
+    createdTask = body;
+    return AuraTask.fromJson(<String, dynamic>{'id': id, ...body});
+  }
+
+  @override
+  Future<String> toggleTaskStatus(int id) async {
+    _check();
+    return 'inactive';
+  }
+
+  @override
+  Future<void> deleteTask(int id) async => _check();
+
+  @override
+  Future<AuraTriggerResult> triggerTask(int id) async {
+    _check();
+    return const AuraTriggerResult(
+      total: 1,
+      success: 1,
+      failed: 0,
+      results: [
+        AuraSendResult(
+            channelId: 1, channelName: '钉钉群', success: true),
+      ],
+    );
+  }
+
+  @override
+  Future<void> testChannel({
+    required String type,
+    required String config,
+  }) async {
+    _check();
+    lastTestType = type;
+    lastTestConfig = config;
+  }
+
+  @override
+  Future<List<AuraSendResult>> sendQuickNotice({
+    required String title,
+    required String content,
+    List<String>? channels,
+  }) async {
+    _check();
+    lastNoticeTitle = title;
+    return const [
+      AuraSendResult(channelId: 1, channelName: '钉钉群', success: true),
+    ];
+  }
+
+  @override
+  Future<int> clearLogs({int? taskId, String? status, String? before}) async {
+    _check();
+    return 1;
+  }
+}

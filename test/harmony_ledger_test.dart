@@ -644,11 +644,12 @@ void main() {
       for (var i = 0; i < 8; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(HomeOrderStore.instance.order.length, 11);
-      expect(HomeOrderStore.instance.order.last, 'harmony_ledger');
+      expect(HomeOrderStore.instance.order.length, 12);
+      expect(HomeOrderStore.instance.order.last, 'aura_notify');
       expect(find.text('礼尚账本'), findsOneWidget);
       expect(find.text('人情礼金，收送结余一目了然'), findsOneWidget);
-      expect(find.text('11'), findsNWidgets(2));
+      expect(find.text('11'), findsOneWidget);
+      expect(find.text('12'), findsNWidgets(2));
 
       await tester.tap(find.text('排序'));
       await tester.pumpAndSettle();

@@ -96,8 +96,10 @@ void main() {
     expect(find.text('05'), findsOneWidget);
     expect(find.text('06'), findsOneWidget);
     expect(find.text('07'), findsOneWidget);
-    expect(find.text('11'), findsNWidgets(2));
+    expect(find.text('11'), findsOneWidget);
+    expect(find.text('12'), findsNWidgets(2));
     expect(find.text('礼尚账本'), findsOneWidget);
+    expect(find.text('Aura Notify'), findsWidgets);
     expect(find.text('08'), findsOneWidget);
     expect(find.text('排序'), findsOneWidget);
     expect(tester.takeException(), isNull);
