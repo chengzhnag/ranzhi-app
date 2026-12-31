@@ -237,7 +237,7 @@ class AuraStore extends ChangeNotifier {
       } else {
         await api.updateTask(id, body);
       }
-      _dataVersion++;
+      _bumpDataVersion();
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
       rethrow;
@@ -251,7 +251,7 @@ class AuraStore extends ChangeNotifier {
     final api = _makeApi();
     try {
       await api.deleteTask(id);
-      _dataVersion++;
+      _bumpDataVersion();
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
       rethrow;
@@ -265,7 +265,7 @@ class AuraStore extends ChangeNotifier {
     final api = _makeApi();
     try {
       final next = await api.toggleTaskStatus(id);
-      _dataVersion++;
+      _bumpDataVersion();
       return next;
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
@@ -279,7 +279,7 @@ class AuraStore extends ChangeNotifier {
     final api = _makeApi();
     try {
       final result = await api.triggerTask(id);
-      _dataVersion++;
+      _bumpDataVersion();
       return result;
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
@@ -328,7 +328,7 @@ class AuraStore extends ChangeNotifier {
           isActive: isActive,
         );
       }
-      _dataVersion++;
+      _bumpDataVersion();
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
       rethrow;
@@ -342,7 +342,7 @@ class AuraStore extends ChangeNotifier {
     final api = _makeApi();
     try {
       await api.toggleChannel(id);
-      _dataVersion++;
+      _bumpDataVersion();
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
       rethrow;
@@ -356,7 +356,7 @@ class AuraStore extends ChangeNotifier {
     final api = _makeApi();
     try {
       await api.deleteChannel(id);
-      _dataVersion++;
+      _bumpDataVersion();
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
       rethrow;
@@ -393,7 +393,7 @@ class AuraStore extends ChangeNotifier {
         content: content,
         channels: channels,
       );
-      _dataVersion++;
+      _bumpDataVersion();
       return result;
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
@@ -433,7 +433,7 @@ class AuraStore extends ChangeNotifier {
     final api = _makeApi();
     try {
       await api.deleteLog(id);
-      _dataVersion++;
+      _bumpDataVersion();
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
       rethrow;
@@ -451,7 +451,7 @@ class AuraStore extends ChangeNotifier {
         status: status,
         before: before,
       );
-      _dataVersion++;
+      _bumpDataVersion();
       return deleted;
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
@@ -459,6 +459,13 @@ class AuraStore extends ChangeNotifier {
     } finally {
       api.close();
     }
+  }
+
+  /// 数据变更统一入口：递增版本号并立即通知监听者，避免只刷新概览缓存
+  /// 时任务启停、快速通知、日志清理等操作在其它 Tab 残留旧状态。
+  void _bumpDataVersion() {
+    _dataVersion++;
+    notifyListeners();
   }
 
   void _clearCache() {

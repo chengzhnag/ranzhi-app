@@ -129,9 +129,8 @@ class _AuraMainPageState extends State<AuraMainPage> {
                 actions: [
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: RzHeaderButton(
-                      icon: Icons.refresh_rounded,
-                      tooltip: '刷新数据',
+                    child: _AuraRefreshButton(
+                      spinning: _refreshing || widget.store.initialLoading,
                       onTap: _refreshing || widget.store.initialLoading
                           ? null
                           : _refresh,
@@ -143,6 +142,18 @@ class _AuraMainPageState extends State<AuraMainPage> {
                     onTap: _openSettings,
                   ),
                 ],
+              ),
+              // 刷新过程的轻量进度条：常驻 2px 占位，避免头部高度跳动。
+              SizedBox(
+                height: 2,
+                child: _refreshing || widget.store.initialLoading
+                    ? LinearProgressIndicator(
+                        backgroundColor: AppTheme.hairline,
+                        valueColor:
+                            AlwaysStoppedAnimation<Color>(AppTheme.primary),
+                        minHeight: 2,
+                      )
+                    : Container(color: Colors.transparent),
               ),
               Expanded(
                 child: IndexedStack(
@@ -207,6 +218,49 @@ class _AuraMainPageState extends State<AuraMainPage> {
           ),
         );
       },
+    );
+  }
+}
+
+/// 刷新按钮：刷新中切换为同步图标与主题浅底，配合头部 2px 进度条给出即时反馈。
+class _AuraRefreshButton extends StatelessWidget {
+  final bool spinning;
+  final VoidCallback? onTap;
+
+  const _AuraRefreshButton({
+    Key? key,
+    required this.spinning,
+    required this.onTap,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '刷新数据',
+      child: Material(
+        color: spinning ? AppTheme.primaryWash : AppTheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(
+            color: spinning ? AppTheme.primary : AppTheme.hairline,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Icon(
+              spinning ? Icons.sync_rounded : Icons.refresh_rounded,
+              size: 19,
+              color: spinning
+                  ? AppTheme.primary
+                  : (onTap == null ? AppTheme.faint : AppTheme.ink),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

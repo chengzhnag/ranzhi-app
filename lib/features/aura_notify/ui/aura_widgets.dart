@@ -100,7 +100,7 @@ class AuraSecondaryButton extends StatelessWidget {
     this.loading = false,
     this.onPressed,
     this.color,
-    this.height = 42,
+    this.height = 44,
     this.fullWidth = false,
   }) : super(key: key);
 
@@ -133,7 +133,8 @@ class AuraSecondaryButton extends StatelessWidget {
                   SizedBox(
                     width: 15,
                     height: 15,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: tone),
+                    child:
+                        CircularProgressIndicator(strokeWidth: 2, color: tone),
                   ),
                   const SizedBox(width: 6),
                 ] else if (icon != null) ...[
@@ -158,7 +159,8 @@ class AuraSecondaryButton extends StatelessWidget {
 }
 
 /// 带标签输入框，外观与项目其它表单统一。
-class AuraTextField extends StatelessWidget {
+/// 密码类字段自带「显示 / 隐藏」切换，方便核对 Token、Secret 是否填对。
+class AuraTextField extends StatefulWidget {
   final TextEditingController controller;
   final String label;
   final String hint;
@@ -191,12 +193,20 @@ class AuraTextField extends StatelessWidget {
   }) : super(key: key);
 
   @override
+  State<AuraTextField> createState() => _AuraTextFieldState();
+}
+
+class _AuraTextFieldState extends State<AuraTextField> {
+  bool _revealed = false;
+
+  @override
   Widget build(BuildContext context) {
+    final hidden = widget.obscureText && !_revealed;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          label,
+          widget.label,
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w700,
@@ -205,31 +215,49 @@ class AuraTextField extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         TextField(
-          key: ValueKey<String>('aura_field_$label'),
-          controller: controller,
-          focusNode: focusNode,
-          obscureText: obscureText,
-          keyboardType: keyboardType,
-          textInputAction: textInputAction,
-          maxLength: maxLength,
-          minLines: minLines,
-          maxLines: obscureText ? 1 : maxLines,
-          inputFormatters: inputFormatters,
-          onChanged: onChanged,
-          onSubmitted: onSubmitted,
+          key: ValueKey<String>('aura_field_${widget.label}'),
+          controller: widget.controller,
+          focusNode: widget.focusNode,
+          obscureText: hidden,
+          keyboardType: widget.keyboardType,
+          textInputAction: widget.textInputAction,
+          maxLength: widget.maxLength,
+          minLines: widget.minLines,
+          maxLines: hidden ? 1 : widget.maxLines,
+          inputFormatters: widget.inputFormatters,
+          onChanged: widget.onChanged,
+          onSubmitted: widget.onSubmitted,
           style: TextStyle(
             fontSize: 13.5,
             color: AppTheme.ink,
             height: 1.5,
           ),
           decoration: InputDecoration(
-            hintText: hint,
+            hintText: widget.hint,
             hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.faint),
             filled: true,
             fillColor: AppTheme.surfaceAlt,
             counterText: '',
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            suffixIcon: widget.obscureText
+                ? Tooltip(
+                    message: _revealed ? '隐藏内容' : '显示内容',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => setState(() => _revealed = !_revealed),
+                      child: Icon(
+                        _revealed
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 18,
+                        color: AppTheme.muted,
+                      ),
+                    ),
+                  )
+                : null,
+            suffixIconConstraints:
+                const BoxConstraints(minWidth: 40, minHeight: 40),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(11),
               borderSide: BorderSide(color: AppTheme.hairline),
@@ -243,6 +271,362 @@ class AuraTextField extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 全模块统一的筛选 / 选择芯片：选中态实底品牌色，未选中态浅底细边，
+/// 避免各 Tab 各写一套 ChoiceChip 造成描边与字重不一致。
+class AuraChoiceChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final ValueChanged<bool>? onSelected;
+  final IconData? icon;
+
+  const AuraChoiceChip({
+    Key? key,
+    required this.label,
+    required this.selected,
+    this.onSelected,
+    this.icon,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppTheme.primary : AppTheme.surfaceAlt,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onSelected == null ? null : () => onSelected!(true),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(
+              color: selected ? AppTheme.primary : AppTheme.hairline,
+              width: 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon,
+                    size: 13, color: selected ? Colors.white : AppTheme.muted),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? Colors.white : AppTheme.inkSoft,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 统一空态：图标块 + 标题 + 说明 + 可选行动按钮，替代单行灰字。
+class AuraEmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? hint;
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
+
+  const AuraEmptyState({
+    Key? key,
+    required this.icon,
+    required this.title,
+    this.hint,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final label = actionLabel;
+    final action = onAction;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          RzEmptyState(icon: icon, title: title, hint: hint),
+          if (label != null && action != null) ...[
+            const SizedBox(height: 4),
+            AuraSecondaryButton(
+              label: label,
+              icon: actionIcon,
+              height: 38,
+              onPressed: action,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 7 类推送渠道的小图标块，让列表可以靠图形快速识别渠道类型。
+class AuraChannelIcon extends StatelessWidget {
+  final String type;
+  final double size;
+
+  const AuraChannelIcon({
+    Key? key,
+    required this.type,
+    this.size = 34,
+  }) : super(key: key);
+
+  static IconData iconFor(String type) {
+    switch (type) {
+      case 'dingtalk':
+        return Icons.chat_bubble_outline_rounded;
+      case 'feishu':
+        return Icons.forum_outlined;
+      case 'telegram':
+        return Icons.send_rounded;
+      case 'resend':
+        return Icons.mail_outline_rounded;
+      case 'wxpush':
+      case 'wxpusher':
+        return Icons.wechat_rounded;
+      case 'pushme':
+        return Icons.notifications_none_rounded;
+      default:
+        return Icons.notifications_active_outlined;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: AppTheme.primaryWash,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(
+        iconFor(type),
+        size: size * 0.52,
+        color: AppTheme.primary,
+      ),
+    );
+  }
+}
+
+/// 卡片底部操作条：主操作（左，浅底高亮）+ 编辑/删除（右，轻量），
+/// 用 Flexible 吸收窄屏空间，避免 3 个带图标按钮挤在一起溢出。
+class AuraCardActions extends StatelessWidget {
+  final String? primaryLabel;
+  final IconData? primaryIcon;
+  final VoidCallback? onPrimary;
+  final bool primaryBusy;
+  final String? editLabel;
+  final VoidCallback? onEdit;
+  final String? deleteLabel;
+  final VoidCallback? onDelete;
+
+  const AuraCardActions({
+    Key? key,
+    this.primaryLabel,
+    this.primaryIcon,
+    this.onPrimary,
+    this.primaryBusy = false,
+    this.editLabel,
+    this.onEdit,
+    this.deleteLabel,
+    this.onDelete,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final primary = primaryLabel;
+    final primaryTap = onPrimary;
+    final edit = editLabel;
+    final editTap = onEdit;
+    final del = deleteLabel;
+    final delTap = onDelete;
+    return Row(
+      children: [
+        if (primary != null && primaryTap != null)
+          Flexible(
+            flex: 3,
+            child: AuraSecondaryButton(
+              label: primary,
+              icon: primaryIcon,
+              height: 34,
+              loading: primaryBusy,
+              onPressed: primaryTap,
+            ),
+          ),
+        const Spacer(),
+        if (edit != null && editTap != null) ...[
+          const SizedBox(width: 6),
+          Flexible(
+            flex: 2,
+            child: _AuraInlineAction(
+              label: edit,
+              icon: Icons.edit_outlined,
+              color: AppTheme.muted,
+              onPressed: editTap,
+            ),
+          ),
+        ],
+        if (del != null && delTap != null) ...[
+          const SizedBox(width: 6),
+          Flexible(
+            flex: 2,
+            child: _AuraInlineAction(
+              label: del,
+              icon: Icons.delete_outline_rounded,
+              color: AppTheme.error,
+              onPressed: delTap,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _AuraInlineAction extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onPressed;
+
+  const _AuraInlineAction({
+    Key? key,
+    required this.label,
+    required this.icon,
+    required this.color,
+    required this.onPressed,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(9),
+        onTap: onPressed,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          alignment: Alignment.center,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14, color: color),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 长表单底部常驻操作栏：出错时提示就地出现在保存按钮上方，
+/// 不必把表单滚到最底才能看到校验结果；同时自动留出系统安全区。
+class AuraStickyActionBar extends StatelessWidget {
+  final String? error;
+  final String? success;
+  final String label;
+  final IconData? icon;
+  final bool loading;
+  final VoidCallback? onPressed;
+  final String? secondaryLabel;
+  final IconData? secondaryIcon;
+  final bool secondaryLoading;
+  final VoidCallback? onSecondary;
+
+  const AuraStickyActionBar({
+    Key? key,
+    this.error,
+    this.success,
+    required this.label,
+    this.icon,
+    this.loading = false,
+    this.onPressed,
+    this.secondaryLabel,
+    this.secondaryIcon,
+    this.secondaryLoading = false,
+    this.onSecondary,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).padding.bottom;
+    return Container(
+      decoration: BoxDecoration(
+        color: AppTheme.surface,
+        border: Border(top: BorderSide(color: AppTheme.hairline)),
+      ),
+      padding: EdgeInsets.fromLTRB(16, 8, 16, 8 + bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (error != null) ...[
+            RzInfoNote(text: error!, tone: RzNoteTone.warn),
+            const SizedBox(height: 8),
+          ] else if (success != null) ...[
+            RzInfoNote(text: success!, tone: RzNoteTone.success),
+            const SizedBox(height: 8),
+          ],
+          AuraPrimaryButton(
+            label: label,
+            icon: icon,
+            loading: loading,
+            onPressed: loading || secondaryLoading ? null : onPressed,
+          ),
+          if (secondaryLabel != null && onSecondary != null) ...[
+            const SizedBox(height: 8),
+            AuraSecondaryButton(
+              label: secondaryLabel!,
+              icon: secondaryIcon,
+              fullWidth: true,
+              loading: secondaryLoading,
+              onPressed: loading || secondaryLoading ? null : onSecondary,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 弹窗标题统一字号与字重，避免每个弹窗各写一份样式。
+Widget auraDialogTitle(String text) {
+  return Text(
+    text,
+    style: TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w700,
+      color: AppTheme.ink,
+    ),
+  );
 }
 
 /// 统一弹窗：更宽、收紧底部空白，表单不拥挤。
@@ -280,14 +664,7 @@ Future<bool> showAuraConfirm(
   final ok = await showDialog<bool>(
     context: context,
     builder: (_) => auraDialog(
-      title: Text(
-        title,
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          color: AppTheme.ink,
-        ),
-      ),
+      title: auraDialogTitle(title),
       content: Text(
         message,
         style: TextStyle(fontSize: 13, height: 1.5, color: AppTheme.inkSoft),
@@ -295,8 +672,8 @@ Future<bool> showAuraConfirm(
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text('取消',
-              style: TextStyle(fontSize: 13, color: AppTheme.muted)),
+          child:
+              Text('取消', style: TextStyle(fontSize: 13, color: AppTheme.muted)),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(true),
@@ -447,18 +824,32 @@ class AuraStatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -474,14 +865,7 @@ Future<void> showAuraSendResultDialog(
   await showDialog<void>(
     context: context,
     builder: (_) => auraDialog(
-      title: Text(
-        title,
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w700,
-          color: AppTheme.ink,
-        ),
-      ),
+      title: auraDialogTitle(title),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -507,9 +891,8 @@ Future<void> showAuraSendResultDialog(
                                 ? Icons.check_circle_rounded
                                 : Icons.cancel_rounded,
                             size: 16,
-                            color: r.success
-                                ? AppTheme.success
-                                : AppTheme.error,
+                            color:
+                                r.success ? AppTheme.success : AppTheme.error,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
@@ -620,7 +1003,8 @@ class AuraProjectInfoCard extends StatelessWidget {
             '它是你自己部署的 Aura Notify 服务，任务和推送记录都保存在你自己的'
             ' Cloudflare Worker / D1 数据库里；这个模块是它的手机客户端，'
             '填好服务地址并用管理员密码登录即可管理。',
-            style: TextStyle(fontSize: 12, height: 1.6, color: AppTheme.inkSoft),
+            style:
+                TextStyle(fontSize: 12, height: 1.6, color: AppTheme.inkSoft),
           ),
           const SizedBox(height: 10),
           AuraSecondaryButton(

@@ -27,12 +27,14 @@ class _FieldDef {
 
 const Map<String, List<_FieldDef>> _kChannelFields = <String, List<_FieldDef>>{
   'dingtalk': [
-    _FieldDef('webhookUrl', 'Webhook URL', 'https://oapi.dingtalk.com/robot/send?...'),
+    _FieldDef('webhookUrl', 'Webhook URL',
+        'https://oapi.dingtalk.com/robot/send?...'),
     _FieldDef('secret', '加签 Secret（选填）', '仅加签模式需要',
         required: false, obscure: true),
   ],
   'feishu': [
-    _FieldDef('webhookUrl', 'Webhook URL', 'https://open.feishu.cn/open-apis/bot/v2/hook/...'),
+    _FieldDef('webhookUrl', 'Webhook URL',
+        'https://open.feishu.cn/open-apis/bot/v2/hook/...'),
     _FieldDef('secret', '加签 Secret（选填）', '仅加签模式需要',
         required: false, obscure: true),
   ],
@@ -50,21 +52,18 @@ const Map<String, List<_FieldDef>> _kChannelFields = <String, List<_FieldDef>>{
     _FieldDef('secret', '微信测试号 Secret', 'AppSecret', obscure: true),
     _FieldDef('userid', '接收用户 ID', '多个用逗号分隔'),
     _FieldDef('template_id', '模板消息 ID', '模板消息 ID'),
-    _FieldDef('base_url', '详情链接（选填）', '留空使用服务端默认',
-        required: false),
+    _FieldDef('base_url', '详情链接（选填）', '留空使用服务端默认', required: false),
   ],
   'wxpusher': [
     _FieldDef('appToken', 'AppToken', 'WxPusher 的 AppToken', obscure: true),
     _FieldDef('uids', '用户 UID', '多个 UID 用逗号分隔'),
-    _FieldDef('topicIds', '主题 ID（选填）', '多个用逗号分隔',
-        required: false),
+    _FieldDef('topicIds', '主题 ID（选填）', '多个用逗号分隔', required: false),
   ],
   'pushme': [
     _FieldDef('pushKey', 'PushKey', 'PushMe 的 PushKey', obscure: true),
     _FieldDef('tempKey', '临时 Key（选填）', '与 PushKey 二选一',
         required: false, obscure: true),
-    _FieldDef('apiUrl', '自定义接口（选填）', '留空使用官方地址',
-        required: false),
+    _FieldDef('apiUrl', '自定义接口（选填）', '留空使用官方地址', required: false),
   ],
 };
 
@@ -85,7 +84,8 @@ class AuraChannelEditorPage extends StatefulWidget {
 
 class _AuraChannelEditorPageState extends State<AuraChannelEditorPage> {
   final TextEditingController _nameCtrl = TextEditingController();
-  final Map<String, TextEditingController> _fields = <String, TextEditingController>{};
+  final Map<String, TextEditingController> _fields =
+      <String, TextEditingController>{};
   late String _type;
   late bool _active;
   bool _saving = false;
@@ -114,8 +114,8 @@ class _AuraChannelEditorPageState extends State<AuraChannelEditorPage> {
     _fields.clear();
     for (final def in _kChannelFields[_type] ?? const <_FieldDef>[]) {
       final initial = existing[def.key];
-      _fields[def.key] =
-          TextEditingController(text: initial == null ? '' : initial.toString());
+      _fields[def.key] = TextEditingController(
+          text: initial == null ? '' : initial.toString());
     }
   }
 
@@ -204,125 +204,111 @@ class _AuraChannelEditorPageState extends State<AuraChannelEditorPage> {
       title: widget.channel == null ? '新建推送渠道' : '编辑推送渠道',
       eyebrow: 'CHANNEL EDITOR',
       caption: '配置好后可以先发一条测试消息确认',
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      body: Column(
         children: [
-          RzSheet(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
               children: [
-                AuraTextField(
-                  controller: _nameCtrl,
-                  label: '渠道名称 *',
-                  hint: '如：工作群 - 钉钉',
-                  maxLength: 50,
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  '渠道类型 *',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.muted,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: AuraConst.channelTypes.entries.map((entry) {
-                    final selected = _type == entry.key;
-                    return ChoiceChip(
-                      label: Text(
-                        entry.value,
+                RzSheet(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AuraTextField(
+                        controller: _nameCtrl,
+                        label: '渠道名称 *',
+                        hint: '如：工作群 - 钉钉',
+                        maxLength: 50,
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        '渠道类型 *',
                         style: TextStyle(
                           fontSize: 11.5,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected ? Colors.white : AppTheme.inkSoft,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.muted,
                         ),
                       ),
-                      selected: selected,
-                      selectedColor: AppTheme.primary,
-                      backgroundColor: AppTheme.surfaceAlt,
-                      onSelected: (_) {
-                        if (_type == entry.key) return;
-                        setState(() {
-                          _type = entry.key;
-                          _syncFieldControllers();
-                          _error = null;
-                          _testOk = null;
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          RzSheet(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${AuraConst.channelLabel(_type)} 配置',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.ink,
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: AuraConst.channelTypes.entries.map((entry) {
+                          final selected = _type == entry.key;
+                          return AuraChoiceChip(
+                            label: entry.value,
+                            selected: selected,
+                            onSelected: (_) {
+                              if (_type == entry.key) return;
+                              setState(() {
+                                _type = entry.key;
+                                _syncFieldControllers();
+                                _error = null;
+                                _testOk = null;
+                              });
+                            },
+                          );
+                        }).toList(),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 12),
-                ...(_kChannelFields[_type] ?? const <_FieldDef>[])
-                    .map((def) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: AuraTextField(
-                            controller: _fields[def.key]!,
-                            label: '${def.label}${def.required ? ' *' : ''}',
-                            hint: def.hint,
-                            obscureText: def.obscure,
-                          ),
-                        ))
-                    .toList(),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  value: _active,
-                  activeColor: AppTheme.primary,
-                  title: Text(
-                    '启用这个渠道',
-                    style: TextStyle(fontSize: 13, color: AppTheme.ink),
+                RzSheet(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${AuraConst.channelLabel(_type)} 配置',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ...(_kChannelFields[_type] ?? const <_FieldDef>[])
+                          .map((def) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: AuraTextField(
+                                  controller: _fields[def.key]!,
+                                  label:
+                                      '${def.label}${def.required ? ' *' : ''}',
+                                  hint: def.hint,
+                                  obscureText: def.obscure,
+                                ),
+                              ))
+                          .toList(),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                        value: _active,
+                        activeColor: AppTheme.primary,
+                        title: Text(
+                          '启用这个渠道',
+                          style: TextStyle(fontSize: 13, color: AppTheme.ink),
+                        ),
+                        onChanged: (v) => setState(() => _active = v),
+                      ),
+                    ],
                   ),
-                  onChanged: (v) => setState(() => _active = v),
                 ),
               ],
             ),
           ),
-          if (_testOk != null) ...[
-            const SizedBox(height: 10),
-            RzInfoNote(text: _testOk!, tone: RzNoteTone.success),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            RzInfoNote(text: _error!, tone: RzNoteTone.warn),
-          ],
-          const SizedBox(height: 16),
-          AuraPrimaryButton(
+          AuraStickyActionBar(
+            error: _error,
+            success: _testOk,
             label: widget.channel == null ? '保存渠道' : '保存修改',
             icon: Icons.check_rounded,
             loading: _saving,
-            onPressed: _saving || _testing ? null : _save,
-          ),
-          const SizedBox(height: 10),
-          AuraSecondaryButton(
-            label: '发送测试消息',
-            icon: Icons.sensors_rounded,
-            fullWidth: true,
-            loading: _testing,
-            onPressed: _saving || _testing ? null : _test,
+            onPressed: _save,
+            secondaryLabel: '发送测试消息',
+            secondaryIcon: Icons.sensors_rounded,
+            secondaryLoading: _testing,
+            onSecondary: _test,
           ),
         ],
       ),

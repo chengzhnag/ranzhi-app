@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -26,6 +28,7 @@ class AuraTasksTab extends StatefulWidget {
 class _AuraTasksTabState extends State<AuraTasksTab> {
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
+  Timer? _searchDebounce;
 
   String _status = '';
   List<AuraTask> _items = const [];
@@ -47,6 +50,7 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     widget.dataVersion.removeListener(_onDataVersion);
     _scrollCtrl.removeListener(_onScroll);
     _scrollCtrl.dispose();
@@ -55,6 +59,18 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
   }
 
   void _onDataVersion() => _load(reset: true);
+
+  /// 输入即搜（300ms 防抖），清空时立即刷新，不必再点键盘搜索键。
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    if (value.trim().isEmpty) {
+      _load(reset: true);
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _load(reset: true);
+    });
+  }
 
   void _onScroll() {
     if (_loading || _loadingMore || _page >= _totalPages) return;
@@ -188,20 +204,39 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
                 child: SizedBox(
                   height: 36,
                   child: TextField(
+                    key: const ValueKey<String>('aura_task_search'),
                     controller: _searchCtrl,
                     textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _load(reset: true),
+                    onChanged: _onSearchChanged,
+                    onSubmitted: (_) {
+                      _searchDebounce?.cancel();
+                      _load(reset: true);
+                    },
                     style: TextStyle(fontSize: 12.5, color: AppTheme.ink),
                     decoration: InputDecoration(
                       hintText: '搜索任务名称',
-                      hintStyle:
-                          TextStyle(fontSize: 12, color: AppTheme.faint),
+                      hintStyle: TextStyle(fontSize: 12, color: AppTheme.faint),
                       filled: true,
                       fillColor: AppTheme.surfaceAlt,
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 12, vertical: 0),
                       prefixIcon: Icon(Icons.search_rounded,
                           size: 16, color: AppTheme.faint),
+                      suffixIcon: _searchCtrl.text.isEmpty
+                          ? null
+                          : Tooltip(
+                              message: '清空搜索',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () {
+                                  _searchCtrl.clear();
+                                  _searchDebounce?.cancel();
+                                  _load(reset: true);
+                                },
+                                child: Icon(Icons.close_rounded,
+                                    size: 16, color: AppTheme.muted),
+                              ),
+                            ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                         borderSide: BorderSide(color: AppTheme.hairline),
@@ -239,89 +274,83 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
           ),
         ),
         Expanded(
-          child: _loading
-              ? const AuraInlineLoading(message: '正在拉取通知任务…')
-              : RefreshIndicator(
-                  onRefresh: () => _load(reset: true),
-                  child: ListView(
-                    controller: _scrollCtrl,
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                    children: [
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child:
-                              RzInfoNote(text: _error!, tone: RzNoteTone.warn),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          '共 $_total 个任务',
-                          style:
-                              TextStyle(fontSize: 11, color: AppTheme.faint),
+          // 下拉刷新与写操作重拉时保留现有列表，只有首屏无数据才显示加载态。
+          child: RefreshIndicator(
+            onRefresh: () => _load(reset: true),
+            child: ListView(
+              controller: _scrollCtrl,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              children: [
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: RzInfoNote(text: _error!, tone: RzNoteTone.warn),
+                  ),
+                if (_loading && _items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 80),
+                    child: AuraInlineLoading(message: '正在拉取通知任务…'),
+                  )
+                else ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '共 $_total 个任务',
+                      style: TextStyle(fontSize: 11, color: AppTheme.faint),
+                    ),
+                  ),
+                  if (_items.isEmpty)
+                    RzSheet(
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: AuraEmptyState(
+                        icon: Icons.alarm_outlined,
+                        title: '还没有通知任务',
+                        hint: '建好任务后，你的服务会按设定时间自动推送',
+                        actionLabel: '创建第一个任务',
+                        actionIcon: Icons.add_rounded,
+                        onAction: () => _openEditor(),
+                      ),
+                    )
+                  else
+                    ..._items.map(
+                      (task) => Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _TaskCard(
+                          task: task,
+                          busy: _busyIds.contains(task.id),
+                          onToggle: () => _toggle(task),
+                          onTrigger: () => _trigger(task),
+                          onEdit: () => _openEditor(task),
+                          onDelete: () => _delete(task),
                         ),
                       ),
-                      if (_items.isEmpty)
-                        RzSheet(
-                          padding: const EdgeInsets.all(20),
-                          child: Center(
-                            child: Text(
-                              '还没有通知任务，点右上角「新建」创建第一个',
-                              style: TextStyle(
-                                  fontSize: 12, color: AppTheme.muted),
-                            ),
-                          ),
-                        )
-                      else
-                        ..._items.map(
-                          (task) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _TaskCard(
-                              task: task,
-                              busy: _busyIds.contains(task.id),
-                              onToggle: () => _toggle(task),
-                              onTrigger: () => _trigger(task),
-                              onEdit: () => _openEditor(task),
-                              onDelete: () => _delete(task),
-                            ),
-                          ),
-                        ),
-                      if (_loadingMore)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 14),
-                          child: Center(
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-                        ),
-                    ],
+                    ),
+                ],
+                if (_loadingMore)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
                   ),
-                ),
+              ],
+            ),
+          ),
         ),
       ],
     );
   }
 
   Widget _filterChip(String label, String value) {
-    final selected = _status == value;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? Colors.white : AppTheme.inkSoft,
-          ),
-        ),
-        selected: selected,
-        selectedColor: AppTheme.primary,
-        backgroundColor: AppTheme.surfaceAlt,
-        visualDensity: VisualDensity.compact,
+      child: AuraChoiceChip(
+        label: label,
+        selected: _status == value,
         onSelected: (_) {
           setState(() => _status = value);
           _load(reset: true);
@@ -407,35 +436,16 @@ class _TaskCard extends StatelessWidget {
               style: TextStyle(fontSize: 11.5, color: AppTheme.inkSoft),
             ),
           ],
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton.icon(
-                onPressed: busy ? null : onTrigger,
-                icon: Icon(Icons.bolt_rounded,
-                    size: 14, color: AppTheme.primary),
-                label: Text('立即触发',
-                    style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primary)),
-              ),
-              TextButton.icon(
-                onPressed: onEdit,
-                icon: Icon(Icons.edit_outlined,
-                    size: 14, color: AppTheme.muted),
-                label: Text('编辑',
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.muted)),
-              ),
-              TextButton.icon(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline_rounded,
-                    size: 14, color: AppTheme.error),
-                label: const Text('删除',
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.error)),
-              ),
-            ],
+          const SizedBox(height: 10),
+          AuraCardActions(
+            primaryLabel: '立即触发',
+            primaryIcon: Icons.bolt_rounded,
+            primaryBusy: busy,
+            onPrimary: onTrigger,
+            editLabel: '编辑',
+            onEdit: onEdit,
+            deleteLabel: '删除',
+            onDelete: onDelete,
           ),
         ],
       ),

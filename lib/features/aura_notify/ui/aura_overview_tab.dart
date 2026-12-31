@@ -80,6 +80,8 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
       _titleCtrl.clear();
       _contentCtrl.clear();
       if (mounted) setState(() => _selectedTypes.clear());
+      // 即时通知也会产生执行日志，顺手拉一次概览缓存让统计与最近执行同步。
+      if (mounted) await widget.store.refresh(silent: true);
     } catch (e) {
       _toast(e.toString());
     } finally {
@@ -94,7 +96,7 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
       builder: (_, __, ___) {
         final store = widget.store;
         if (store.initialLoading) {
-          return const AuraLoadingState(message: '正在拉取 Aura Notify 数据…');
+          return const AuraInlineLoading(message: '正在拉取 Aura Notify 数据…');
         }
         final recent = store.recentLogs.take(5).toList();
         return ListView(
@@ -103,8 +105,8 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
             if (store.lastError != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: RzInfoNote(
-                    text: store.lastError!, tone: RzNoteTone.warn),
+                child:
+                    RzInfoNote(text: store.lastError!, tone: RzNoteTone.warn),
               ),
             Row(
               children: [
@@ -112,7 +114,7 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
                   child: _MetricCard(
                     label: '运行中任务',
                     value: '${store.activeCount}',
-                    color: AppTheme.primary,
+                    accent: true,
                     onTap: widget.onOpenTasks,
                   ),
                 ),
@@ -121,7 +123,6 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
                   child: _MetricCard(
                     label: '全部任务',
                     value: '${store.totalTasks}',
-                    color: AppTheme.chartPalette[1],
                     onTap: widget.onOpenTasks,
                   ),
                 ),
@@ -130,7 +131,6 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
                   child: _MetricCard(
                     label: '推送渠道',
                     value: '${store.channels.length}',
-                    color: AppTheme.chartPalette[4],
                     onTap: widget.onOpenChannels,
                   ),
                 ),
@@ -194,23 +194,9 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
                     runSpacing: 6,
                     children: AuraConst.channelTypes.entries.map((entry) {
                       final selected = _selectedTypes.contains(entry.key);
-                      return ChoiceChip(
-                        label: Text(
-                          entry.value,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            color: selected
-                                ? Colors.white
-                                : AppTheme.inkSoft,
-                          ),
-                        ),
+                      return AuraChoiceChip(
+                        label: entry.value,
                         selected: selected,
-                        selectedColor: AppTheme.primary,
-                        backgroundColor: AppTheme.surfaceAlt,
-                        visualDensity: VisualDensity.compact,
                         onSelected: (on) {
                           setState(() {
                             if (on) {
@@ -265,13 +251,12 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
             ),
             const SizedBox(height: 6),
             if (recent.isEmpty)
-              RzSheet(
-                padding: const EdgeInsets.all(16),
-                child: Center(
-                  child: Text(
-                    '还没有执行记录，发一条通知试试',
-                    style: TextStyle(fontSize: 12, color: AppTheme.muted),
-                  ),
+              const RzSheet(
+                padding: EdgeInsets.symmetric(horizontal: 10),
+                child: AuraEmptyState(
+                  icon: Icons.history_rounded,
+                  title: '还没有执行记录',
+                  hint: '用上面的「快速发一条」发送第一条通知试试',
                 ),
               )
             else
@@ -333,14 +318,14 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
 class _MetricCard extends StatelessWidget {
   final String label;
   final String value;
-  final Color color;
+  final bool accent;
   final VoidCallback onTap;
 
   const _MetricCard({
     Key? key,
     required this.label,
     required this.value,
-    required this.color,
+    this.accent = false,
     required this.onTap,
   }) : super(key: key);
 
@@ -356,17 +341,30 @@ class _MetricCard extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.hairline),
+            border: Border.all(
+              color: accent
+                  ? AppTheme.primary.withOpacity(0.35)
+                  : AppTheme.hairline,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Container(
+                width: 18,
+                height: 3,
+                margin: const EdgeInsets.only(bottom: 7),
+                decoration: BoxDecoration(
+                  color: accent ? AppTheme.primary : AppTheme.hairlineStrong,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
               Text(
                 value,
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w800,
-                  color: color,
+                  color: accent ? AppTheme.primary : AppTheme.ink,
                   fontFeatures: AppTheme.tabular,
                 ),
               ),

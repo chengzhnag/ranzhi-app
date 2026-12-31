@@ -146,47 +146,51 @@ class _AuraChannelsTabState extends State<AuraChannelsTab> {
           ),
         ),
         Expanded(
-          child: _loading
-              ? const AuraInlineLoading(message: '正在拉取推送渠道…')
-              : RefreshIndicator(
-                  onRefresh: _load,
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-                    children: [
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: RzInfoNote(
-                              text: _error!, tone: RzNoteTone.warn),
-                        ),
-                      if (_items.isEmpty)
-                        RzSheet(
-                          padding: const EdgeInsets.all(20),
-                          child: Center(
-                            child: Text(
-                              '还没有推送渠道，先添加一个钉钉或飞书机器人吧',
-                              style: TextStyle(
-                                  fontSize: 12, color: AppTheme.muted),
-                            ),
-                          ),
-                        )
-                      else
-                        ..._items.map(
-                          (channel) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _ChannelCard(
-                              channel: channel,
-                              busy: _busyIds.contains(channel.id),
-                              onToggle: () => _toggle(channel),
-                              onTest: () => _test(channel),
-                              onEdit: () => _openEditor(channel),
-                              onDelete: () => _delete(channel),
-                            ),
-                          ),
-                        ),
-                    ],
+          // 刷新时保留卡片列表，避免下拉后整屏闪成加载态。
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+              children: [
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: RzInfoNote(text: _error!, tone: RzNoteTone.warn),
                   ),
-                ),
+                if (_loading && _items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 80),
+                    child: AuraInlineLoading(message: '正在拉取推送渠道…'),
+                  )
+                else if (_items.isEmpty)
+                  RzSheet(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: AuraEmptyState(
+                      icon: Icons.send_outlined,
+                      title: '还没有推送渠道',
+                      hint: '先添加一个钉钉或飞书机器人，就能开始接收通知',
+                      actionLabel: '添加第一个渠道',
+                      actionIcon: Icons.add_rounded,
+                      onAction: () => _openEditor(),
+                    ),
+                  )
+                else
+                  ..._items.map(
+                    (channel) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _ChannelCard(
+                        channel: channel,
+                        busy: _busyIds.contains(channel.id),
+                        onToggle: () => _toggle(channel),
+                        onTest: () => _test(channel),
+                        onEdit: () => _openEditor(channel),
+                        onDelete: () => _delete(channel),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -216,12 +220,14 @@ class _ChannelCard extends StatelessWidget {
     final cfg = channel.configMap();
     final fieldCount = cfg.values.where((v) => v.toString().isNotEmpty).length;
     return RzSheet(
-      padding: const EdgeInsets.fromLTRB(13, 12, 13, 8),
+      padding: const EdgeInsets.fromLTRB(13, 12, 13, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              AuraChannelIcon(type: channel.type),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   channel.name,
@@ -234,7 +240,7 @@ class _ChannelCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Switch(
                 value: channel.isActive,
                 onChanged: busy ? null : (_) => onToggle(),
@@ -243,86 +249,46 @@ class _ChannelCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Wrap(
             spacing: 6,
+            runSpacing: 4,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppTheme.primaryWash,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Text(
-                  channel.typeLabel,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.primary,
-                  ),
-                ),
+              AuraStatusChip(
+                label: channel.typeLabel,
+                color: AppTheme.primary,
+                background: AppTheme.primaryWash,
+              ),
+              AuraStatusChip(
+                label: channel.isActive ? '已启用' : '已停用',
+                color: channel.isActive ? AppTheme.success : AppTheme.muted,
+                background: channel.isActive
+                    ? AppTheme.successWash
+                    : AppTheme.surfaceAlt,
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: channel.isActive
-                      ? AppTheme.successWash
-                      : AppTheme.surfaceAlt,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Text(
-                  channel.isActive ? '已启用' : '已停用',
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: channel.isActive
-                        ? AppTheme.success
-                        : AppTheme.muted,
-                  ),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: AppTheme.surfaceAlt,
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   '$fieldCount 项配置',
-                  style: TextStyle(fontSize: 10.5, color: AppTheme.muted),
+                  style: TextStyle(fontSize: 11, color: AppTheme.muted),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton.icon(
-                onPressed: busy ? null : onTest,
-                icon: Icon(Icons.sensors_rounded,
-                    size: 14, color: AppTheme.primary),
-                label: Text('测试消息',
-                    style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.primary)),
-              ),
-              TextButton.icon(
-                onPressed: onEdit,
-                icon: Icon(Icons.edit_outlined,
-                    size: 14, color: AppTheme.muted),
-                label: Text('编辑',
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.muted)),
-              ),
-              TextButton.icon(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline_rounded,
-                    size: 14, color: AppTheme.error),
-                label: const Text('删除',
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.error)),
-              ),
-            ],
+          const SizedBox(height: 10),
+          AuraCardActions(
+            primaryLabel: '测试消息',
+            primaryIcon: Icons.sensors_rounded,
+            primaryBusy: busy,
+            onPrimary: onTest,
+            editLabel: '编辑',
+            onEdit: onEdit,
+            deleteLabel: '删除',
+            onDelete: onDelete,
           ),
         ],
       ),

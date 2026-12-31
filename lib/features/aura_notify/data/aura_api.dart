@@ -150,7 +150,8 @@ class AuraApi {
   }
 
   /// 发送一条测试消息：失败会抛出服务端给出的具体错误。
-  Future<void> testChannel({required String type, required String config}) async {
+  Future<void> testChannel(
+      {required String type, required String config}) async {
     final res = await _send(
       'POST',
       '/api/channels/test',
@@ -186,7 +187,9 @@ class AuraApi {
     };
     if (taskType != null && taskType.isNotEmpty) query['task_type'] = taskType;
     if (status != null && status.isNotEmpty) query['status'] = status;
-    if (dateTypes != null && dateTypes.isNotEmpty) query['date_types'] = dateTypes;
+    if (dateTypes != null && dateTypes.isNotEmpty) {
+      query['date_types'] = dateTypes;
+    }
     if (keyword != null && keyword.trim().isNotEmpty) {
       query['keyword'] = keyword.trim();
     }
@@ -236,8 +239,12 @@ class AuraApi {
     if (taskId != null && taskId > 0) query['task_id'] = '$taskId';
     if (channelId != null && channelId > 0) query['channel_id'] = '$channelId';
     if (status != null && status.isNotEmpty) query['status'] = status;
-    if (startTime != null && startTime.isNotEmpty) query['start_time'] = startTime;
-    if (endTime != null && endTime.isNotEmpty) query['end_time'] = endTime;
+    if (startTime != null && startTime.isNotEmpty) {
+      query['start_time'] = startTime;
+    }
+    if (endTime != null && endTime.isNotEmpty) {
+      query['end_time'] = endTime;
+    }
     return _pageOf(
       await _send('GET', '/api/logs', query: query),
       AuraLog.fromJson,
@@ -330,7 +337,9 @@ class AuraApi {
     final parsed = _tryJson(raw);
     final map = parsed is Map<String, dynamic>
         ? parsed
-        : (parsed is Map ? Map<String, dynamic>.from(parsed) : <String, dynamic>{});
+        : (parsed is Map
+            ? Map<String, dynamic>.from(parsed)
+            : <String, dynamic>{});
     final code = response.statusCode;
     final errorText = _toStr(map['message'], '');
 

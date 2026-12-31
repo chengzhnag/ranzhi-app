@@ -185,279 +185,266 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
       title: widget.task == null ? '新建通知任务' : '编辑通知任务',
       eyebrow: 'TASK EDITOR',
       caption: '设定好时间与渠道，剩下的交给你的服务',
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      body: Column(
         children: [
-          RzSheet(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
               children: [
-                AuraTextField(
-                  controller: _nameCtrl,
-                  label: '任务名称 *',
-                  hint: '如：每日站会提醒',
-                  maxLength: 100,
-                ),
-                const SizedBox(height: 12),
-                AuraTextField(
-                  controller: _descCtrl,
-                  label: '任务描述（选填）',
-                  hint: '给自己备注一下用途',
-                  maxLength: 200,
-                ),
-                const SizedBox(height: 14),
-                _sectionLabel('任务类型 *'),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: AuraConst.taskTypes.entries.map((entry) {
-                    final selected = _taskType == entry.key;
-                    return ChoiceChip(
-                      label: Text(
-                        entry.value,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected ? Colors.white : AppTheme.inkSoft,
-                        ),
+                RzSheet(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AuraTextField(
+                        controller: _nameCtrl,
+                        label: '任务名称 *',
+                        hint: '如：每日站会提醒',
+                        maxLength: 100,
                       ),
-                      selected: selected,
-                      selectedColor: AppTheme.primary,
-                      backgroundColor: AppTheme.surfaceAlt,
-                      onSelected: (_) => setState(() => _taskType = entry.key),
-                    );
-                  }).toList(),
-                ),
-                if (_taskType == 'single') ...[
-                  const SizedBox(height: 14),
-                  _DateField(
-                    controller: _executeDateCtrl,
-                    label: '执行日期 *',
-                    onPick: () => _pickDate(_executeDateCtrl),
-                  ),
-                ] else if (_taskType == 'recurring') ...[
-                  const SizedBox(height: 14),
-                  _DateField(
-                    controller: _startDateCtrl,
-                    label: '开始日期 *',
-                    onPick: () => _pickDate(_startDateCtrl),
-                  ),
-                  const SizedBox(height: 12),
-                  _DateField(
-                    controller: _endDateCtrl,
-                    label: '结束日期 *',
-                    onPick: () => _pickDate(_endDateCtrl),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                _sectionLabel('执行时间点 *（可添加多个）'),
-                const SizedBox(height: 8),
-                if (_times.isNotEmpty)
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: _times.map((t) {
-                      return InputChip(
-                        label: Text(t,
-                            style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.primary)),
-                        backgroundColor: AppTheme.primaryWash,
-                        deleteIconColor: AppTheme.primary,
-                        onDeleted: () =>
-                            setState(() => _times = _times.where((x) => x != t).toList()),
-                      );
-                    }).toList(),
-                  ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 38,
-                        child: TextField(
-                          controller: _timeCtrl,
-                          keyboardType: TextInputType.datetime,
-                          style:
-                              TextStyle(fontSize: 13, color: AppTheme.ink),
-                          decoration: InputDecoration(
-                            hintText: '如 09:00',
-                            hintStyle: TextStyle(
-                                fontSize: 12, color: AppTheme.faint),
-                            filled: true,
-                            fillColor: AppTheme.surfaceAlt,
-                            contentPadding:
-                                const EdgeInsets.symmetric(horizontal: 12),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide:
-                                  BorderSide(color: AppTheme.hairline),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(10),
-                              borderSide: BorderSide(
-                                  color: AppTheme.primary, width: 1.3),
+                      const SizedBox(height: 12),
+                      AuraTextField(
+                        controller: _descCtrl,
+                        label: '任务描述（选填）',
+                        hint: '给自己备注一下用途',
+                        maxLength: 200,
+                      ),
+                      const SizedBox(height: 14),
+                      _sectionLabel('任务类型 *'),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: AuraConst.taskTypes.entries.map((entry) {
+                          final selected = _taskType == entry.key;
+                          return AuraChoiceChip(
+                            label: entry.value,
+                            selected: selected,
+                            onSelected: (_) =>
+                                setState(() => _taskType = entry.key),
+                          );
+                        }).toList(),
+                      ),
+                      if (_taskType == 'single') ...[
+                        const SizedBox(height: 14),
+                        _DateField(
+                          controller: _executeDateCtrl,
+                          label: '执行日期 *',
+                          onPick: () => _pickDate(_executeDateCtrl),
+                        ),
+                      ] else if (_taskType == 'recurring') ...[
+                        const SizedBox(height: 14),
+                        _DateField(
+                          controller: _startDateCtrl,
+                          label: '开始日期 *',
+                          onPick: () => _pickDate(_startDateCtrl),
+                        ),
+                        const SizedBox(height: 12),
+                        _DateField(
+                          controller: _endDateCtrl,
+                          label: '结束日期 *',
+                          onPick: () => _pickDate(_endDateCtrl),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      _sectionLabel('执行时间点 *（可添加多个）'),
+                      const SizedBox(height: 8),
+                      if (_times.isNotEmpty)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: _times.map((t) {
+                            return InputChip(
+                              label: Text(t,
+                                  style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.primary)),
+                              backgroundColor: AppTheme.primaryWash,
+                              deleteIconColor: AppTheme.primary,
+                              onDeleted: () => setState(() => _times =
+                                  _times.where((x) => x != t).toList()),
+                            );
+                          }).toList(),
+                        ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 38,
+                              child: TextField(
+                                controller: _timeCtrl,
+                                keyboardType: TextInputType.datetime,
+                                style: TextStyle(
+                                    fontSize: 13, color: AppTheme.ink),
+                                decoration: InputDecoration(
+                                  hintText: '如 09:00',
+                                  hintStyle: TextStyle(
+                                      fontSize: 12, color: AppTheme.faint),
+                                  filled: true,
+                                  fillColor: AppTheme.surfaceAlt,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 12),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide:
+                                        BorderSide(color: AppTheme.hairline),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(
+                                        color: AppTheme.primary, width: 1.3),
+                                  ),
+                                ),
+                                onSubmitted: (_) => _addTime(),
+                              ),
                             ),
                           ),
-                          onSubmitted: (_) => _addTime(),
-                        ),
+                          const SizedBox(width: 8),
+                          AuraSecondaryButton(
+                            label: '添加时间',
+                            icon: Icons.add_rounded,
+                            height: 38,
+                            onPressed: _addTime,
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    AuraSecondaryButton(
-                      label: '添加时间',
-                      icon: Icons.add_rounded,
-                      height: 38,
-                      onPressed: _addTime,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  children: ['08:00', '09:00', '12:00', '18:00', '21:00']
-                      .map(
-                        (t) => ActionChip(
-                          label: Text(t,
-                              style: TextStyle(
-                                  fontSize: 11, color: AppTheme.muted)),
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () {
-                            setState(() {
-                              if (!_times.contains(t)) _times = [..._times, t];
-                            });
-                          },
-                        ),
-                      )
-                      .toList(),
-                ),
-                const SizedBox(height: 14),
-                _sectionLabel('按哪些日期执行'),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: AuraConst.dateTypes.entries.map((entry) {
-                    final selected = _dateTypes == entry.key;
-                    return ChoiceChip(
-                      label: Text(
-                        entry.value,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w500,
-                          color: selected ? Colors.white : AppTheme.inkSoft,
-                        ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        children: ['08:00', '09:00', '12:00', '18:00', '21:00']
+                            .map(
+                              (t) => ActionChip(
+                                label: Text(t,
+                                    style: TextStyle(
+                                        fontSize: 11, color: AppTheme.muted)),
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () {
+                                  setState(() {
+                                    if (!_times.contains(t)) {
+                                      _times = [..._times, t];
+                                    }
+                                  });
+                                },
+                              ),
+                            )
+                            .toList(),
                       ),
-                      selected: selected,
-                      selectedColor: AppTheme.primary,
-                      backgroundColor: AppTheme.surfaceAlt,
-                      onSelected: (_) => setState(() => _dateTypes = entry.key),
-                    );
-                  }).toList(),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          RzSheet(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AuraTextField(
-                  controller: _titleCtrl,
-                  label: '通知标题 *',
-                  hint: '如：站会提醒',
-                  maxLength: 120,
+                      const SizedBox(height: 14),
+                      _sectionLabel('按哪些日期执行'),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        children: AuraConst.dateTypes.entries.map((entry) {
+                          final selected = _dateTypes == entry.key;
+                          return AuraChoiceChip(
+                            label: entry.value,
+                            selected: selected,
+                            onSelected: (_) =>
+                                setState(() => _dateTypes = entry.key),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
-                AuraTextField(
-                  controller: _contentCtrl,
-                  label: '通知内容 *（支持 Markdown）',
-                  hint: '要推送的具体内容',
-                  minLines: 3,
-                  maxLines: 8,
+                RzSheet(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AuraTextField(
+                        controller: _titleCtrl,
+                        label: '通知标题 *',
+                        hint: '如：站会提醒',
+                        maxLength: 120,
+                      ),
+                      const SizedBox(height: 12),
+                      AuraTextField(
+                        controller: _contentCtrl,
+                        label: '通知内容 *（支持 Markdown）',
+                        hint: '要推送的具体内容',
+                        minLines: 3,
+                        maxLines: 8,
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          RzSheet(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _sectionLabel('关联推送渠道 *（至少选 1 个）'),
-                const SizedBox(height: 8),
-                if (widget.channels.isEmpty)
-                  const Text(
-                    '还没有渠道，请先到「渠道」Tab 添加一个',
-                    style: TextStyle(fontSize: 12, color: AppTheme.warn),
-                  )
-                else
-                  Column(
-                    children: widget.channels.map((channel) {
-                      final selected = _channelIds.contains(channel.id);
-                      return CheckboxListTile(
+                const SizedBox(height: 12),
+                RzSheet(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _sectionLabel('关联推送渠道 *（至少选 1 个）'),
+                      const SizedBox(height: 8),
+                      if (widget.channels.isEmpty)
+                        const Text(
+                          '还没有渠道，请先到「渠道」Tab 添加一个',
+                          style: TextStyle(fontSize: 12, color: AppTheme.warn),
+                        )
+                      else
+                        Column(
+                          children: widget.channels.map((channel) {
+                            final selected = _channelIds.contains(channel.id);
+                            return CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              value: selected,
+                              activeColor: AppTheme.primary,
+                              title: Text(
+                                channel.name,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppTheme.ink,
+                                ),
+                              ),
+                              subtitle: Text(
+                                channel.typeLabel,
+                                style: TextStyle(
+                                    fontSize: 11, color: AppTheme.muted),
+                              ),
+                              onChanged: (on) {
+                                setState(() {
+                                  if (on == true) {
+                                    _channelIds = [..._channelIds, channel.id];
+                                  } else {
+                                    _channelIds = _channelIds
+                                        .where((id) => id != channel.id)
+                                        .toList();
+                                  }
+                                });
+                              },
+                            );
+                          }).toList(),
+                        ),
+                      const Divider(height: 16),
+                      SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         dense: true,
-                        value: selected,
+                        value: _status,
                         activeColor: AppTheme.primary,
                         title: Text(
-                          channel.name,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppTheme.ink,
-                          ),
+                          widget.task == null ? '创建后立即启用' : '保存后立即启用',
+                          style: TextStyle(fontSize: 13, color: AppTheme.ink),
                         ),
-                        subtitle: Text(
-                          channel.typeLabel,
-                          style:
-                              TextStyle(fontSize: 11, color: AppTheme.muted),
-                        ),
-                        onChanged: (on) {
-                          setState(() {
-                            if (on == true) {
-                              _channelIds = [..._channelIds, channel.id];
-                            } else {
-                              _channelIds = _channelIds
-                                  .where((id) => id != channel.id)
-                                  .toList();
-                            }
-                          });
-                        },
-                      );
-                    }).toList(),
+                        onChanged: (v) => setState(() => _status = v),
+                      ),
+                    ],
                   ),
-                const Divider(height: 16),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  value: _status,
-                  activeColor: AppTheme.primary,
-                  title: Text(
-                    '创建后即可启用',
-                    style: TextStyle(fontSize: 13, color: AppTheme.ink),
-                  ),
-                  onChanged: (v) => setState(() => _status = v),
                 ),
               ],
             ),
           ),
-          if (_error != null) ...[
-            const SizedBox(height: 10),
-            RzInfoNote(text: _error!, tone: RzNoteTone.warn),
-          ],
-          const SizedBox(height: 16),
-          AuraPrimaryButton(
+          // 保存与校验提示固定在底部，长表单不必滚到底才能看到错误或提交。
+          AuraStickyActionBar(
+            error: _error,
             label: widget.task == null ? '保存任务' : '保存修改',
             icon: Icons.check_rounded,
             loading: _saving,
-            onPressed: _saving ? null : _save,
+            onPressed: _save,
           ),
         ],
       ),
@@ -514,12 +501,10 @@ class _DateField extends StatelessWidget {
                   style: TextStyle(fontSize: 13, color: AppTheme.ink),
                   decoration: InputDecoration(
                     hintText: 'YYYY-MM-DD',
-                    hintStyle:
-                        TextStyle(fontSize: 12, color: AppTheme.faint),
+                    hintStyle: TextStyle(fontSize: 12, color: AppTheme.faint),
                     filled: true,
                     fillColor: AppTheme.surfaceAlt,
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 12),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
                       borderSide: BorderSide(color: AppTheme.hairline),

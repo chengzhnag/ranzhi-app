@@ -8,6 +8,20 @@ import '../data/aura_store.dart';
 import 'aura_overview_tab.dart';
 import 'aura_widgets.dart';
 
+class _ClearOption {
+  final String label;
+  final String hint;
+  final IconData icon;
+
+  const _ClearOption(this.label, this.hint, this.icon);
+}
+
+const List<_ClearOption> _kClearOptions = [
+  _ClearOption('仅失败', '只删除发送失败的记录，成功记录保留', Icons.error_outline_rounded),
+  _ClearOption('30天前', '清理 30 天以前的旧记录', Icons.event_busy_outlined),
+  _ClearOption('全部', '清空所有执行历史，请谨慎选择', Icons.delete_sweep_outlined),
+];
+
 /// 执行历史 Tab：按成功/失败筛选、分页查看响应与错误详情、批量清理日志。
 class AuraLogsTab extends StatefulWidget {
   final AuraStore store;
@@ -108,38 +122,62 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
     final picked = await showDialog<String>(
       context: context,
       builder: (_) => auraDialog(
-        title: Text(
-          '清理执行日志',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: AppTheme.ink,
-          ),
-        ),
+        title: auraDialogTitle('清理执行日志'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '选择要清理的范围（至少选一项）',
+              '选择要清理的范围，操作不可撤销',
               style: TextStyle(fontSize: 12.5, color: AppTheme.inkSoft),
             ),
             const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: [
-                '仅失败',
-                '30天前',
-                '全部',
-              ].map((label) {
-                return ActionChip(
-                  label: Text(label,
-                      style:
-                          TextStyle(fontSize: 12, color: AppTheme.inkSoft)),
-                  onPressed: () => Navigator.of(context).pop(label),
-                );
-              }).toList(),
-            ),
+            ..._kClearOptions.map((opt) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Material(
+                    color: AppTheme.surfaceAlt,
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => Navigator.of(context).pop(opt.label),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        child: Row(
+                          children: [
+                            Icon(opt.icon, size: 17, color: AppTheme.primary),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    opt.label,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppTheme.ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    opt.hint,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: AppTheme.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.chevron_right_rounded,
+                                size: 16, color: AppTheme.faint),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                )),
           ],
         ),
         actions: [
@@ -161,9 +199,7 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
     final ok = await showAuraConfirm(
       context,
       title: '确认清理日志',
-      message: picked == '全部'
-          ? '将清空所有执行日志，确定继续吗？'
-          : '将清理「$picked」的执行日志，确定继续吗？',
+      message: picked == '全部' ? '将清空所有执行日志，确定继续吗？' : '将清理「$picked」的执行日志，确定继续吗？',
       confirmLabel: '清理',
     );
     if (!ok || !mounted) return;
@@ -185,7 +221,8 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
     final ok = await showAuraConfirm(
       context,
       title: '删除这条日志',
-      message: '确定删除「${log.displayTitle}」在 ${auraShortTime(log.executedAt)} 的执行记录吗？',
+      message:
+          '确定删除「${log.displayTitle}」在 ${auraShortTime(log.executedAt)} 的执行记录吗？',
       confirmLabel: '删除',
     );
     if (!ok || !mounted) return;
@@ -233,77 +270,67 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
           ),
         ),
         Expanded(
-          child: _loading
-              ? const AuraInlineLoading(message: '正在拉取执行历史…')
-              : RefreshIndicator(
-                  onRefresh: () => _load(reset: true),
-                  child: ListView(
-                    controller: _scrollCtrl,
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-                    children: [
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: RzInfoNote(
-                              text: _error!, tone: RzNoteTone.warn),
-                        ),
-                      if (_items.isEmpty)
-                        RzSheet(
-                          padding: const EdgeInsets.all(20),
-                          child: Center(
-                            child: Text(
-                              '还没有执行记录',
-                              style: TextStyle(
-                                  fontSize: 12, color: AppTheme.muted),
-                            ),
-                          ),
-                        )
-                      else
-                        ..._items.map(
-                          (log) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _LogCard(
-                              log: log,
-                              onDelete: () => _deleteOne(log),
-                            ),
-                          ),
-                        ),
-                      if (_loadingMore)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 14),
-                          child: Center(
-                            child: SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-                        ),
-                    ],
+          // 下拉刷新与清理后保留列表，只有首屏无数据才显示加载态。
+          child: RefreshIndicator(
+            onRefresh: () => _load(reset: true),
+            child: ListView(
+              controller: _scrollCtrl,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+              children: [
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: RzInfoNote(text: _error!, tone: RzNoteTone.warn),
                   ),
-                ),
+                if (_loading && _items.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 80),
+                    child: AuraInlineLoading(message: '正在拉取执行历史…'),
+                  )
+                else if (_items.isEmpty)
+                  const RzSheet(
+                    padding: EdgeInsets.symmetric(horizontal: 10),
+                    child: AuraEmptyState(
+                      icon: Icons.history_rounded,
+                      title: '还没有执行记录',
+                      hint: '任务触发或快速发一条通知后，这里会留下每一次结果',
+                    ),
+                  )
+                else
+                  ..._items.map(
+                    (log) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _LogCard(
+                        log: log,
+                        onDelete: () => _deleteOne(log),
+                      ),
+                    ),
+                  ),
+                if (_loadingMore)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ],
     );
   }
 
   Widget _filterChip(String label, String value) {
-    final selected = _status == value;
     return Padding(
       padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? Colors.white : AppTheme.inkSoft,
-          ),
-        ),
-        selected: selected,
-        selectedColor: AppTheme.primary,
-        backgroundColor: AppTheme.surfaceAlt,
-        visualDensity: VisualDensity.compact,
+      child: AuraChoiceChip(
+        label: label,
+        selected: _status == value,
         onSelected: (_) {
           setState(() => _status = value);
           _load(reset: true);
@@ -374,17 +401,10 @@ class _LogCard extends StatelessWidget {
               ),
             ),
           ],
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton.icon(
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline_rounded,
-                    size: 14, color: AppTheme.error),
-                label: const Text('删除',
-                    style: TextStyle(fontSize: 11.5, color: AppTheme.error)),
-              ),
-            ],
+          const SizedBox(height: 4),
+          AuraCardActions(
+            deleteLabel: '删除',
+            onDelete: onDelete,
           ),
         ],
       ),

@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../../../shared/theme.dart';
 import '../data/aura_store.dart';
 import 'aura_login_page.dart';
 import 'aura_main_page.dart';
 import 'aura_setup_page.dart';
+import 'aura_widgets.dart';
 
 /// Aura Notify 模块入口：未配置 → 服务介绍与地址 / 未登录或失效 → 独立密码登录 / 已登录 → 主界面。
 /// 与「云端瞬间」「礼尚账本」一致；工具箱只 push 这一个页面。
@@ -36,15 +36,7 @@ class _AuraHomePageState extends State<AuraHomePage> {
       animation: _store,
       builder: (_, __) {
         if (!_store.loaded) {
-          return Scaffold(
-            backgroundColor: AppTheme.background,
-            body: Center(
-              child: CircularProgressIndicator(
-                color: AppTheme.primary,
-                strokeWidth: 2,
-              ),
-            ),
-          );
+          return const AuraLoadingState(message: '正在读取 Aura Notify 配置…');
         }
         if (!_store.configured) {
           return AuraSetupPage(store: _store, onDone: _refresh);

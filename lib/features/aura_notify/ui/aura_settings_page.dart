@@ -104,6 +104,8 @@ class _AuraSettingsPageState extends State<AuraSettingsPage> {
         const SizedBox(height: 3),
         Text(
           value,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
