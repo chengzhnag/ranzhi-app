@@ -36,7 +36,6 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
   final TextEditingController _executeDateCtrl = TextEditingController();
   final TextEditingController _startDateCtrl = TextEditingController();
   final TextEditingController _endDateCtrl = TextEditingController();
-  final TextEditingController _timeCtrl = TextEditingController();
 
   late String _taskType;
   late String _dateTypes;
@@ -65,7 +64,9 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
         ? 'all'
         : t.dateTypes;
     _status = t == null ? true : t.status == 'active';
-    _times = t == null ? <String>['09:00'] : t.frequencyList();
+    _times = t == null
+        ? <String>['09:00']
+        : t.frequencyList().map(AuraConst.nearestHalfHour).toList();
     _channelIds = t == null
         ? widget.channels.where((c) => c.isActive).map((c) => c.id).toList()
         : t.channelIdList();
@@ -80,7 +81,6 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
     _executeDateCtrl.dispose();
     _startDateCtrl.dispose();
     _endDateCtrl.dispose();
-    _timeCtrl.dispose();
     super.dispose();
   }
 
@@ -99,28 +99,6 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
             '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
       });
     }
-  }
-
-  void _addTime() {
-    final raw = _timeCtrl.text.trim();
-    if (!RegExp(r'^\d{1,2}:\d{2}$').hasMatch(raw)) {
-      setState(() => _error = '时间格式请写成 09:00 或 14:30');
-      return;
-    }
-    final parts = raw.split(':');
-    final h = int.parse(parts[0]);
-    final m = int.parse(parts[1]);
-    if (h > 23 || m > 59) {
-      setState(() => _error = '时间超出范围，请用 00:00 ~ 23:59');
-      return;
-    }
-    final normalized =
-        '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
-    setState(() {
-      if (!_times.contains(normalized)) _times = [..._times, normalized];
-      _timeCtrl.clear();
-      _error = null;
-    });
   }
 
   Future<void> _save() async {
@@ -149,7 +127,7 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
-    final sortedTimes = List<String>.from(_times)..sort();
+    final sortedTimes = _times.map(AuraConst.nearestHalfHour).toList()..sort();
     final body = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
       'description': _descCtrl.text.trim(),
@@ -254,54 +232,13 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                       ],
                       const SizedBox(height: 14),
                       AuraTimeGridPicker(
-                        selected: _times.toSet(),
+                        selected: _times.map(AuraConst.nearestHalfHour).toSet(),
+                        showLegacyHint: widget.task != null &&
+                            widget.task!.frequencyList().any(
+                                  (t) => AuraConst.nearestHalfHour(t) != t,
+                                ),
                         onChanged: (v) =>
                             setState(() => _times = v.toList()..sort()),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 38,
-                              child: TextField(
-                                key: const ValueKey<String>(
-                                    'aura_time_manual_input'),
-                                controller: _timeCtrl,
-                                keyboardType: TextInputType.datetime,
-                                style: TextStyle(
-                                    fontSize: 13, color: AppTheme.ink),
-                                decoration: InputDecoration(
-                                  hintText: '手动输入精确时间，如 09:15',
-                                  hintStyle: TextStyle(
-                                      fontSize: 12, color: AppTheme.faint),
-                                  filled: true,
-                                  fillColor: AppTheme.surfaceAlt,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 12),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide:
-                                        BorderSide(color: AppTheme.hairline),
-                                  ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: BorderSide(
-                                        color: AppTheme.primary, width: 1.3),
-                                  ),
-                                ),
-                                onSubmitted: (_) => _addTime(),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          AuraSecondaryButton(
-                            label: '添加时间',
-                            icon: Icons.add_rounded,
-                            height: 38,
-                            onPressed: _addTime,
-                          ),
-                        ],
                       ),
                       const SizedBox(height: 14),
                       _sectionLabel('按哪些日期执行'),
@@ -353,76 +290,43 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(child: _sectionLabel('关联推送渠道 *（至少选 1 个）')),
-                          if (activeChannelIds.isNotEmpty && !allActiveSelected)
-                            TextButton.icon(
-                              onPressed: () => setState(
-                                  () => _channelIds = activeChannelIds),
-                              icon: Icon(Icons.select_all_rounded,
-                                  size: 14, color: AppTheme.primary),
-                              label: Text(
-                                '全选启用',
-                                style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppTheme.primary),
+                      AuraChannelSelector(
+                        title: '关联推送渠道 *（至少选 1 个）',
+                        options: widget.channels
+                            .map(
+                              (channel) => AuraChannelOption(
+                                id: '${channel.id}',
+                                label: channel.name,
+                                subtitle:
+                                    '${channel.typeLabel}${channel.isActive ? '' : ' · 已停用'}',
+                                icon: AuraChannelIcon.iconFor(channel.type),
                               ),
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 6),
-                              ),
-                            ),
-                        ],
+                            )
+                            .toList(),
+                        selected: _channelIds.map((id) => '$id').toSet(),
+                        onToggle: (id) {
+                          final parsed = int.tryParse(id);
+                          if (parsed == null) return;
+                          setState(() {
+                            if (!_channelIds.remove(parsed)) {
+                              _channelIds = [..._channelIds, parsed];
+                            }
+                          });
+                        },
+                        onSelectAll: activeChannelIds.isEmpty
+                            ? null
+                            : () =>
+                                setState(() => _channelIds = activeChannelIds),
+                        onClear: () => setState(() => _channelIds = const []),
                       ),
-                      const SizedBox(height: 8),
-                      if (widget.channels.isEmpty)
-                        const Text(
-                          '还没有渠道，请先到「渠道」Tab 添加一个',
-                          style: TextStyle(fontSize: 12, color: AppTheme.warn),
-                        )
-                      else
-                        Column(
-                          children: widget.channels.map((channel) {
-                            final selected = _channelIds.contains(channel.id);
-                            return CheckboxListTile(
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
-                              value: selected,
-                              activeColor: AppTheme.primary,
-                              title: Text(
-                                channel.name,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: channel.isActive
-                                      ? AppTheme.ink
-                                      : AppTheme.muted,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${channel.typeLabel}${channel.isActive ? '' : ' · 已停用'}',
-                                style: TextStyle(
-                                    fontSize: 11,
-                                    color: channel.isActive
-                                        ? AppTheme.muted
-                                        : AppTheme.faint),
-                              ),
-                              onChanged: (on) {
-                                setState(() {
-                                  if (on == true) {
-                                    _channelIds = [..._channelIds, channel.id];
-                                  } else {
-                                    _channelIds = _channelIds
-                                        .where((id) => id != channel.id)
-                                        .toList();
-                                  }
-                                });
-                              },
-                            );
-                          }).toList(),
+                      if (!allActiveSelected && activeChannelIds.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            '「全选」只勾选已启用的渠道',
+                            style: TextStyle(
+                                fontSize: 10.5, color: AppTheme.faint),
+                          ),
                         ),
                       const Divider(height: 16),
                       SwitchListTile(
@@ -497,7 +401,7 @@ class _DateField extends StatelessWidget {
           children: [
             Expanded(
               child: SizedBox(
-                height: 40,
+                height: 44,
                 child: TextField(
                   key: ValueKey<String>('aura_field_$label'),
                   controller: controller,
@@ -508,13 +412,14 @@ class _DateField extends StatelessWidget {
                     hintStyle: TextStyle(fontSize: 12, color: AppTheme.faint),
                     filled: true,
                     fillColor: AppTheme.surfaceAlt,
+                    isDense: true,
                     contentPadding: const EdgeInsets.symmetric(horizontal: 12),
                     enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(11),
                       borderSide: BorderSide(color: AppTheme.hairline),
                     ),
                     focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(11),
                       borderSide:
                           BorderSide(color: AppTheme.primary, width: 1.3),
                     ),
@@ -526,7 +431,7 @@ class _DateField extends StatelessWidget {
             AuraSecondaryButton(
               label: '选择',
               icon: Icons.calendar_today_outlined,
-              height: 40,
+              height: 44,
               onPressed: onPick,
             ),
           ],

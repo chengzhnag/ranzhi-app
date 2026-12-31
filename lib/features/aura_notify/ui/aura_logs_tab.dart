@@ -283,10 +283,7 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
                     child: RzInfoNote(text: _error!, tone: RzNoteTone.warn),
                   ),
                 if (_loading && _items.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 80),
-                    child: AuraInlineLoading(message: '正在拉取执行历史…'),
-                  )
+                  const AuraSkeletonList(count: 4, padded: false)
                 else if (_items.isEmpty)
                   const RzSheet(
                     padding: EdgeInsets.symmetric(horizontal: 10),

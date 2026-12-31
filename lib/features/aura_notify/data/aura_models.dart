@@ -34,10 +34,96 @@ class AuraConst {
     'finished': '已结束',
   };
 
+  /// 与上游 aura-notify-workers 前端 CHANNEL_TYPE_OPTIONS 保持一致的配置文档地址。
+  static const Map<String, String> channelDocLinks = <String, String>{
+    'dingtalk':
+        'https://open.dingtalk.com/document/development/custom-bot-to-send-group-chat-messages',
+    'feishu':
+        'https://open.feishu.cn/document/client-docs/bot-v3/add-custom-bot',
+    'telegram':
+        'https://chengzhnag.github.io/collect/2025-9-15-1757907416553.html',
+    'resend': 'https://resend.com/docs/send-with-hono',
+    'wxpush':
+        'https://chengzhnag.github.io/collect/2026-7-16-1784190432345.html',
+    'wxpusher': 'https://wxpusher.zjiecode.com/docs',
+    'pushme': 'https://push.i-i.me',
+  };
+
+  /// 后端 Worker 的 scheduled 触发器为 `*/30 * * * *`，
+  /// 每 30 分钟才检查一次，因此可生效的时间点只有整点与半点。
+  static const List<String> halfHourTimes = <String>[
+    '00:00',
+    '00:30',
+    '01:00',
+    '01:30',
+    '02:00',
+    '02:30',
+    '03:00',
+    '03:30',
+    '04:00',
+    '04:30',
+    '05:00',
+    '05:30',
+    '06:00',
+    '06:30',
+    '07:00',
+    '07:30',
+    '08:00',
+    '08:30',
+    '09:00',
+    '09:30',
+    '10:00',
+    '10:30',
+    '11:00',
+    '11:30',
+    '12:00',
+    '12:30',
+    '13:00',
+    '13:30',
+    '14:00',
+    '14:30',
+    '15:00',
+    '15:30',
+    '16:00',
+    '16:30',
+    '17:00',
+    '17:30',
+    '18:00',
+    '18:30',
+    '19:00',
+    '19:30',
+    '20:00',
+    '20:30',
+    '21:00',
+    '21:30',
+    '22:00',
+    '22:30',
+    '23:00',
+    '23:30',
+  ];
+
   static String channelLabel(String type) => channelTypes[type] ?? type;
+  static String channelDocLink(String type) =>
+      channelDocLinks[type] ??
+      'https://github.com/chengzhnag/aura-notify-workers';
   static String taskTypeLabel(String type) => taskTypes[type] ?? type;
   static String dateTypeLabel(String type) => dateTypes[type] ?? type;
   static String statusLabel(String value) => status[value] ?? value;
+
+  /// 把任意 HH:mm 规整到最近的半小时档位，避免旧任务的非半小时时间永不触发。
+  static String nearestHalfHour(String value) {
+    final match = RegExp(r'^(\d{1,2}):(\d{2})$').firstMatch(value.trim());
+    if (match == null) return value;
+    final hour = int.parse(match.group(1)!);
+    final minute = int.parse(match.group(2)!);
+    if (hour > 23 || minute > 59) return value;
+    final roundedMinute =
+        minute >= 15 && minute < 45 ? 30 : (minute >= 45 ? 60 : 0);
+    final totalMinutes = hour * 60 + roundedMinute;
+    final normalized = totalMinutes >= 24 * 60 ? 0 : totalMinutes;
+    return '${(normalized ~/ 60).toString().padLeft(2, '0')}:'
+        '${(normalized % 60).toString().padLeft(2, '0')}';
+  }
 }
 
 /// 登录会话：后端 login 只在 Set-Cookie 里下发 7 天 JWT，
@@ -192,6 +278,7 @@ class AuraTask {
   String get dateTypeLabel => AuraConst.dateTypeLabel(dateTypes);
   String get statusLabel => AuraConst.statusLabel(status);
   bool get isActive => status == 'active';
+  bool get isFinished => status == 'finished';
 
   /// 卡片副标题：按任务类型描述执行时间。
   String get scheduleCaption {

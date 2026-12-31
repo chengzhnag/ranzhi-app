@@ -119,6 +119,7 @@ class AuraSecondaryButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(11),
           onTap: loading ? null : onPressed,
           child: Container(
+            alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(11),
@@ -296,7 +297,7 @@ class AuraChoiceChip extends StatelessWidget {
       borderRadius: BorderRadius.circular(9),
       child: InkWell(
         borderRadius: BorderRadius.circular(9),
-        onTap: onSelected == null ? null : () => onSelected!(true),
+        onTap: onSelected == null ? null : () => onSelected!(!selected),
         child: Container(
           constraints: const BoxConstraints(minHeight: 40),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -323,6 +324,10 @@ class AuraChoiceChip extends StatelessWidget {
                   color: selected ? Colors.white : AppTheme.inkSoft,
                 ),
               ),
+              if (selected) ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.check_rounded, size: 13, color: Colors.white),
+              ],
             ],
           ),
         ),
@@ -1018,6 +1023,290 @@ class AuraProjectInfoCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 首屏加载骨架屏：比转圈更贴近真实内容轮廓，避免数据到达时页面大幅跳动。
+/// overview=true 用于概览 Tab，false 用于任务/渠道/日志列表 Tab。
+class AuraSkeletonList extends StatefulWidget {
+  final int count;
+  final bool overview;
+  final bool padded;
+
+  const AuraSkeletonList({
+    Key? key,
+    this.count = 4,
+    this.overview = false,
+    this.padded = true,
+  }) : super(key: key);
+
+  @override
+  State<AuraSkeletonList> createState() => _AuraSkeletonListState();
+}
+
+class _AuraSkeletonListState extends State<AuraSkeletonList>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Color get _shade =>
+      Color.lerp(AppTheme.surfaceAlt, AppTheme.hairline, _controller.value) ??
+      AppTheme.surfaceAlt;
+
+  Widget _bar(double width, {double height = 10}) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: _shade,
+        borderRadius: BorderRadius.circular(height / 2),
+      ),
+    );
+  }
+
+  Widget _card({required double height, required List<Widget> children}) {
+    return RzSheet(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      child: SizedBox(
+        height: height,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget content;
+    if (widget.overview) {
+      content = Column(
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < 3; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: _card(
+                    height: 56,
+                    children: [
+                      _bar(26, height: 8),
+                      const SizedBox(height: 10),
+                      _bar(38, height: 18),
+                      const SizedBox(height: 6),
+                      _bar(44, height: 8),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+          _card(
+            height: 224,
+            children: [
+              _bar(80, height: 14),
+              const SizedBox(height: 10),
+              _bar(180, height: 9),
+              const SizedBox(height: 16),
+              _bar(double.infinity, height: 38),
+              const SizedBox(height: 12),
+              _bar(double.infinity, height: 76),
+              const SizedBox(height: 12),
+              _bar(160, height: 24),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _card(
+            height: 120,
+            children: [
+              _bar(72, height: 14),
+              const SizedBox(height: 14),
+              _bar(double.infinity, height: 10),
+              const SizedBox(height: 12),
+              _bar(double.infinity, height: 10),
+              const SizedBox(height: 12),
+              _bar(140, height: 10),
+            ],
+          ),
+        ],
+      );
+    } else {
+      content = Column(
+        children: List<Widget>.generate(widget.count, (index) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: _card(
+              height: 110,
+              children: [
+                Row(
+                  children: [
+                    _bar(120, height: 14),
+                    const Spacer(),
+                    _bar(44, height: 20),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                _bar(160, height: 10),
+                const SizedBox(height: 10),
+                _bar(double.infinity, height: 10),
+                const SizedBox(height: 14),
+                _bar(96, height: 24),
+              ],
+            ),
+          );
+        }),
+      );
+    }
+    return widget.padded
+        ? Padding(
+            padding: widget.overview
+                ? const EdgeInsets.fromLTRB(16, 12, 16, 28)
+                : const EdgeInsets.fromLTRB(16, 8, 16, 28),
+            child: content,
+          )
+        : content;
+  }
+}
+
+/// 渠道候选项：快速发一条按渠道类型选，任务编辑器按具体渠道选，
+/// 两者统一用同一套 Chip 交互（点选选中，再点取消）。
+class AuraChannelOption {
+  final String id;
+  final String label;
+  final String? subtitle;
+  final IconData? icon;
+
+  const AuraChannelOption({
+    required this.id,
+    required this.label,
+    this.subtitle,
+    this.icon,
+  });
+}
+
+class AuraChannelSelector extends StatelessWidget {
+  final String title;
+  final String? hint;
+  final List<AuraChannelOption> options;
+  final Set<String> selected;
+  final ValueChanged<String> onToggle;
+  final VoidCallback? onSelectAll;
+  final VoidCallback? onClear;
+
+  const AuraChannelSelector({
+    Key? key,
+    required this.title,
+    this.hint,
+    required this.options,
+    required this.selected,
+    required this.onToggle,
+    this.onSelectAll,
+    this.onClear,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.muted,
+                ),
+              ),
+            ),
+            if (onSelectAll != null)
+              TextButton(
+                onPressed: onSelectAll,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                child: Text(
+                  '全选',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.primary,
+                  ),
+                ),
+              ),
+            if (onClear != null && selected.isNotEmpty)
+              TextButton(
+                onPressed: onClear,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                ),
+                child: Text(
+                  '清空',
+                  style: TextStyle(fontSize: 11.5, color: AppTheme.muted),
+                ),
+              ),
+          ],
+        ),
+        if (hint != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            hint!,
+            style: TextStyle(fontSize: 11, color: AppTheme.faint),
+          ),
+        ],
+        const SizedBox(height: 8),
+        if (options.isEmpty)
+          const Text(
+            '还没有渠道，请先到「渠道」Tab 添加一个',
+            style: TextStyle(fontSize: 12, color: AppTheme.warn),
+          )
+        else
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: options.map((option) {
+              final isSelected = selected.contains(option.id);
+              final label = option.subtitle == null
+                  ? option.label
+                  : '${option.label} · ${option.subtitle}';
+              return AuraChoiceChip(
+                key: ValueKey<String>('aura_channel_option_${option.id}'),
+                label: label,
+                icon: option.icon,
+                selected: isSelected,
+                onSelected: (_) => onToggle(option.id),
+              );
+            }).toList(),
+          ),
+        const SizedBox(height: 4),
+        Text(
+          selected.isEmpty
+              ? '点击渠道选中，再点一次可取消'
+              : '已选 ${selected.length} 个 · 再点一次可取消',
+          style: TextStyle(fontSize: 10.5, color: AppTheme.faint),
+        ),
+      ],
     );
   }
 }

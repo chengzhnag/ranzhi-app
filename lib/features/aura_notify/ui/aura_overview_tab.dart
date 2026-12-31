@@ -144,7 +144,7 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
       builder: (_, __, ___) {
         final store = widget.store;
         if (store.initialLoading) {
-          return const AuraInlineLoading(message: '正在拉取 Aura Notify 数据…');
+          return const AuraSkeletonList(overview: true);
         }
         final recent = store.recentLogs.take(5).toList();
         return RefreshIndicator(
@@ -239,38 +239,33 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
                       preview: _previewContent,
                       onPreviewChanged: (v) =>
                           setState(() => _previewContent = v),
-                      minLines: 2,
-                      maxLines: 5,
+                      minLines: 5,
+                      maxLines: 10,
                     ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '发送渠道（不选则发全部已启用渠道）',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppTheme.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: AuraConst.channelTypes.entries.map((entry) {
-                        final selected = _selectedTypes.contains(entry.key);
-                        return AuraChoiceChip(
-                          label: entry.value,
-                          selected: selected,
-                          onSelected: (on) {
-                            setState(() {
-                              if (on) {
-                                _selectedTypes.add(entry.key);
-                              } else {
-                                _selectedTypes.remove(entry.key);
-                              }
-                            });
-                          },
-                        );
-                      }).toList(),
+                    const SizedBox(height: 12),
+                    AuraChannelSelector(
+                      title: '发送渠道（不选则发全部已启用渠道）',
+                      options: AuraConst.channelTypes.entries
+                          .map(
+                            (entry) => AuraChannelOption(
+                              id: entry.key,
+                              label: entry.value,
+                              icon: AuraChannelIcon.iconFor(entry.key),
+                            ),
+                          )
+                          .toList(),
+                      selected: _selectedTypes,
+                      onToggle: (id) {
+                        setState(() {
+                          if (!_selectedTypes.remove(id)) {
+                            _selectedTypes.add(id);
+                          }
+                        });
+                      },
+                      onSelectAll: () => setState(() => _selectedTypes
+                        ..clear()
+                        ..addAll(AuraConst.channelTypes.keys)),
+                      onClear: () => setState(() => _selectedTypes.clear()),
                     ),
                     if (_error != null) ...[
                       const SizedBox(height: 8),

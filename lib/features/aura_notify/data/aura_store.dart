@@ -280,16 +280,33 @@ class AuraStore extends ChangeNotifier {
 
   Future<String> toggleTask(int id) async {
     final api = _makeApi();
+    late final String next;
     try {
-      final next = await api.toggleTaskStatus(id);
+      next = await api.toggleTaskStatus(id);
       _bumpDataVersion();
-      return next;
     } on AuraApiException catch (e) {
       if (e.isUnauthorized) invalidateToken();
       rethrow;
     } finally {
       api.close();
     }
+    await refresh(silent: true);
+    return next;
+  }
+
+  /// 将任务设为「已结束」，结束后不再参与定时触发。
+  Future<void> finishTask(int id) async {
+    final api = _makeApi();
+    try {
+      await api.finishTask(id);
+      _bumpDataVersion();
+    } on AuraApiException catch (e) {
+      if (e.isUnauthorized) invalidateToken();
+      rethrow;
+    } finally {
+      api.close();
+    }
+    await refresh(silent: true);
   }
 
   Future<AuraTriggerResult> triggerTask(int id) async {

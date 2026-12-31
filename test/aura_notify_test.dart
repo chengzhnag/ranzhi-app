@@ -12,6 +12,7 @@ import 'package:ranzhi_app/features/aura_notify/ui/aura_home_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_login_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_main_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_setup_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_tasks_tab.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_markdown_view.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_task_detail_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_task_editor_page.dart';
@@ -859,7 +860,19 @@ void main() {
       expect(find.byType(AuraTimeGridPicker), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('aura_time_chip_09:00')),
           findsOneWidget);
-      await tester.tap(find.text('10'));
+      expect(find.textContaining('服务每 30 分钟检查一次'), findsOneWidget);
+      final tenOClock =
+          find.byKey(const ValueKey<String>('aura_time_cell_10:00'));
+      await tester.tap(tenOClock);
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('aura_time_chip_10:00')),
+          findsOneWidget);
+      // 再点一次可以取消选中
+      await tester.tap(tenOClock);
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('aura_time_chip_10:00')),
+          findsNothing);
+      await tester.tap(tenOClock);
       await tester.pump();
       expect(find.byKey(const ValueKey<String>('aura_time_chip_10:00')),
           findsOneWidget);
@@ -1075,7 +1088,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('时间网格标记非整点小时，编辑器渠道与 Markdown 组件统一', (tester) async {
+    testWidgets('半小时时间点网格支持取消、统一渠道选择与等高输入行', (tester) async {
       _setTestViewport(tester, height: 1900);
       _resetStore();
       final fake = _FakeAuraApi();
@@ -1107,18 +1120,291 @@ void main() {
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      await tester.enterText(
-          find.byKey(const ValueKey<String>('aura_time_manual_input')),
-          '09:15');
-      await tester.tap(find.text('添加时间'));
+      expect(find.textContaining('服务每 30 分钟检查一次'), findsOneWidget);
+      final halfPastNine =
+          find.byKey(const ValueKey<String>('aura_time_cell_09:30'));
+      expect(halfPastNine, findsOneWidget);
+      await tester.tap(halfPastNine);
       await tester.pump();
-      expect(find.byKey(const ValueKey<String>('aura_time_chip_09:15')),
+      expect(find.byKey(const ValueKey<String>('aura_time_chip_09:30')),
           findsOneWidget);
-      expect(find.byTooltip('09 点：09:00、09:15'), findsOneWidget);
+      await tester.tap(halfPastNine);
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('aura_time_chip_09:30')),
+          findsNothing);
+
+      // 日期输入行左右高度完全一致
+      await tester.tap(find.text('单次执行'));
+      await tester.pump();
+      final dateRow = find.ancestor(
+        of: find.byKey(const ValueKey<String>('aura_field_执行日期 *')),
+        matching: find.byType(Row),
+      );
+      expect(
+        tester
+            .getSize(find
+                .descendant(of: dateRow, matching: find.byType(TextField))
+                .first)
+            .height,
+        tester
+            .getSize(find
+                .descendant(
+                    of: dateRow, matching: find.byType(AuraSecondaryButton))
+                .first)
+            .height,
+      );
+
+      // 渠道选择与快速发一条统一为点击选中 / 再点取消
+      expect(find.byType(AuraChannelSelector), findsOneWidget);
+      final firstChannelChip =
+          find.byKey(const ValueKey<String>('aura_channel_option_1'));
+      expect(find.text('已选 2 个 · 再点一次可取消'), findsOneWidget);
+      await tester.tap(firstChannelChip);
+      await tester.pump();
+      expect(find.text('已选 1 个 · 再点一次可取消'), findsOneWidget);
+      await tester.tap(firstChannelChip);
+      await tester.pump();
+      expect(find.text('已选 2 个 · 再点一次可取消'), findsOneWidget);
+
       expect(find.byType(AuraMarkdownEditor), findsOneWidget);
       expect(tester.getSize(find.byType(AuraChoiceChip).first).height,
           greaterThanOrEqualTo(40));
       expect(find.textContaining('已停用'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Aura Notify 第四轮体验修复', () {
+    testWidgets('快速发一条输入框更高且渠道可选中再取消', (tester) async {
+      _setTestViewport(tester, height: 1400);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.getSize(find.byType(AuraMarkdownEditor)).height,
+          greaterThanOrEqualTo(160));
+      expect(find.text('点击渠道选中，再点一次可取消'), findsOneWidget);
+      final dingtalk =
+          find.byKey(const ValueKey<String>('aura_channel_option_dingtalk'));
+      await tester.tap(dingtalk);
+      await tester.pump();
+      expect(find.text('已选 1 个 · 再点一次可取消'), findsOneWidget);
+      await tester.tap(dingtalk);
+      await tester.pump();
+      expect(find.text('点击渠道选中，再点一次可取消'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('四个 Tab 首次加载均展示骨架屏', (tester) async {
+      _setTestViewport(tester, height: 1000);
+      _resetStore();
+      final fake = _FakeAuraApi()
+        ..fetchDelay = const Duration(milliseconds: 600);
+      AuraStore.apiFactory = (_, __) => fake;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      expect(find.byType(AuraSkeletonList), findsWidgets);
+      for (final label in ['任务', '渠道', '日志']) {
+        await tester.tap(find.text(label));
+        await tester.pump();
+        expect(find.byType(AuraSkeletonList), findsWidgets);
+      }
+      // 骨架断言完成后关闭注入延迟，排空所有在途请求，避免遗留 timer。
+      fake.fetchDelay = null;
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('切换任务状态 Tab 显示骨架屏并按状态筛选', (tester) async {
+      _setTestViewport(tester, height: 1200);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('任务'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final taskName = find.descendant(
+        of: find.byType(AuraTasksTab),
+        matching: find.text('每日提醒'),
+      );
+      expect(taskName, findsOneWidget);
+      fake.fetchDelay = const Duration(milliseconds: 200);
+      await tester.tap(find.text('已结束').first);
+      await tester.pump();
+      expect(find.byType(AuraSkeletonList), findsWidgets);
+      fake.fetchDelay = null;
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(taskName, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('任务启停有 loading 且列表状态同步更新', (tester) async {
+      _setTestViewport(tester, height: 1200);
+      _resetStore();
+      final fake = _FakeAuraApi()..delay = const Duration(milliseconds: 250);
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('任务'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.byTooltip('暂停任务'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      fake.delay = null;
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byTooltip('启用任务'), findsOneWidget);
+      expect(fake.tasks.first.status, 'inactive');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('设为已结束后任务不再显示立即触发', (tester) async {
+      _setTestViewport(tester, height: 1300);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('任务'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('立即触发'), findsOneWidget);
+      await tester.tap(find.byTooltip('设为已结束'));
+      await tester.pump();
+      expect(find.text('结束通知任务'), findsOneWidget);
+      await tester.tap(find.text('设为已结束').last);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(fake.tasks.first.status, 'finished');
+      expect(find.text('立即触发'), findsNothing);
+      expect(find.byTooltip('设为已结束'), findsNothing);
+      expect(find.byTooltip('已结束的任务无法切换状态'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('渠道启停有 loading 且状态卡片即时更新', (tester) async {
+      _setTestViewport(tester, height: 1200);
+      _resetStore();
+      final fake = _FakeAuraApi()..delay = const Duration(milliseconds: 250);
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('渠道'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.byTooltip('停用渠道'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(CircularProgressIndicator), findsWidgets);
+      fake.delay = null;
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('已停用'), findsOneWidget);
+      expect(find.byTooltip('启用渠道'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('7 类渠道均配置官方文档说明链接', () {
+      expect(AuraConst.channelDocLinks.length, AuraConst.channelTypes.length);
+      for (final type in AuraConst.channelTypes.keys) {
+        expect(AuraConst.channelDocLink(type), startsWith('https://'));
+      }
+      expect(
+          AuraConst.channelDocLink('dingtalk'), contains('open.dingtalk.com'));
+      expect(AuraConst.channelDocLink('wxpusher'),
+          contains('wxpusher.zjiecode.com'));
+      expect(AuraConst.nearestHalfHour('09:15'), '09:30');
+      expect(AuraConst.nearestHalfHour('09:45'), '10:00');
+    });
+
+    testWidgets('新建渠道显示配置说明入口，旧任务非半小时时间自动对齐', (tester) async {
+      _setTestViewport(tester, height: 1500);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraChannelEditorPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('配置说明'), findsOneWidget);
+      await tester.tap(find.text('飞书机器人'));
+      await tester.pump();
+      expect(find.text('配置说明'), findsOneWidget);
+
+      const legacyTask = AuraTask(
+        id: 22,
+        name: '旧时间点任务',
+        title: '提醒',
+        content: '内容',
+        taskType: 'permanent',
+        frequency: '["09:15"]',
+        channelIds: '[1]',
+        dateTypes: 'all',
+        status: 'active',
+      );
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraTaskEditorPage(
+          store: AuraStore.instance,
+          task: legacyTask,
+          channels: fake.channels,
+        ),
+      ));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.textContaining('已自动对齐到最近的整点 / 半点'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('aura_time_chip_09:30')),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -1133,6 +1419,20 @@ class _FakeAuraApi extends AuraApi {
   Map<String, dynamic>? createdTask;
   int activeCount = 2;
   int logRequests = 0;
+
+  /// 动作延迟：用于验证启停 loading 态。
+  Duration? delay;
+
+  /// 读取延迟：用于验证首屏与状态切换骨架屏。
+  Duration? fetchDelay;
+
+  Future<void> _actionWait() async {
+    if (delay != null) await Future<void>.delayed(delay!);
+  }
+
+  Future<void> _fetchWait() async {
+    if (fetchDelay != null) await Future<void>.delayed(fetchDelay!);
+  }
 
   _FakeAuraApi({this.unauthorized = false})
       : super(baseUrl: 'https://aura.test', token: _jwt);
@@ -1193,18 +1493,21 @@ class _FakeAuraApi extends AuraApi {
   @override
   Future<int> fetchActiveCount() async {
     _check();
+    await _fetchWait();
     return activeCount;
   }
 
   @override
   Future<int> fetchTotalTaskCount() async {
     _check();
+    await _fetchWait();
     return tasks.length;
   }
 
   @override
   Future<List<AuraChannel>> fetchAllChannels() async {
     _check();
+    await _fetchWait();
     return channels;
   }
 
@@ -1218,12 +1521,14 @@ class _FakeAuraApi extends AuraApi {
     String? keyword,
   }) async {
     _check();
+    await _fetchWait();
     final kw = (keyword ?? '').trim();
-    final filtered = kw.isEmpty
-        ? tasks
-        : tasks
-            .where((t) => t.name.contains(kw) || t.title.contains(kw))
-            .toList();
+    final filtered = tasks.where((t) {
+      if (status != null && status.isNotEmpty && t.status != status) {
+        return false;
+      }
+      return kw.isEmpty || t.name.contains(kw) || t.title.contains(kw);
+    }).toList();
     return AuraPage<AuraTask>(
       items: filtered,
       total: filtered.length,
@@ -1244,6 +1549,7 @@ class _FakeAuraApi extends AuraApi {
     String? endTime,
   }) async {
     _check();
+    await _fetchWait();
     logRequests++;
     return AuraPage<AuraLog>(
       items: logs,
@@ -1265,14 +1571,89 @@ class _FakeAuraApi extends AuraApi {
   Future<AuraTask> updateTask(int id, Map<String, dynamic> body) async {
     _check();
     createdTask = body;
+    final nextStatus = body['status']?.toString();
+    if (nextStatus != null) {
+      tasks = tasks
+          .map((t) => t.id == id
+              ? AuraTask(
+                  id: t.id,
+                  name: t.name,
+                  description: t.description,
+                  title: t.title,
+                  content: t.content,
+                  taskType: t.taskType,
+                  executeDate: t.executeDate,
+                  startDate: t.startDate,
+                  endDate: t.endDate,
+                  frequency: t.frequency,
+                  channelIds: t.channelIds,
+                  dateTypes: t.dateTypes,
+                  status: nextStatus,
+                  createdAt: t.createdAt,
+                  updatedAt: t.updatedAt,
+                )
+              : t)
+          .toList();
+      if (nextStatus == 'finished') {
+        activeCount = activeCount > 0 ? activeCount - 1 : 0;
+      }
+    }
     return AuraTask.fromJson(<String, dynamic>{'id': id, ...body});
   }
 
   @override
   Future<String> toggleTaskStatus(int id) async {
     _check();
+    await _actionWait();
+    String next = 'inactive';
+    tasks = tasks.map((t) {
+      if (t.id != id) return t;
+      next = t.isActive ? 'inactive' : 'active';
+      return AuraTask(
+        id: t.id,
+        name: t.name,
+        description: t.description,
+        title: t.title,
+        content: t.content,
+        taskType: t.taskType,
+        executeDate: t.executeDate,
+        startDate: t.startDate,
+        endDate: t.endDate,
+        frequency: t.frequency,
+        channelIds: t.channelIds,
+        dateTypes: t.dateTypes,
+        status: next,
+        createdAt: t.createdAt,
+        updatedAt: t.updatedAt,
+      );
+    }).toList();
     activeCount = activeCount > 0 ? activeCount - 1 : 0;
-    return 'inactive';
+    return next;
+  }
+
+  @override
+  Future<void> toggleChannel(int id) async {
+    _check();
+    await _actionWait();
+    channels = channels
+        .map((c) => c.id == id
+            ? AuraChannel(
+                id: c.id,
+                name: c.name,
+                type: c.type,
+                config: c.config,
+                isActive: !c.isActive,
+                createdAt: c.createdAt,
+                updatedAt: c.updatedAt,
+              )
+            : c)
+        .toList();
+  }
+
+  @override
+  Future<void> finishTask(int id) async {
+    _check();
+    await updateTask(id, <String, dynamic>{'status': 'finished'});
   }
 
   @override

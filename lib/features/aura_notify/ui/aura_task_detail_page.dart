@@ -153,6 +153,29 @@ class _AuraTaskDetailPageState extends State<AuraTaskDetailPage> {
     }
   }
 
+  Future<void> _finish() async {
+    if (_busy || _task.isFinished) return;
+    final ok = await showAuraConfirm(
+      context,
+      title: '结束通知任务',
+      message: '确定把「${_task.name}」设为已结束吗？结束后将不再定时触发，也不能再启用。',
+      confirmLabel: '设为已结束',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await widget.store.finishTask(_task.id);
+      if (mounted) {
+        setState(() => _task = _copyTask(status: 'finished'));
+        _toast('任务已结束');
+      }
+    } catch (e) {
+      _toast(e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _delete() async {
     final ok = await showAuraConfirm(
       context,
@@ -193,14 +216,16 @@ class _AuraTaskDetailPageState extends State<AuraTaskDetailPage> {
                   children: [
                     AuraStatusChip.task(_task.status),
                     const Spacer(),
-                    AuraSecondaryButton(
-                      label: _task.isActive ? '暂停' : '启用',
-                      icon: _task.isActive
-                          ? Icons.pause_outlined
-                          : Icons.play_arrow_outlined,
-                      height: 36,
-                      onPressed: _busy ? null : _toggle,
-                    ),
+                    if (!_task.isFinished)
+                      AuraSecondaryButton(
+                        label: _task.isActive ? '暂停' : '启用',
+                        icon: _task.isActive
+                            ? Icons.pause_outlined
+                            : Icons.play_arrow_outlined,
+                        loading: _busy,
+                        height: 36,
+                        onPressed: _busy ? null : _toggle,
+                      ),
                     const SizedBox(width: 4),
                     PopupMenuButton<String>(
                       tooltip: '更多操作',
@@ -208,9 +233,26 @@ class _AuraTaskDetailPageState extends State<AuraTaskDetailPage> {
                       icon:
                           Icon(Icons.more_horiz_rounded, color: AppTheme.muted),
                       onSelected: (value) {
+                        if (value == 'finish') _finish();
                         if (value == 'delete') _delete();
                       },
                       itemBuilder: (_) => [
+                        if (!_task.isFinished)
+                          PopupMenuItem<String>(
+                            value: 'finish',
+                            child: Row(
+                              children: [
+                                Icon(Icons.flag_outlined,
+                                    size: 16, color: AppTheme.muted),
+                                const SizedBox(width: 8),
+                                Text(
+                                  '设为已结束',
+                                  style: TextStyle(
+                                      fontSize: 13, color: AppTheme.ink),
+                                ),
+                              ],
+                            ),
+                          ),
                         PopupMenuItem<String>(
                           value: 'delete',
                           child: Row(
@@ -545,10 +587,12 @@ class _AuraTaskDetailPageState extends State<AuraTaskDetailPage> {
                       _sectionTitle('最近执行结果'),
                       const SizedBox(height: 6),
                       if (_recentLogs.isEmpty)
-                        const AuraEmptyState(
+                        AuraEmptyState(
                           icon: Icons.history_rounded,
                           title: '还没有执行记录',
-                          hint: '点下方「立即触发」可以马上试发一次',
+                          hint: _task.isFinished
+                              ? '这个任务已结束，可以在任务列表重新创建'
+                              : '点下方「立即触发」可以马上试发一次',
                         )
                       else
                         ..._recentLogs.map(
@@ -603,10 +647,11 @@ class _AuraTaskDetailPageState extends State<AuraTaskDetailPage> {
             ),
           ),
           AuraStickyActionBar(
-            label: '立即触发',
-            icon: Icons.bolt_rounded,
+            label: _task.isFinished ? '任务已结束' : '立即触发',
+            icon:
+                _task.isFinished ? Icons.task_alt_rounded : Icons.bolt_rounded,
             loading: _busy,
-            onPressed: _busy ? null : _trigger,
+            onPressed: _busy || _task.isFinished ? null : _trigger,
             secondaryLabel: '编辑任务',
             secondaryIcon: Icons.edit_outlined,
             onSecondary: _edit,

@@ -27,6 +27,7 @@ class _AuraChannelsTabState extends State<AuraChannelsTab> {
   List<AuraChannel> _items = const [];
   bool _loading = true;
   String? _error;
+  int _loadSeq = 0;
   final Set<int> _busyIds = <int>{};
 
   @override
@@ -51,17 +52,18 @@ class _AuraChannelsTabState extends State<AuraChannelsTab> {
 
   Future<void> _load() async {
     if (!mounted) return;
+    final seq = ++_loadSeq;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final items = await widget.store.loadChannels();
-      if (mounted) setState(() => _items = items);
+      if (mounted && seq == _loadSeq) setState(() => _items = items);
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && seq == _loadSeq) setState(() => _error = e.toString());
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && seq == _loadSeq) setState(() => _loading = false);
     }
   }
 
@@ -82,7 +84,28 @@ class _AuraChannelsTabState extends State<AuraChannelsTab> {
     setState(() => _busyIds.add(channel.id));
     try {
       await widget.store.toggleChannel(channel.id);
-      if (mounted) _toast(channel.isActive ? '渠道已停用' : '渠道已启用');
+      if (mounted) {
+        // 先就地翻转该卡片状态，再重拉列表确认后端结果，避免开关回弹。
+        setState(() {
+          _items = _items
+              .map(
+                (item) => item.id == channel.id
+                    ? AuraChannel(
+                        id: item.id,
+                        name: item.name,
+                        type: item.type,
+                        config: item.config,
+                        isActive: !item.isActive,
+                        createdAt: item.createdAt,
+                        updatedAt: item.updatedAt,
+                      )
+                    : item,
+              )
+              .toList();
+        });
+        _toast(channel.isActive ? '渠道已停用' : '渠道已启用');
+        await _load();
+      }
     } catch (e) {
       _toast(e.toString());
     } finally {
@@ -158,10 +181,7 @@ class _AuraChannelsTabState extends State<AuraChannelsTab> {
                     child: RzInfoNote(text: _error!, tone: RzNoteTone.warn),
                   ),
                 if (_loading && _items.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 80),
-                    child: AuraInlineLoading(message: '正在拉取推送渠道…'),
-                  )
+                  const AuraSkeletonList(count: 4, padded: false)
                 else if (_items.isEmpty)
                   RzSheet(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -241,11 +261,28 @@ class _ChannelCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Switch(
-                value: channel.isActive,
-                onChanged: busy ? null : (_) => onToggle(),
-                activeColor: AppTheme.primary,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              SizedBox(
+                width: 44,
+                height: 36,
+                child: busy
+                    ? Center(
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: AppTheme.primary),
+                        ),
+                      )
+                    : Tooltip(
+                        message: channel.isActive ? '停用渠道' : '启用渠道',
+                        child: Switch(
+                          value: channel.isActive,
+                          onChanged: (_) => onToggle(),
+                          activeColor: AppTheme.primary,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
               ),
             ],
           ),

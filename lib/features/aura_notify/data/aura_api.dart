@@ -214,6 +214,14 @@ class AuraApi {
     return _toStr(_asMap(res['data'])['status']);
   }
 
+  /// 把任务标记为「已结束」：后端通过 PUT /api/tasks/:id 的 status 字段保存，
+  /// 与 Web 端「标记结束」一致；已结束任务不能再切换状态，也不参与定时调度。
+  Future<void> finishTask(int id) async {
+    await _send('PUT', '/api/tasks/$id', body: <String, dynamic>{
+      'status': 'finished',
+    });
+  }
+
   Future<void> deleteTask(int id) async {
     await _send('DELETE', '/api/tasks/$id');
   }

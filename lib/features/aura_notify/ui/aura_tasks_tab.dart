@@ -38,7 +38,9 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
   int _total = 0;
   bool _loading = true;
   bool _loadingMore = false;
+  bool _switching = false;
   String? _error;
+  int _loadSeq = 0;
   final Set<int> _busyIds = <int>{};
 
   @override
@@ -88,7 +90,8 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
     );
   }
 
-  Future<void> _load({required bool reset}) async {
+  Future<void> _load({required bool reset, bool skeleton = false}) async {
+    final seq = ++_loadSeq;
     if (reset) {
       _page = 1;
       _totalPages = 1;
@@ -98,6 +101,7 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
     if (reset) {
       setState(() {
         _loading = true;
+        _switching = skeleton;
         _error = null;
       });
     } else {
@@ -110,7 +114,7 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
         status: _status.isEmpty ? null : _status,
         keyword: _searchCtrl.text.trim().isEmpty ? null : _searchCtrl.text,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _items = reset ? page.items : [..._items, ...page.items];
         _total = page.total;
@@ -119,12 +123,13 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && seq == _loadSeq) setState(() => _error = e.toString());
     } finally {
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _loading = false;
           _loadingMore = false;
+          _switching = false;
         });
       }
     }
@@ -156,12 +161,62 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
   }
 
   Future<void> _toggle(AuraTask task) async {
-    if (_busyIds.contains(task.id)) return;
+    if (_busyIds.contains(task.id) || task.isFinished) return;
     setState(() => _busyIds.add(task.id));
     try {
       final next = await widget.store.toggleTask(task.id);
       if (mounted) {
+        // 先就地反映新状态，再重拉当前筛选结果，避免开关回弹或列表残留旧值。
+        setState(() {
+          _items = _items
+              .map(
+                (item) => item.id == task.id
+                    ? AuraTask(
+                        id: item.id,
+                        name: item.name,
+                        description: item.description,
+                        title: item.title,
+                        content: item.content,
+                        taskType: item.taskType,
+                        executeDate: item.executeDate,
+                        startDate: item.startDate,
+                        endDate: item.endDate,
+                        frequency: item.frequency,
+                        channelIds: item.channelIds,
+                        dateTypes: item.dateTypes,
+                        status: next,
+                        createdAt: item.createdAt,
+                        updatedAt: item.updatedAt,
+                      )
+                    : item,
+              )
+              .toList();
+        });
         _toast(next == 'active' ? '任务已启用' : '任务已暂停');
+        await _load(reset: true);
+      }
+    } catch (e) {
+      _toast(e.toString());
+    } finally {
+      if (mounted) setState(() => _busyIds.remove(task.id));
+    }
+  }
+
+  Future<void> _finish(AuraTask task) async {
+    if (_busyIds.contains(task.id) || task.isFinished) return;
+    final ok = await showAuraConfirm(
+      context,
+      title: '结束通知任务',
+      message: '确定把「${task.name}」设为已结束吗？结束后将不再定时触发，也不能再启用。',
+      confirmLabel: '设为已结束',
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busyIds.add(task.id));
+    try {
+      await widget.store.finishTask(task.id);
+      if (mounted) {
+        _toast('任务已结束');
+        await _load(reset: true);
       }
     } catch (e) {
       _toast(e.toString());
@@ -299,11 +354,8 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: RzInfoNote(text: _error!, tone: RzNoteTone.warn),
                   ),
-                if (_loading && _items.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 80),
-                    child: AuraInlineLoading(message: '正在拉取通知任务…'),
-                  )
+                if ((_loading && _items.isEmpty) || _switching)
+                  const AuraSkeletonList(count: 4, padded: false)
                 else ...[
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -335,6 +387,7 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
                           onTrigger: () => _trigger(task),
                           onOpenDetail: () => _openDetail(task),
                           onEdit: () => _openEditor(task),
+                          onFinish: () => _finish(task),
                           onDelete: () => _delete(task),
                         ),
                       ),
@@ -366,8 +419,9 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
         label: label,
         selected: _status == value,
         onSelected: (_) {
+          if (_status == value) return;
           setState(() => _status = value);
-          _load(reset: true);
+          _load(reset: true, skeleton: true);
         },
       ),
     );
@@ -381,6 +435,7 @@ class _TaskCard extends StatelessWidget {
   final VoidCallback onTrigger;
   final VoidCallback onOpenDetail;
   final VoidCallback onEdit;
+  final VoidCallback onFinish;
   final VoidCallback onDelete;
 
   const _TaskCard({
@@ -391,6 +446,7 @@ class _TaskCard extends StatelessWidget {
     required this.onTrigger,
     required this.onOpenDetail,
     required this.onEdit,
+    required this.onFinish,
     required this.onDelete,
   }) : super(key: key);
 
@@ -421,6 +477,20 @@ class _TaskCard extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               AuraStatusChip.task(task.status),
+              if (!task.isFinished)
+                Tooltip(
+                  message: '设为已结束',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: busy ? null : onFinish,
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(Icons.flag_outlined,
+                          size: 16,
+                          color: busy ? AppTheme.faint : AppTheme.muted),
+                    ),
+                  ),
+                ),
               Tooltip(
                 message: '查看详情与成功率',
                 child: InkWell(
@@ -433,14 +503,30 @@ class _TaskCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: 2),
               Tooltip(
-                message: task.isActive ? '暂停任务' : '启用任务',
-                child: Switch(
-                  value: task.isActive,
-                  onChanged: busy ? null : (_) => onToggle(),
-                  activeColor: AppTheme.primary,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                message: task.isFinished
+                    ? '已结束的任务无法切换状态'
+                    : (task.isActive ? '暂停任务' : '启用任务'),
+                child: SizedBox(
+                  width: 44,
+                  height: 36,
+                  child: busy
+                      ? Center(
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: AppTheme.primary),
+                          ),
+                        )
+                      : Switch(
+                          value: task.isActive,
+                          onChanged: task.isFinished ? null : (_) => onToggle(),
+                          activeColor: AppTheme.primary,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                        ),
                 ),
               ),
             ],
@@ -473,10 +559,10 @@ class _TaskCard extends StatelessWidget {
           ],
           const SizedBox(height: 10),
           AuraCardActions(
-            primaryLabel: '立即触发',
+            primaryLabel: task.isFinished ? null : '立即触发',
             primaryIcon: Icons.bolt_rounded,
             primaryBusy: busy,
-            onPrimary: onTrigger,
+            onPrimary: task.isFinished ? null : onTrigger,
             editLabel: '编辑',
             onEdit: onEdit,
             deleteLabel: '删除',
