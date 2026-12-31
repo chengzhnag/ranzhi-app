@@ -152,32 +152,69 @@ class _HarmonyLedgerExportPageState extends State<HarmonyLedgerExportPage> {
       title: '导出礼簿长图',
       eyebrow: 'EXPORT LEDGER',
       caption: '可保存相册或发给你家人核对',
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      body: Column(
         children: [
-          RepaintBoundary(
-            key: _cardKey,
-            child: _ExportCard(ledger: l, records: widget.records),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              children: [
+                RepaintBoundary(
+                  key: _cardKey,
+                  child: _ExportCard(ledger: l, records: widget.records),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 16),
-          HarmonyPrimaryButton(
-            label: '保存到相册',
-            icon: Icons.save_alt_rounded,
-            loading: _busy,
-            onPressed: _busy ? null : _save,
-          ),
-          const SizedBox(height: 10),
-          HarmonySecondaryButton(
-            label: '系统分享这张长图',
-            icon: Icons.share_outlined,
-            fullWidth: true,
-            loading: _busy,
-            onPressed: _busy ? null : _share,
+          harmonyExportActionBar(
+            busy: _busy,
+            onSave: _save,
+            onShare: _share,
           ),
         ],
       ),
     );
   }
+}
+
+/// 导出长图页的常驻底部操作栏：记录再多也不用滚到最底部才能保存 / 分享。
+Widget harmonyExportActionBar({
+  required bool busy,
+  required VoidCallback onSave,
+  required VoidCallback onShare,
+}) {
+  return DecoratedBox(
+    decoration: BoxDecoration(
+      color: AppTheme.surface,
+      border: Border(top: BorderSide(color: AppTheme.hairline)),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: HarmonyPrimaryButton(
+              label: '保存到相册',
+              icon: Icons.save_alt_rounded,
+              height: 42,
+              loading: busy,
+              onPressed: busy ? null : onSave,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: HarmonySecondaryButton(
+              label: '系统分享这张长图',
+              icon: Icons.share_outlined,
+              height: 42,
+              fullWidth: true,
+              loading: busy,
+              onPressed: busy ? null : onShare,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ExportCard extends StatelessWidget {

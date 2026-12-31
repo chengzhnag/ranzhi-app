@@ -798,10 +798,14 @@ Widget harmonyDialog({
         title: title,
         content: content,
         actions: actions,
+        // AlertDialog 默认会在 actionsPadding 外再叠加一层四周 8 的 spacing，
+        // 加上 TextButton 36 的高度，底部会显空。这里归零 buttonPadding 并收紧留白。
+        buttonPadding: EdgeInsets.zero,
+        actionsAlignment: MainAxisAlignment.end,
         insetPadding: EdgeInsets.symmetric(horizontal: side, vertical: 24),
         titlePadding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-        contentPadding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
-        actionsPadding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        contentPadding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+        actionsPadding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
       );
     },
   );

@@ -429,30 +429,26 @@ class _HarmonyTimelineExportPageState extends State<HarmonyTimelineExportPage> {
       title: '导出往来时间轴',
       eyebrow: 'EXPORT TIMELINE',
       caption: '可保存相册或发给家人核对',
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      body: Column(
         children: [
-          RepaintBoundary(
-            key: _cardKey,
-            child: _TimelineExportCard(
-              records: widget.records,
-              total: widget.total,
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+              children: [
+                RepaintBoundary(
+                  key: _cardKey,
+                  child: _TimelineExportCard(
+                    records: widget.records,
+                    total: widget.total,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 16),
-          HarmonyPrimaryButton(
-            label: '保存到相册',
-            icon: Icons.save_alt_rounded,
-            loading: _busy,
-            onPressed: _busy ? null : _save,
-          ),
-          const SizedBox(height: 10),
-          HarmonySecondaryButton(
-            label: '系统分享这张长图',
-            icon: Icons.share_outlined,
-            fullWidth: true,
-            loading: _busy,
-            onPressed: _busy ? null : _share,
+          harmonyExportActionBar(
+            busy: _busy,
+            onSave: _save,
+            onShare: _share,
           ),
         ],
       ),

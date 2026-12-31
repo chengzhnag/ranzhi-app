@@ -11,6 +11,7 @@ import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_charts.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_contact_detail_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_families_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_home_page.dart';
+import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_ledger_export_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_ledgers_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_main_page.dart';
 import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_record_editor_page.dart';
@@ -21,6 +22,7 @@ import 'package:ranzhi_app/features/harmony_ledger/ui/harmony_timeline_page.dart
 import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
 import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 在 flutter_test 的 HttpClient 拦截之外创建真实客户端，用于本地回环模拟服务。
 class _RealHttpOverrides extends HttpOverrides {
@@ -1083,7 +1085,7 @@ group('礼尚账本 V2 页面', () {
       await store.logout();
     });
 
-    testWidgets('四个 Tab 共享外层头部且右侧都是设置', (tester) async {
+    testWidgets('四个 Tab 头部名称与描述各不相同且右侧都是设置', (tester) async {
       _seedV2Store();
       final store = HarmonyStore.instance;
       await store.refresh();
@@ -1094,10 +1096,36 @@ group('礼尚账本 V2 页面', () {
       ));
       await tester.pump();
 
-      for (final label in ['概览', '礼簿', '往来', '统计']) {
-        await tester.tap(find.text(label));
+      final headers = <List<String>>[
+        ['概览', '礼尚账本', 'HARMONY LEDGER', '张家 · 人情往来 · 数据存在你自己的礼尚服务'],
+        ['礼簿', '礼簿', 'LEDGERS', '按宴席归档，收送明细一目了然'],
+        ['往来', '往来', 'RECORDS & CONTACTS', '按记录与联系人查人情往来'],
+        ['统计', '统计', 'INSIGHTS', '收送趋势与事项分布，看清人情账'],
+      ];
+      for (final item in headers) {
+        await tester.tap(find.text(item[0]));
         await tester.pump();
-        expect(find.text('HARMONY LEDGER'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(RzHeader),
+            matching: find.text(item[1]),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(RzHeader),
+            matching: find.text(item[2]),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(RzHeader),
+            matching: find.text(item[3]),
+          ),
+          findsOneWidget,
+        );
         expect(find.byTooltip('设置'), findsOneWidget);
       }
       expect(tester.takeException(), isNull);
@@ -1156,6 +1184,8 @@ group('礼尚账本 V2 页面', () {
       dialog = tester.widget(find.byType(AlertDialog));
       expect(dialog.insetPadding.resolve(TextDirection.ltr).left, lessThanOrEqualTo(10));
       expect(dialog.contentPadding.resolve(TextDirection.ltr).left, lessThanOrEqualTo(12));
+      expect(dialog.buttonPadding, EdgeInsets.zero);
+      expect(dialog.actionsPadding.resolve(TextDirection.ltr).bottom, lessThanOrEqualTo(6));
       expect(tester.takeException(), isNull);
       await store.logout();
     });
@@ -1400,6 +1430,66 @@ group('礼尚账本 V2 页面', () {
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('导出往来时间轴'), findsOneWidget);
       expect(find.text('系统分享这张长图'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await store.logout();
+    });
+
+    testWidgets('头部刷新按钮点击后给出 toast 提示', (tester) async {
+      _seedV2Store();
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      _setTestViewport(tester);
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: HarmonyMainPage(store: store),
+      ));
+      await tester.pump();
+      await tester.tap(find.byTooltip('刷新数据'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(SnackBar), findsOneWidget);
+      final snack = tester.widget<SnackBar>(find.byType(SnackBar));
+      expect((snack.content as Text).data,
+          anyOf('已刷新礼尚数据', '已是最新数据'));
+      await store.logout();
+    });
+
+    testWidgets('礼簿与时间轴导出页保存分享按钮常驻底部', (tester) async {
+      _seedV2Store();
+      final store = HarmonyStore.instance;
+      await store.refresh();
+      _setTestViewport(tester, height: 700);
+      final records = List<HarmonyRecord>.generate(
+        40,
+        (i) => HarmonyRecord(
+          id: 'r-export-$i',
+          familyId: store.familyId,
+          type: i.isEven ? HarmonyType.give : HarmonyType.receive,
+          amount: 100 + i.toDouble(),
+          personName: '亲友 $i',
+          eventType: 'wedding',
+          description: '',
+          timestamp: DateTime(2025, 1, 1).add(Duration(days: i)).millisecondsSinceEpoch,
+        ),
+      );
+
+      for (final page in <Widget>[
+        HarmonyLedgerExportPage(ledger: store.ledgers.first, records: records),
+        HarmonyTimelineExportPage(records: records, total: records.length),
+      ]) {
+        await tester.pumpWidget(MaterialApp(
+          theme: AppTheme.light,
+          home: page,
+        ));
+        await tester.pump();
+        final before = tester.getBottomLeft(find.text('保存到相册')).dy;
+        await tester.drag(find.byType(ListView), const Offset(0, -1600));
+        await tester.pump();
+        final after = tester.getBottomLeft(find.text('保存到相册')).dy;
+        expect(after, closeTo(before, 1));
+        expect(after, lessThan(700));
+        expect(find.text('系统分享这张长图'), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
       await store.logout();
     });

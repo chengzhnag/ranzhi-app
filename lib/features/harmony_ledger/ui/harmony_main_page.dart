@@ -41,10 +41,61 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
     super.dispose();
   }
 
+  void _toast(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+    );
+  }
+
   Future<void> _refresh() async {
+    if (_refreshing) return;
+    final before = widget.store.lastSyncedAt;
     setState(() => _refreshing = true);
     await widget.store.refresh();
-    if (mounted) setState(() => _refreshing = false);
+    if (!mounted) return;
+    setState(() => _refreshing = false);
+    // 登录态失效时会切回登录页，不再弹刷新结果。
+    if (!widget.store.loggedIn) return;
+    final error = widget.store.lastError;
+    if (error != null) {
+      _toast('刷新失败：$error');
+    } else if (widget.store.lastSyncedAt != null &&
+        widget.store.lastSyncedAt != before) {
+      _toast('已刷新礼尚数据');
+    } else {
+      _toast('已是最新数据');
+    }
+  }
+
+  /// 每个 Tab 的头部名称与描述各自不同，概览保留家庭上下文。
+  static _HarmonyHeaderMeta _headerFor(int tab, HarmonyStore store) {
+    switch (tab) {
+      case 1:
+        return const _HarmonyHeaderMeta(
+          '礼簿',
+          'LEDGERS',
+          '按宴席归档，收送明细一目了然',
+        );
+      case 2:
+        return const _HarmonyHeaderMeta(
+          '往来',
+          'RECORDS & CONTACTS',
+          '按记录与联系人查人情往来',
+        );
+      case 3:
+        return const _HarmonyHeaderMeta(
+          '统计',
+          'INSIGHTS',
+          '收送趋势与事项分布，看清人情账',
+        );
+      default:
+        return _HarmonyHeaderMeta(
+          '礼尚账本',
+          'HARMONY LEDGER',
+          HarmonyOverviewTab.sessionCaption(store),
+        );
+    }
   }
 
   Future<void> _openNewRecord() async {
@@ -92,14 +143,16 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: widget.store,
-      builder: (_, __) => RzScaffold(
+      builder: (_, __) {
+        final header = _headerFor(_tab, widget.store);
+        return RzScaffold(
         header: false,
         body: Column(
           children: [
             RzHeader(
-              title: '礼尚账本',
-              eyebrow: 'HARMONY LEDGER',
-              caption: HarmonyOverviewTab.sessionCaption(widget.store),
+              title: header.title,
+              eyebrow: header.eyebrow,
+              caption: header.caption,
               showBack: ModalRoute.of(context)?.canPop ?? false,
               actions: [
                 Padding(
@@ -183,13 +236,23 @@ class _HarmonyMainPageState extends State<HarmonyMainPage> {
           icon: const Icon(Icons.add_rounded),
           label: const Text('记一笔'),
         ),
-      ),
+        );
+      },
     );
   }
 }
 
+/// 外层头部文案：每个 Tab 对应独立的名称、眉标与描述。
+class _HarmonyHeaderMeta {
+  final String title;
+  final String eyebrow;
+  final String caption;
+
+  const _HarmonyHeaderMeta(this.title, this.eyebrow, this.caption);
+}
+
 /// 首页概览：结余主卡 + 总收/总送 + 最近活动 + 快捷入口。
-/// 头部由外层 HarmonyMainPage 统一提供，四个 Tab 共享。
+/// 头部由外层 HarmonyMainPage 统一提供，按 Tab 切换标题与描述。
 class HarmonyOverviewTab extends StatelessWidget {
   final HarmonyStore store;
   final VoidCallback onViewAll;
