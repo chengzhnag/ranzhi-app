@@ -162,8 +162,7 @@ class _UnlockPageState extends State<UnlockPage> {
       await SecureStore.resetFailedAttempts();
       final dbKey = await SecureStore.verifyMaster(pwd);
       if (dbKey == null) throw StateError('派生密钥失败');
-      Session.dbKey = dbKey;
-      Session.masterPassword = pwd;
+      Session.unlock(dbKey, password: pwd);
       await vaultDatabase.open(dbKey);
       if (!mounted) return;
 
@@ -262,8 +261,7 @@ class _UnlockPageState extends State<UnlockPage> {
       await SecureStore.resetFailedAttempts();
       _cooldownTicker?.cancel();
       _lockUntil = null;
-      Session.dbKey = dbKey;
-      Session.masterPassword = pwd;
+      Session.unlock(dbKey, password: pwd);
       await vaultDatabase.open(dbKey);
       // 若开启过指纹，用主密码解锁后顺带刷新 Keystore 里保存的密钥。
       if (_biometricOn) {
@@ -315,7 +313,7 @@ class _UnlockPageState extends State<UnlockPage> {
       await SecureStore.resetFailedAttempts();
       _cooldownTicker?.cancel();
       _lockUntil = null;
-      Session.dbKey = dbKey;
+      Session.unlock(dbKey);
       await vaultDatabase.open(dbKey);
       if (!mounted) return;
       _goToVault();

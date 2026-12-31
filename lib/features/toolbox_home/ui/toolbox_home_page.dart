@@ -26,7 +26,6 @@ import '../../score_board/ui/score_home_page.dart';
 import '../../travel_guides/ui/guide_home_page.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
-import '../../password_vault/ui/vault_list_page.dart';
 import '../../sync/data/auto_sync.dart';
 import '../../sync/data/sync_repository.dart';
 
@@ -52,6 +51,9 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   String? _syncNote;
   bool _syncFailed = false;
 
+  /// 上一次路由变化时是否停留在密码库模块内，用于识别「刚退出密码库」。
+  bool _wasInVault = false;
+
   @override
   void initState() {
     super.initState();
@@ -74,17 +76,44 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     appRouteObserver.routeTick.addListener(_onRouteChanged);
   }
 
-  /// 导航栈变化：离开密码库页面回到首页时刷新记录数；被锁定时清掉旧数字。
+  /// 导航栈变化：退出密码库模块立即锁定；其余情况按需刷新记录数。
   void _onRouteChanged() {
     if (!mounted) return;
+    final inVault = appRouteObserver.isInVault;
+    final leftVault = _wasInVault && !inVault;
+    _wasInVault = inVault;
+    if (leftVault) {
+      // 退出即清掉首页的明文条目数，再补一次自动同步并锁定会话。
+      setState(() {
+        _repo = null;
+        _count = null;
+      });
+      _lockAfterLeavingVault();
+      return;
+    }
     if (vaultDatabase.isOpen && Session.dbKey != null) {
-      if (!appRouteObserver.isInVault) _loadCount();
+      if (!inVault) _loadCount();
     } else if (_count != null) {
       setState(() {
         _repo = null;
         _count = null;
       });
     }
+  }
+
+  /// 离开密码库后：先把本次改动同步一次，再锁库清空内存密钥。
+  /// 同步期间用户若已重新解锁（epoch 变化）或已再次进入密码库，则不打断新会话。
+  Future<void> _lockAfterLeavingVault() async {
+    final epochAtExit = Session.epoch;
+    if (Session.dbKey == null || !vaultDatabase.isOpen) return;
+    await AutoSync.runIfEnabled();
+    if (appRouteObserver.isInVault) return;
+    await Session.lockIfSameEpoch(epochAtExit);
+    if (!mounted) return;
+    setState(() {
+      _repo = null;
+      _count = null;
+    });
   }
 
   @override
@@ -174,27 +203,9 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     }
   }
 
-  /// 点密码库卡片：本次会话已解锁就直接进列表，否则进解锁页
-  /// （首次=设置主密码，之后=主密码/指纹解锁）。
+  /// 点密码库卡片：每次进入都需要解锁（退出模块时已锁定并清空内存密钥），
+  /// 首次=设置主密码，之后=主密码/指纹解锁。
   Future<void> _openVault() async {
-    // 本次会话已解锁（内存有密钥且库已打开）→ 直接进列表。
-    if (vaultDatabase.isOpen && Session.dbKey != null) {
-      final repo = _repo ?? VaultRepository(vaultDatabase);
-      _repo = repo;
-      await Navigator.of(context).push(
-        MaterialPageRoute(
-          settings: const RouteSettings(name: 'vault/list'),
-          builder: (_) => VaultListPage(repository: repo),
-        ),
-      );
-      // 从列表返回后刷新条目数（可能在列表里做了增删改），并尝试自动同步。
-      if (mounted) setState(() {});
-      _loadCount();
-      _maybeAutoSync();
-      return;
-    }
-
-    // 未解锁 → 判断是否首次设置，进解锁页。
     bool masterSet = true;
     try {
       masterSet = await SecureStore.isMasterSet();
@@ -208,7 +219,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
         builder: (_) => UnlockPage(firstSetup: !masterSet),
       ),
     );
-    // 解锁成功会 pushReplacement 到列表页；若用户中途返回则刷新卡片。
+    // 解锁成功会 pushReplacement 到列表页；退出模块时自动锁定，这里只兜底刷新卡片。
     if (mounted) setState(() {});
     _loadCount();
     _maybeAutoSync();

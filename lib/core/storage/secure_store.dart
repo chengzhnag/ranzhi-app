@@ -192,8 +192,7 @@ class SecureStore {
       await _storage.write(key: _kDbKey, value: newKey);
     }
     if (Session.dbKey == oldKey) {
-      Session.dbKey = newKey;
-      Session.masterPassword = newPwd;
+      Session.unlock(newKey, password: newPwd);
     }
   }
 
