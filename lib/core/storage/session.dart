@@ -7,11 +7,17 @@ import 'vault_database.dart';
 class Session {
   static String? dbKey;
 
+  /// 本次主密码解锁时输入的明文主密码，仅存内存、锁定即清空、绝不落盘。
+  /// 用途：跨设备 / 重装后从 WebDAV 恢复时，用云端文件自带的盐重新派生 dbKey。
+  /// 指纹解锁时为空，此时只能用本机已有密钥同步。
+  static String? masterPassword;
+
   /// 每次锁定（手动或自动）自增，首页等常驻页面监听它来刷新状态。
   static final ValueNotifier<int> lockTick = ValueNotifier<int>(0);
 
   static void clear() {
     dbKey = null;
+    masterPassword = null;
   }
 
   /// 锁定密码库：关闭数据库、清空内存密钥，并通知监听者。

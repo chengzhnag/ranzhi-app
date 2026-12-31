@@ -28,6 +28,7 @@ class AutoSync {
       try {
         return await repo.sync(
           dbKey: dbKey,
+          masterPassword: Session.masterPassword,
           resolveConflict: () async => ConflictChoice.cancel,
         );
       } finally {

@@ -202,7 +202,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
     _toast(message);
   }
 
-  Future<void> _syncNow() async {
+  Future<void> _syncNow({String? masterPassword}) async {
     final dbKey = Session.dbKey;
     if (dbKey == null || !vaultDatabase.isOpen) {
       _toast('请先进入密码库并解锁，再回来同步');
@@ -239,6 +239,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
     try {
       final result = await repo.sync(
         dbKey: dbKey,
+        masterPassword: masterPassword ?? Session.masterPassword,
         resolveConflict: _askConflict,
       );
       if (result.success) {
@@ -247,6 +248,14 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
       }
       if (mounted) setState(() => _status = result.message);
       _toast(result.message);
+      // 指纹解锁等非主密码会话下，允许临时输入一次主密码完成跨设备恢复。
+      if (mounted && !result.success && result.message.contains('请先用主密码解锁')) {
+        final input = await _askSyncMasterPassword();
+        if (input != null && input.isNotEmpty && mounted) {
+          await _syncNow(masterPassword: input);
+          return;
+        }
+      }
     } catch (e) {
       if (mounted) setState(() => _status = '同步失败：$e');
       _toast('同步失败：$e');
@@ -254,6 +263,70 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
       repo.close();
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// 临时输入云端密码库的主密码（不保存，仅用于本次解密）。
+  Future<String?> _askSyncMasterPassword() async {
+    final ctrl = TextEditingController();
+    String? error;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) => AlertDialog(
+          title: const Text('输入云端主密码'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '云端数据来自其它设备或旧安装，请输入上传时使用的主密码以解密恢复（仅本次使用，不保存）。',
+                style: TextStyle(fontSize: 12.5, height: 1.5),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: ctrl,
+                obscureText: true,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: '主密码',
+                  hintText: '输入后点确定开始恢复',
+                ),
+                onChanged: (_) {
+                  if (error != null) setDialog(() => error = null);
+                },
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(error!,
+                      style: const TextStyle(fontSize: 11.5, color: AppTheme.error)),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () {
+                if (ctrl.text.isEmpty) {
+                  setDialog(() => error = '请输入主密码');
+                  return;
+                }
+                Navigator.of(ctx).pop(true);
+              },
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final pwd = ctrl.text;
+    ctrl.dispose();
+    return ok == true ? pwd : null;
   }
 
   /// 冲突弹窗：把选择交给用户，绝不自动合并密码条目。
@@ -323,7 +396,8 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
                   const RzReveal(
                     delayMs: 0,
                     child: RzInfoNote(
-                      text: '同步的是密码库加密后的文件，密钥永远留在手机上，云端只看到密文。\n'
+                      text: '同步的是密码库加密后的文件，主密码与派生密钥永远留在手机上，云端只看到密文和用于派生密钥的盐。\n'
+                          '换手机或重装后，配置同一个 WebDAV 并用原主密码解锁即可同步回来；忘记主密码仍无法找回。\n'
                           '远程文件路径为 <服务器根目录>/<模块目录>/vault.db。',
                     ),
                   ),

@@ -20,12 +20,19 @@ class VaultDatabase {
   List<VaultEntry>? _entries;
   String? _dbKey;
   String? _dbPath;
+  final String? _dbPathOverride;
+
+  VaultDatabase({String? dbPathOverride}) : _dbPathOverride = dbPathOverride;
 
   /// 加密密码库文件的完整路径（WebDAV 同步要搬运的就是这个文件）。
   Future<String> get dbFilePath async {
     if (_dbPath != null) return _dbPath!;
-    final dir = await getApplicationDocumentsDirectory();
-    _dbPath = p.join(dir.path, 'ranzhi_vault.db');
+    if (_dbPathOverride != null) {
+      _dbPath = _dbPathOverride;
+    } else {
+      final dir = await getApplicationDocumentsDirectory();
+      _dbPath = p.join(dir.path, 'ranzhi_vault.db');
+    }
     return _dbPath!;
   }
 
@@ -50,6 +57,12 @@ class VaultDatabase {
 
     _entries = entries;
     _dbKey = dbKey;
+    // 首次安装 / 重装后还没录入条目时先落一个空库：
+    // 保证后续 WebDAV 同步（尤其是直接从云端恢复）总能拿到本地文件，
+    // 不会因为「本地数据库文件不存在」而失败。
+    if (!await file.exists()) {
+      await save(entries);
+    }
   }
 
   /// 当前内存中的全部条目（只读视图）。

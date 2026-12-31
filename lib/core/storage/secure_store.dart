@@ -193,6 +193,7 @@ class SecureStore {
     }
     if (Session.dbKey == oldKey) {
       Session.dbKey = newKey;
+      Session.masterPassword = newPwd;
     }
   }
 

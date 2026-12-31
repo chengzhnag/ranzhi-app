@@ -163,6 +163,7 @@ class _UnlockPageState extends State<UnlockPage> {
       final dbKey = await SecureStore.verifyMaster(pwd);
       if (dbKey == null) throw StateError('派生密钥失败');
       Session.dbKey = dbKey;
+      Session.masterPassword = pwd;
       await vaultDatabase.open(dbKey);
       if (!mounted) return;
 
@@ -262,6 +263,7 @@ class _UnlockPageState extends State<UnlockPage> {
       _cooldownTicker?.cancel();
       _lockUntil = null;
       Session.dbKey = dbKey;
+      Session.masterPassword = pwd;
       await vaultDatabase.open(dbKey);
       // 若开启过指纹，用主密码解锁后顺带刷新 Keystore 里保存的密钥。
       if (_biometricOn) {
