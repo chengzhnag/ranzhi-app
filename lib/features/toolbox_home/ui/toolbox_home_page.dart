@@ -27,7 +27,6 @@ import '../../travel_guides/ui/guide_home_page.dart';
 import '../../password_vault/data/vault_repository.dart';
 import '../../password_vault/ui/unlock_page.dart';
 import '../../sync/data/auto_sync.dart';
-import '../../sync/data/sync_repository.dart';
 
 /// 工具箱首页：品牌封面 + 便当格（Bento）模块网格。
 /// 视觉方向：杂志封面式的品牌区块打底，下方用大小错落的彩色信息卡展示
@@ -47,10 +46,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
   VaultRepository? _repo;
   int? _count;
 
-  /// 首页显示的同步状态：成功/失败/上次同步时间，避免自动同步失败用户毫无感知。
-  String? _syncNote;
-  bool _syncFailed = false;
-
   /// 上一次路由变化时是否停留在密码库模块内，用于识别「刚退出密码库」。
   bool _wasInVault = false;
 
@@ -60,8 +55,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     _repo = widget.repository ??
         (vaultDatabase.isOpen ? VaultRepository(vaultDatabase) : null);
     _loadCount();
-    _loadSyncInfo();
-    _maybeAutoSync();
     _loadMoments();
     _loadGuides();
     _loadLoanLedger();
@@ -131,58 +124,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     });
   }
 
-  String _fmtTime(DateTime t) {
-    String two(int n) => n.toString().padLeft(2, '0');
-    final now = DateTime.now();
-    final sameDay =
-        now.year == t.year && now.month == t.month && now.day == t.day;
-    final hm = '${two(t.hour)}:${two(t.minute)}';
-    return sameDay ? hm : '${t.month}-${t.day} $hm';
-  }
-
-  /// 读取已配置同步时的上次成功时间，先给首页一个静态状态。
-  Future<void> _loadSyncInfo() async {
-    try {
-      final resolved = await SecureStore.resolveVaultSync();
-      if (resolved == null) return;
-      final time = await SecureStore.readSyncTime(resolved.remotePath);
-      if (!mounted) return;
-      setState(() {
-        _syncFailed = false;
-        _syncNote =
-            time == null ? '云同步已开启 · 尚未同步过' : '云同步 · 上次成功 ${_fmtTime(time)}';
-      });
-    } catch (_) {
-      // 读取失败不影响首页展示
-    }
-  }
-
-  /// 若已配置密码库同步且开启自动同步（本次会话已解锁、内存有密钥），
-  /// 静默同步一次本地改动。冲突时不弹窗、直接取消，并在首页明确提示；
-  /// 无论成功失败都在首页显示状态，避免失败无感知。
-  Future<void> _maybeAutoSync() async {
-    final result = await AutoSync.runIfEnabled();
-    if (result == null || !mounted) return;
-    debugPrint('[自动同步] ${result.message}');
-    setState(() {
-      if (result.decision == SyncDecision.conflict) {
-        // 冲突取消不算成功：明确告诉用户去哪里处理。
-        _syncFailed = true;
-        _syncNote = '云同步存在冲突，请到密码库设置 → 同步里处理';
-      } else if (result.success) {
-        _syncFailed = false;
-        _syncNote = result.decision == SyncDecision.upToDate
-            ? '云同步 · ${_fmtTime(DateTime.now())} 已是最新'
-            : '云同步 · 上次成功 ${_fmtTime(DateTime.now())}';
-      } else {
-        _syncFailed = true;
-        _syncNote = result.message.startsWith('自动同步失败')
-            ? result.message
-            : '自动同步失败：${result.message}';
-      }
-    });
-  }
-
   Future<void> _loadCount() async {
     // 解锁后 vaultDatabase 才会打开，_repo 也要跟着重新取，不能只依赖 initState 的结果。
     final repo =
@@ -222,7 +163,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     // 解锁成功会 pushReplacement 到列表页；退出模块时自动锁定，这里只兜底刷新卡片。
     if (mounted) setState(() {});
     _loadCount();
-    _maybeAutoSync();
   }
 
   Future<void> _loadMoments() async {
@@ -516,43 +456,6 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
                     height: 1.4,
                   ),
                 ),
-                if (_syncNote != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    height: 1,
-                    color: Colors.white.withOpacity(0.12),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Icon(
-                        _syncFailed
-                            ? Icons.cloud_off_rounded
-                            : Icons.cloud_done_rounded,
-                        size: 12,
-                        color: _syncFailed
-                            ? const Color(0xFFFFB4B4)
-                            : AppTheme.onDarkAccent,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          _syncNote!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 8,
-                            fontWeight: FontWeight.w500,
-                            color: _syncFailed
-                                ? const Color(0xFFFFB4B4)
-                                : Colors.white.withOpacity(0.78),
-                            height: 1.4,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
               ],
             ),
           ),

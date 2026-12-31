@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ranzhi_app/core/storage/secure_store.dart';
+import 'package:ranzhi_app/features/sync/data/webdav_account.dart';
 import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
 import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
@@ -151,10 +153,29 @@ void main() {
     addTearDown(tester.binding.window.clearDevicePixelRatioTestValue);
 
     await HomeOrderStore.instance.reset();
+    // 即便已配置密码库 WebDAV 同步与上次同步时间，首页也不该展示该模块状态。
+    await SecureStore.saveWebDavAccounts([
+      const WebDavAccount(
+        id: 'dav-1',
+        name: '测试云',
+        serverUrl: 'https://dav.test/',
+        username: 'u',
+        password: 'p',
+      ),
+    ]);
+    await SecureStore.saveVaultSyncBinding(
+      const VaultSyncBinding(
+        accountId: 'dav-1',
+        directory: 'ranzhi',
+        autoSync: false,
+      ),
+    );
+    await SecureStore.saveSyncState('ranzhi/vault.db', 'etag-1');
     await tester.pumpWidget(
       MaterialApp(theme: AppTheme.light, home: const ToolboxHomePage()),
     );
     await tester.pumpAndSettle();
+    expect(find.textContaining('云同步'), findsNothing);
     expect(
       tester.getCenter(find.text('时光记')).dx,
       lessThan(tester.getCenter(find.text('行迹攻略')).dx),
