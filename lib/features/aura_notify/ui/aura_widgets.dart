@@ -324,10 +324,6 @@ class AuraChoiceChip extends StatelessWidget {
                   color: selected ? Colors.white : AppTheme.inkSoft,
                 ),
               ),
-              if (selected) ...[
-                const SizedBox(width: 4),
-                const Icon(Icons.check_rounded, size: 13, color: Colors.white),
-              ],
             ],
           ),
         ),

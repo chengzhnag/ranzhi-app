@@ -46,7 +46,9 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
   int _total = 0;
   bool _loading = true;
   bool _loadingMore = false;
+  bool _switching = false;
   String? _error;
+  int _loadSeq = 0;
 
   @override
   void initState() {
@@ -81,12 +83,14 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
     );
   }
 
-  Future<void> _load({required bool reset}) async {
+  Future<void> _load({required bool reset, bool skeleton = false}) async {
+    final seq = ++_loadSeq;
     if (reset) {
       _page = 1;
       _totalPages = 1;
       setState(() {
         _loading = true;
+        _switching = skeleton;
         _error = null;
       });
     } else {
@@ -98,7 +102,7 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
         pageSize: 20,
         status: _status.isEmpty ? null : _status,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _loadSeq) return;
       setState(() {
         _items = reset ? page.items : [..._items, ...page.items];
         _total = page.total;
@@ -107,12 +111,13 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
         _error = null;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted && seq == _loadSeq) setState(() => _error = e.toString());
     } finally {
-      if (mounted) {
+      if (mounted && seq == _loadSeq) {
         setState(() {
           _loading = false;
           _loadingMore = false;
+          _switching = false;
         });
       }
     }
@@ -282,7 +287,7 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: RzInfoNote(text: _error!, tone: RzNoteTone.warn),
                   ),
-                if (_loading && _items.isEmpty)
+                if ((_loading && _items.isEmpty) || _switching)
                   const AuraSkeletonList(count: 4, padded: false)
                 else if (_items.isEmpty)
                   const RzSheet(
@@ -329,8 +334,9 @@ class _AuraLogsTabState extends State<AuraLogsTab> {
         label: label,
         selected: _status == value,
         onSelected: (_) {
+          if (_status == value) return;
           setState(() => _status = value);
-          _load(reset: true);
+          _load(reset: true, skeleton: true);
         },
       ),
     );

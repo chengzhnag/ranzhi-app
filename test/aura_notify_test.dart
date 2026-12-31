@@ -9,6 +9,7 @@ import 'package:ranzhi_app/features/aura_notify/data/aura_models.dart';
 import 'package:ranzhi_app/features/aura_notify/data/aura_store.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_channel_editor_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_home_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_logs_tab.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_login_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_main_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_setup_page.dart';
@@ -719,7 +720,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.text('共 0 个任务'), findsOneWidget);
-      expect(find.text('还没有通知任务'), findsOneWidget);
+      expect(find.text('没有找到匹配的任务'), findsOneWidget);
       await tester.tap(find.byTooltip('清空搜索'));
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -860,7 +861,7 @@ void main() {
       expect(find.byType(AuraTimeGridPicker), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('aura_time_chip_09:00')),
           findsOneWidget);
-      expect(find.textContaining('服务每 30 分钟检查一次'), findsOneWidget);
+      expect(find.textContaining('每 30 分钟检查一次'), findsOneWidget);
       final tenOClock =
           find.byKey(const ValueKey<String>('aura_time_cell_10:00'));
       await tester.tap(tenOClock);
@@ -1120,7 +1121,7 @@ void main() {
       for (var i = 0; i < 4; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.textContaining('服务每 30 分钟检查一次'), findsOneWidget);
+      expect(find.textContaining('每 30 分钟检查一次'), findsOneWidget);
       final halfPastNine =
           find.byKey(const ValueKey<String>('aura_time_cell_09:30'));
       expect(halfPastNine, findsOneWidget);
@@ -1408,6 +1409,142 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('Aura Notify 第五轮体验修复', () {
+    Future<void> openTab(WidgetTester tester, String label) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text(label));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('选中的 Tag 不再显示勾选图标', (tester) async {
+      _setTestViewport(tester, height: 1200);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await openTab(tester, '任务');
+      expect(
+        find.descendant(
+          of: find.byType(AuraChoiceChip),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('已暂停与已结束空态不引导创建任务', (tester) async {
+      _setTestViewport(tester, height: 1200);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await openTab(tester, '任务');
+
+      await tester.tap(find.text('已暂停').first);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('暂无已暂停的任务'), findsOneWidget);
+      expect(find.text('创建第一个任务'), findsNothing);
+      expect(find.text('查看全部任务'), findsOneWidget);
+
+      await tester.tap(find.text('已结束').first);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('暂无已结束的任务'), findsOneWidget);
+      expect(find.text('创建第一个任务'), findsNothing);
+
+      await tester.tap(find.text('查看全部任务'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        find.descendant(
+          of: find.byType(AuraTasksTab),
+          matching: find.text('每日提醒'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('日期输入框与按钮等高且渠道不重复展示类型名', (tester) async {
+      _setTestViewport(tester, height: 1500);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraTaskEditorPage(
+          store: AuraStore.instance,
+          channels: fake.channels,
+        ),
+      ));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('单次执行'));
+      await tester.pump();
+
+      final input = find.byKey(const ValueKey<String>('aura_field_执行日期 *'));
+      final decorator = find.descendant(
+        of: input,
+        matching: find.byType(InputDecorator),
+      );
+      expect(tester.getSize(decorator.first).height, 44);
+      expect(find.textContaining('每 30 分钟检查一次'), findsOneWidget);
+
+      final chip = find.byKey(const ValueKey<String>('aura_channel_option_1'));
+      final chipText = tester.widget<Text>(
+        find.descendant(of: chip, matching: find.byType(Text)).first,
+      );
+      expect(chipText.data, '钉钉群');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('日志 Tab 切换状态显示骨架屏', (tester) async {
+      _setTestViewport(tester, height: 1200);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await openTab(tester, '日志');
+      expect(
+        find.descendant(
+          of: find.byType(AuraLogsTab),
+          matching: find.text('每日提醒'),
+        ),
+        findsOneWidget,
+      );
+      fake.fetchDelay = const Duration(milliseconds: 200);
+      await tester.tap(find.text('失败').first);
+      await tester.pump();
+      expect(find.byType(AuraSkeletonList), findsWidgets);
+      fake.fetchDelay = null;
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+        find.descendant(
+          of: find.byType(AuraLogsTab),
+          matching: find.text('每日提醒'),
+        ),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
 
 /// UI 测试用固定假客户端，覆盖 store 与页面调用的完整接口面。
@@ -1551,9 +1688,12 @@ class _FakeAuraApi extends AuraApi {
     _check();
     await _fetchWait();
     logRequests++;
+    final filtered = status == null || status.isEmpty
+        ? logs
+        : logs.where((l) => l.status == status).toList();
     return AuraPage<AuraLog>(
-      items: logs,
-      total: logs.length,
+      items: filtered,
+      total: filtered.length,
       page: 1,
       pageSize: 20,
       totalPages: 1,

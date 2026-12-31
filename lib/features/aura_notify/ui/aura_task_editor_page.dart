@@ -297,8 +297,8 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                               (channel) => AuraChannelOption(
                                 id: '${channel.id}',
                                 label: channel.name,
-                                subtitle:
-                                    '${channel.typeLabel}${channel.isActive ? '' : ' · 已停用'}',
+                                // 渠道名已体现用途，不再重复拼接类型名称；仅标注停用态。
+                                subtitle: channel.isActive ? null : '已停用',
                                 icon: AuraChannelIcon.iconFor(channel.type),
                               ),
                             )
@@ -407,13 +407,15 @@ class _DateField extends StatelessWidget {
                   controller: controller,
                   keyboardType: TextInputType.datetime,
                   style: TextStyle(fontSize: 13, color: AppTheme.ink),
+                  textAlignVertical: TextAlignVertical.center,
                   decoration: InputDecoration(
                     hintText: 'YYYY-MM-DD',
                     hintStyle: TextStyle(fontSize: 12, color: AppTheme.faint),
                     filled: true,
                     fillColor: AppTheme.surfaceAlt,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                    // 垂直 padding 撑起装饰背景，与右侧 44px「选择」按钮等高。
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(11),
                       borderSide: BorderSide(color: AppTheme.hairline),

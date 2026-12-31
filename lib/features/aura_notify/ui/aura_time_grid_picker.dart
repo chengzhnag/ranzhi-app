@@ -81,19 +81,19 @@ class AuraTimeGridPicker extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 3),
         Text(
-          '服务每 30 分钟检查一次，仅整点与半点会触发',
-          style: TextStyle(fontSize: 10.5, color: AppTheme.faint),
+          '每 30 分钟检查一次，仅整点与半点会触发',
+          style: TextStyle(fontSize: 10.5, color: AppTheme.muted),
         ),
         if (hasLegacy) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           const Text(
             '旧任务中的非半小时时间点已自动对齐到最近的整点 / 半点',
             style: TextStyle(fontSize: 10.5, color: AppTheme.warn),
           ),
         ],
-        const SizedBox(height: 8),
+        const SizedBox(height: 5),
         GridView.builder(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),

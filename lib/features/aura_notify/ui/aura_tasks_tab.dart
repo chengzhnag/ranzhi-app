@@ -367,14 +367,7 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
                   if (_items.isEmpty)
                     RzSheet(
                       padding: const EdgeInsets.symmetric(horizontal: 10),
-                      child: AuraEmptyState(
-                        icon: Icons.alarm_outlined,
-                        title: '还没有通知任务',
-                        hint: '建好任务后，你的服务会按设定时间自动推送',
-                        actionLabel: '创建第一个任务',
-                        actionIcon: Icons.add_rounded,
-                        onAction: () => _openEditor(),
-                      ),
+                      child: _emptyState(),
                     )
                   else
                     ..._items.map(
@@ -418,13 +411,73 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
       child: AuraChoiceChip(
         label: label,
         selected: _status == value,
-        onSelected: (_) {
-          if (_status == value) return;
-          setState(() => _status = value);
-          _load(reset: true, skeleton: true);
-        },
+        onSelected: (_) => _switchStatus(value),
       ),
     );
+  }
+
+  void _switchStatus(String value) {
+    if (_status == value) return;
+    setState(() => _status = value);
+    _load(reset: true, skeleton: true);
+  }
+
+  /// 不同筛选态的空兜底：只有「全部且无搜索」才引导创建任务，
+  /// 已暂停 / 已结束等状态改为回到全部列表，避免误导用户新建任务。
+  Widget _emptyState() {
+    final keyword = _searchCtrl.text.trim();
+    if (keyword.isNotEmpty) {
+      return AuraEmptyState(
+        icon: Icons.search_off_rounded,
+        title: '没有找到匹配的任务',
+        hint: '换个关键词试试，或清空搜索查看全部',
+        actionLabel: '清空搜索',
+        actionIcon: Icons.close_rounded,
+        onAction: () {
+          _searchCtrl.clear();
+          _searchDebounce?.cancel();
+          _load(reset: true);
+        },
+      );
+    }
+    switch (_status) {
+      case 'inactive':
+        return AuraEmptyState(
+          icon: Icons.pause_circle_outlined,
+          title: '暂无已暂停的任务',
+          hint: '启用中的任务暂停后会显示在这里',
+          actionLabel: '查看全部任务',
+          actionIcon: Icons.list_alt_rounded,
+          onAction: () => _switchStatus(''),
+        );
+      case 'finished':
+        return AuraEmptyState(
+          icon: Icons.flag_outlined,
+          title: '暂无已结束的任务',
+          hint: '在任务列表或详情中设为已结束后会显示在这里',
+          actionLabel: '查看全部任务',
+          actionIcon: Icons.list_alt_rounded,
+          onAction: () => _switchStatus(''),
+        );
+      case 'active':
+        return AuraEmptyState(
+          icon: Icons.alarm_outlined,
+          title: '暂无启用中的任务',
+          hint: '新建任务或启用暂停的任务后会显示在这里',
+          actionLabel: '查看全部任务',
+          actionIcon: Icons.list_alt_rounded,
+          onAction: () => _switchStatus(''),
+        );
+      default:
+        return AuraEmptyState(
+          icon: Icons.alarm_outlined,
+          title: '还没有通知任务',
+          hint: '建好任务后，你的服务会按设定时间自动推送',
+          actionLabel: '创建第一个任务',
+          actionIcon: Icons.add_rounded,
+          onAction: () => _openEditor(),
+        );
+    }
   }
 }
 
