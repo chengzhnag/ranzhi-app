@@ -87,24 +87,43 @@ jobs:
           # 打印证书指纹，方便核对每个版本是否使用同一把签名密钥
           keytool -list -v -keystore android/app/ranzhi-release.jks -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | grep -E "Alias name|SHA256:" | head -4
 
-      # ---------- 6. 设置版本号（从 tag 读取，并真正写入 pubspec.yaml） ----------
+      # ---------- 6. 设置版本号（只在构建时基于上一个已发布 APK 版本 +1） ----------
+      # 日常改代码不递增 pubspec.yaml 版本号；只有打 v* tag 构建时才发新版本。
       # 关键：必须改写 pubspec.yaml 的 version，否则 APK 内部版本永远是 1.0.0，
       # 只是文件名带 tag 号而已（v1.0.1 装出来还是 1.0.0 的 bug 就出在这）。
       - name: 设置版本号
         id: version
         run: |
+          # 找出当前 tag 之前最近一个已发布版本（即上一个 APK 的版本）
+          PREV_TAG=$(git tag --sort=-v:refname | grep -vFx "${GITHUB_REF_NAME:-__none__}" | head -1 || true)
+          PREV_VER=""
+          if [ -n "$PREV_TAG" ]; then
+            PREV_VER="${PREV_TAG#v}"
+            MAJOR=$(echo "$PREV_VER" | cut -d. -f1)
+            MINOR=$(echo "$PREV_VER" | cut -d. -f2)
+            PATCH=$(echo "$PREV_VER" | cut -d. -f3)
+            EXPECTED="${MAJOR}.${MINOR}.$((PATCH + 1))"
+          fi
+
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF#refs/tags/v}"
+            # 防止跳过版本号：每次构建必须恰好是上一个已发布 APK 的 patch +1
+            if [ -n "$EXPECTED" ] && [ "$VERSION" != "$EXPECTED" ]; then
+              echo "::error::版本号应按已发布 APK 逐个递增：上一版 ${PREV_VER}，本次应为 ${EXPECTED}，实际 ${VERSION}"
+              exit 1
+            fi
+            echo "prev_tag=$PREV_TAG" >> $GITHUB_OUTPUT
+            echo "prev_version=$PREV_VER" >> $GITHUB_OUTPUT
           else
-            # 手动触发：pubspec 的 version 名只允许数字和点，不能带 "-dev"
-            VERSION="1.0.0"
+            # 手动触发仅作测试包，不发布 Release；仍使用下一版本号便于识别
+            VERSION="${EXPECTED:-1.0.0}"
           fi
           # versionCode 用 GitHub 运行序号，保证每次构建递增，避免覆盖安装失败
           BUILD_NUM="${{ github.run_number }}"
           # 真正写入 pubspec.yaml，让 APK 内部版本号随之更新
           sed -i -E "s/^version: .*/version: ${VERSION}+${BUILD_NUM}/" pubspec.yaml
           echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "构建版本: ${VERSION}+${BUILD_NUM}"
+          echo "构建版本: ${VERSION}+${BUILD_NUM}（上一已发布版本: ${PREV_VER:-无}）"
           grep '^version:' pubspec.yaml
 
       # ---------- 7. 构建 Release APK ----------
@@ -136,50 +155,109 @@ jobs:
           path: build/app/outputs/flutter-apk/*.apk
           retention-days: 30
 
-      # ---------- 9. 生成更新说明（App 内「设置 → App 更新」读取这里列出的更新点） ----------
+      # ---------- 9. 生成更新说明（对比前后两个已发布 APK，按新增/修复/优化分类） ----------
+      # App 内「设置 → App 更新」只解析「## 更新内容」小节下的 "- " 条目，
+      # 因此分类用【新增】【修复】【优化】前缀而不是三级标题，保证双端读取一致。
       - name: 生成更新说明
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+          TAG_NAME: ${{ github.ref_name }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
-          # 取该 tag 提交说明。优先用正文里以 "-" 开头的行作为更新点；
-          # 若提交只有一行标题（无正文），则智能拆分标题：
-          #   去掉末尾（vX.Y.Z）→ 取「：」后要点 → 按「、」逐条列出；
-          #   无冒号则整条标题作为一条更新点。避免再落到「常规维护与优化」。
-          COMMIT_MSG=$(git log -1 --pretty=%B "${GITHUB_SHA}")
-          BODY=$(printf '%s\n' "$COMMIT_MSG" | tail -n +2 | grep -E '^[[:space:]]*-' || true)
-          BODY=$(printf '%s\n' "$BODY" | sed '/^[[:space:]]*$/d')
-          if [ -n "$BODY" ]; then
-            UPDATES="$BODY"
+          # 1) 优先使用附注 tag 的说明（打 tag 时按「新增/修复/优化」人工提炼）
+          git tag -l --format='%(contents)' "$TAG_NAME" > tag_notes.txt || true
+          # 2) 导出「上一个已发布 APK → 本次构建」之间的全部提交，用于自动汇总兜底
+          if [ -n "$PREV_TAG" ]; then
+            git log "${PREV_TAG}..${TAG_NAME}" --pretty=format:'%s%n%b---END---' > commits.txt
           else
-            TITLE=$(printf '%s\n' "$COMMIT_MSG" | head -1)
-            CLEAN=$(printf '%s' "$TITLE" | sed -E 's/（v[0-9]+\.[0-9]+\.[0-9]+）//g')
-            case "$CLEAN" in
-              *：*)
-                DETAIL=$(printf '%s' "$CLEAN" | sed 's/.*：//')
-                UPDATES=$(printf '%s' "$DETAIL" | sed 's/、/\n/g' \
-                  | sed '/^[[:space:]]*$/d;s/^[[:space:]]*//;s/[[:space:]]*$//;s/^/- /')
-                ;;
-              *)
-                UPDATES="- $CLEAN"
-                ;;
-            esac
+            git log "$TAG_NAME" --pretty=format:'%s%n%b---END---' > commits.txt
           fi
-          {
-            echo "## 更新内容"
-            echo
-            printf '%s\n' "$UPDATES"
-            echo
-            echo "## 安装说明"
-            echo
-            echo "- 下载 APK：\`ranzhi-${VERSION}-arm64-v8a.apk\`（仅 ARM64 架构，适用绝大多数现代手机）"
-            echo "- 也可在 App 内「设置 → App 更新」检查更新并下载安装，覆盖安装会保留数据"
-            echo "- 首次安装需允许“安装未知来源应用”"
-            echo
-            echo "## 安全提示"
-            echo
-            echo "- 首次打开请设置主密码，忘记后无法找回"
-          } > release_body.md
-          cat release_body.md
+          python3 - <<'PY'
+          import os, re
+
+          version = os.environ['VERSION']
+          prev_tag = os.environ.get('PREV_TAG', '')
+          order = {'新增': 0, '修复': 1, '优化': 2, '变更': 3}
+
+          def classify(text):
+              t = text.strip()
+              if re.match(r'^(新增|开发|接入|支持|上线|添加|补上|加入)', t):
+                  return '新增'
+              if re.match(r'^(修复|修正|解决|处理|加固)', t):
+                  return '修复'
+              if re.match(r'^(优化|调整|改进|统一|完善|收紧|移除|精修|改为|精简)', t):
+                  return '优化'
+              if any(k in t for k in ('修复', '报错', '异常', '失败', '崩溃', '错误',
+                                      '不生效', '无法', '误跳', '丢失', '白屏')):
+                  return '修复'
+              if re.search(r'(V[1-9]\d*：)', t) or any(
+                  k in t for k in ('新增', '支持', '接入', '开发', '上线', '添加', '补上')
+              ):
+                  return '新增'
+              return '优化'
+
+          def clean(text):
+              return re.sub(r'（v\d+\.\d+\.\d+）', '', text.strip()).strip(' -')
+
+          # 优先采用附注 tag 中已写好的条目
+          items = []
+          tag_notes = open('tag_notes.txt', encoding='utf-8').read() if os.path.exists('tag_notes.txt') else ''
+          for raw in tag_notes.splitlines():
+              line = clean(raw)
+              if not line:
+                  continue
+              m = re.match(r'^【(新增|修复|优化|变更)】\s*(.*)$', line)
+              if m:
+                  items.append((order[m.group(1)], f'【{m.group(1)}】{m.group(2)}'))
+              elif line.startswith('- '):
+                  cat = classify(line[2:])
+                  items.append((order[cat], f'【{cat}】{clean(line)}'))
+              else:
+                  cat = classify(line)
+                  items.append((order[cat], f'【{cat}】{line}'))
+
+          # 附注无内容时，自动汇总前后两个已发布 APK 之间的所有提交
+          if not items:
+              raw_log = open('commits.txt', encoding='utf-8').read() if os.path.exists('commits.txt') else ''
+              seen = set()
+              for block in raw_log.split('---END---'):
+                  lines = [l.strip() for l in block.strip().splitlines() if l.strip()]
+                  if not lines:
+                      continue
+                  bullets = [clean(l) for l in lines[1:] if l.startswith('- ')]
+                  candidates = bullets if bullets else [clean(lines[0])]
+                  for text in candidates:
+                      if not text or text in seen:
+                          continue
+                      seen.add(text)
+                      cat = classify(text)
+                      items.append((order[cat], f'【{cat}】{text}'))
+
+          if not items:
+              items = [(order['优化'], '【优化】常规维护与体验优化')]
+
+          items.sort(key=lambda x: x[0])
+          body = ['## 更新内容', '']
+          body += [f'- {text}' for _, text in items]
+          body += [
+              '',
+              f'> 对比版本：{prev_tag or "首次发布"} → v{version}',
+              '',
+              '## 安装说明',
+              '',
+              f'- 下载 APK：`ranzhi-{version}-arm64-v8a.apk`（仅 ARM64 架构，适用绝大多数现代手机）',
+              '- 也可在 App 内「设置 → App 更新」检查更新并下载安装，覆盖安装会保留数据',
+              '- 首次安装需允许“安装未知来源应用”',
+              '',
+              '## 安全提示',
+              '',
+              '- 首次打开请设置主密码，忘记后无法找回',
+          ]
+          with open('release_body.md', 'w', encoding='utf-8') as f:
+              f.write('\n'.join(body) + '\n')
+          print('\n'.join(body))
+          PY
 
       # ---------- 10. 发布到 Releases（仅 tag 推送时） ----------
       - name: 发布到 Releases
