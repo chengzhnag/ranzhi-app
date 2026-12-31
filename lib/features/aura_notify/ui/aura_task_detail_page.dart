@@ -54,14 +54,16 @@ class _AuraTaskDetailPageState extends State<AuraTaskDetailPage> {
       _error = null;
     });
     try {
-      final results = await Future.wait<AuraPage<AuraLog>>([
-        widget.store.loadLogs(taskId: _task.id, page: 1, pageSize: 50),
-        widget.store.loadLogs(taskId: _task.id, page: 1, pageSize: 5),
-      ]);
+      // 一次拉取即可同时得出成功率与最近 5 条，避免重复请求同一接口。
+      final page = await widget.store.loadLogs(
+        taskId: _task.id,
+        page: 1,
+        pageSize: 50,
+      );
       if (!mounted) return;
       setState(() {
-        _stats = AuraTaskStats.fromLogs(results[0].items);
-        _recentLogs = results[1].items;
+        _stats = AuraTaskStats.fromLogs(page.items);
+        _recentLogs = page.items.take(5).toList();
         _loading = false;
       });
     } catch (e) {
@@ -186,6 +188,49 @@ class _AuraTaskDetailPageState extends State<AuraTaskDetailPage> {
                     padding: const EdgeInsets.only(bottom: 10),
                     child: RzInfoNote(text: _error!, tone: RzNoteTone.warn),
                   ),
+                // 首屏操作条：启停与删除不该藏在长列表最底部；删除收进菜单防误触。
+                Row(
+                  children: [
+                    AuraStatusChip.task(_task.status),
+                    const Spacer(),
+                    AuraSecondaryButton(
+                      label: _task.isActive ? '暂停' : '启用',
+                      icon: _task.isActive
+                          ? Icons.pause_outlined
+                          : Icons.play_arrow_outlined,
+                      height: 36,
+                      onPressed: _busy ? null : _toggle,
+                    ),
+                    const SizedBox(width: 4),
+                    PopupMenuButton<String>(
+                      tooltip: '更多操作',
+                      color: AppTheme.surface,
+                      icon:
+                          Icon(Icons.more_horiz_rounded, color: AppTheme.muted),
+                      onSelected: (value) {
+                        if (value == 'delete') _delete();
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem<String>(
+                          value: 'delete',
+                          child: Row(
+                            children: const [
+                              Icon(Icons.delete_outline_rounded,
+                                  size: 16, color: AppTheme.error),
+                              SizedBox(width: 8),
+                              Text(
+                                '删除任务',
+                                style: TextStyle(
+                                    fontSize: 13, color: AppTheme.error),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 // 1. 执行成功率卡（视觉中心）
                 RzSheet(
                   padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
@@ -553,31 +598,6 @@ class _AuraTaskDetailPageState extends State<AuraTaskDetailPage> {
                         ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AuraSecondaryButton(
-                        label: _task.isActive ? '暂停任务' : '启用任务',
-                        icon: _task.isActive
-                            ? Icons.pause_outlined
-                            : Icons.play_arrow_outlined,
-                        height: 44,
-                        onPressed: _busy ? null : _toggle,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: AuraSecondaryButton(
-                        label: '删除任务',
-                        icon: Icons.delete_outline_rounded,
-                        color: AppTheme.error,
-                        height: 44,
-                        onPressed: _busy ? null : _delete,
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),

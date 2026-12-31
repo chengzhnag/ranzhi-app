@@ -434,11 +434,14 @@ class _TaskCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 4),
-              Switch(
-                value: task.isActive,
-                onChanged: busy ? null : (_) => onToggle(),
-                activeColor: AppTheme.primary,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              Tooltip(
+                message: task.isActive ? '暂停任务' : '启用任务',
+                child: Switch(
+                  value: task.isActive,
+                  onChanged: busy ? null : (_) => onToggle(),
+                  activeColor: AppTheme.primary,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
               ),
             ],
           ),

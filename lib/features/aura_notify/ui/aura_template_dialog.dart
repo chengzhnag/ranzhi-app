@@ -159,7 +159,7 @@ Future<AuraNoticeTemplate?> showAuraTemplatePicker(
                                           }
                                         },
                                         child: const Padding(
-                                          padding: EdgeInsets.all(10),
+                                          padding: EdgeInsets.all(12),
                                           child: Icon(
                                             Icons.delete_outline_rounded,
                                             size: 17,

@@ -232,74 +232,16 @@ class _AuraOverviewTabState extends State<AuraOverviewTab> {
                       maxLength: 100,
                     ),
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '通知内容（支持 Markdown）',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppTheme.muted,
-                            ),
-                          ),
-                        ),
-                        AuraChoiceChip(
-                          label: '编辑',
-                          selected: !_previewContent,
-                          onSelected: (_) =>
-                              setState(() => _previewContent = false),
-                        ),
-                        const SizedBox(width: 6),
-                        AuraChoiceChip(
-                          label: '预览',
-                          selected: _previewContent,
-                          onSelected: (_) =>
-                              setState(() => _previewContent = true),
-                        ),
-                      ],
+                    AuraMarkdownEditor(
+                      controller: _contentCtrl,
+                      label: '通知内容（支持 Markdown）',
+                      hint: '写点要发送的内容…',
+                      preview: _previewContent,
+                      onPreviewChanged: (v) =>
+                          setState(() => _previewContent = v),
+                      minLines: 2,
+                      maxLines: 5,
                     ),
-                    const SizedBox(height: 8),
-                    if (_previewContent)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                        decoration: BoxDecoration(
-                          color: AppTheme.surfaceAlt,
-                          borderRadius: BorderRadius.circular(11),
-                          border: Border.all(color: AppTheme.hairline),
-                        ),
-                        child: AuraMarkdownView(data: _contentCtrl.text),
-                      )
-                    else
-                      TextField(
-                        key: const ValueKey<String>(
-                            'aura_field_通知内容（支持 Markdown）'),
-                        controller: _contentCtrl,
-                        minLines: 2,
-                        maxLines: 5,
-                        style: TextStyle(
-                            fontSize: 13.5, color: AppTheme.ink, height: 1.5),
-                        decoration: InputDecoration(
-                          hintText: '写点要发送的内容…',
-                          hintStyle:
-                              TextStyle(fontSize: 12.5, color: AppTheme.faint),
-                          filled: true,
-                          fillColor: AppTheme.surfaceAlt,
-                          counterText: '',
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 10),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(11),
-                            borderSide: BorderSide(color: AppTheme.hairline),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(11),
-                            borderSide:
-                                BorderSide(color: AppTheme.primary, width: 1.4),
-                          ),
-                        ),
-                      ),
                     const SizedBox(height: 10),
                     Text(
                       '发送渠道（不选则发全部已启用渠道）',

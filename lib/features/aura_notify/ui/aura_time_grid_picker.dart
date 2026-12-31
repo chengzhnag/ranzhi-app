@@ -33,6 +33,12 @@ class AuraTimeGridPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sorted = selected.toList()..sort();
+    // 非整点时间（如 09:15）无法直接落到整点格上，
+    // 用小时角标提示「这一小时有触发」，保证全天分布一眼可读。
+    final partialHours = sorted
+        .where((t) => !t.endsWith(':00') && t.contains(':'))
+        .map((t) => t.split(':').first)
+        .toSet();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -74,38 +80,58 @@ class AuraTimeGridPicker extends StatelessWidget {
             final hour = index.toString().padLeft(2, '0');
             final time = '$hour:00';
             final on = selected.contains(time);
-            return Material(
-              color: on ? AppTheme.primary : AppTheme.surfaceAlt,
-              borderRadius: BorderRadius.circular(9),
-              child: InkWell(
+            final hasPartial = !on && partialHours.contains(hour);
+            final hourTimes =
+                sorted.where((t) => t.startsWith('$hour:')).join('、');
+            return Tooltip(
+              message: hourTimes.isEmpty ? time : '$hour 点：$hourTimes',
+              child: Material(
+                color: on ? AppTheme.primary : AppTheme.surfaceAlt,
                 borderRadius: BorderRadius.circular(9),
-                onTap: () => _toggle(time),
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(
-                      color: on ? AppTheme.primary : AppTheme.hairline,
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        hour,
-                        style: TextStyle(
-                          fontSize: compact ? 11 : 11.5,
-                          fontWeight: on ? FontWeight.w800 : FontWeight.w600,
-                          color: on ? Colors.white : AppTheme.inkSoft,
-                          fontFeatures: AppTheme.tabular,
-                        ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(9),
+                  onTap: () => _toggle(time),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(
+                        color: on ? AppTheme.primary : AppTheme.hairline,
                       ),
-                      if (on) ...[
-                        const SizedBox(width: 2),
-                        const Icon(Icons.check_rounded,
-                            size: 10, color: Colors.white),
-                      ],
-                    ],
+                    ),
+                    alignment: Alignment.center,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            hour,
+                            style: TextStyle(
+                              fontSize: compact ? 11 : 11.5,
+                              fontWeight:
+                                  on ? FontWeight.w800 : FontWeight.w600,
+                              color: on ? Colors.white : AppTheme.inkSoft,
+                              fontFeatures: AppTheme.tabular,
+                            ),
+                          ),
+                          if (on) ...[
+                            const SizedBox(width: 2),
+                            const Icon(Icons.check_rounded,
+                                size: 10, color: Colors.white),
+                          ] else if (hasPartial) ...[
+                            const SizedBox(width: 2),
+                            Container(
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: AppTheme.primary,
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),

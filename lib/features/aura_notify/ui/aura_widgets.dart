@@ -298,7 +298,8 @@ class AuraChoiceChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
         onTap: onSelected == null ? null : () => onSelected!(true),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(9),
             border: Border.all(
@@ -463,7 +464,7 @@ class AuraCardActions extends StatelessWidget {
             child: AuraSecondaryButton(
               label: primary,
               icon: primaryIcon,
-              height: 34,
+              height: 40,
               loading: primaryBusy,
               onPressed: primaryTap,
             ),
@@ -521,8 +522,8 @@ class _AuraInlineAction extends StatelessWidget {
         borderRadius: BorderRadius.circular(9),
         onTap: onPressed,
         child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          height: 40,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           alignment: Alignment.center,
           child: FittedBox(
             fit: BoxFit.scaleDown,

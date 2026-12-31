@@ -16,6 +16,7 @@ import 'package:ranzhi_app/features/aura_notify/ui/aura_markdown_view.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_task_detail_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_task_editor_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_time_grid_picker.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_widgets.dart';
 import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
 import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
@@ -1002,6 +1003,124 @@ void main() {
       expect(find.byType(SnackBar), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('启停任务后概览运行中数字即时同步', (tester) async {
+      _setTestViewport(tester);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('2'), findsOneWidget);
+      await tester.tap(find.text('任务'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.byTooltip('暂停任务'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(AuraStore.instance.activeCount, 1);
+      expect(find.text('任务已暂停'), findsOneWidget);
+      await tester.tap(find.text('概览'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // 运行中任务、全部任务、渠道三张卡都应为 1，不应残留旧数字 2。
+      expect(find.text('1'), findsNWidgets(3));
+      expect(find.text('2'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('任务详情首屏可启停与删除，日志只请求一次', (tester) async {
+      _setTestViewport(tester, height: 1500);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('任务'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final logsBeforeDetail = fake.logRequests;
+      await tester.tap(find.byTooltip('查看详情与成功率'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      // 成功率与最近 5 条共用同一次日志请求，不再重复调用两次接口。
+      expect(fake.logRequests - logsBeforeDetail, 1);
+      expect(find.text('暂停'), findsOneWidget);
+      expect(find.byTooltip('更多操作'), findsOneWidget);
+      await tester.tap(find.text('暂停'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(fake.activeCount, 1);
+      await tester.tap(find.byTooltip('更多操作'));
+      await tester.pump();
+      expect(find.text('删除任务'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('时间网格标记非整点小时，编辑器渠道与 Markdown 组件统一', (tester) async {
+      _setTestViewport(tester, height: 1900);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      final channels = [
+        ...fake.channels,
+        const AuraChannel(
+          id: 2,
+          name: '备用飞书',
+          type: 'feishu',
+          config: '{}',
+          isActive: false,
+        ),
+        const AuraChannel(
+          id: 3,
+          name: '邮件通知',
+          type: 'resend',
+          config: '{}',
+          isActive: true,
+        ),
+      ];
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraTaskEditorPage(
+          store: AuraStore.instance,
+          channels: channels,
+        ),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_time_manual_input')),
+          '09:15');
+      await tester.tap(find.text('添加时间'));
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('aura_time_chip_09:15')),
+          findsOneWidget);
+      expect(find.byTooltip('09 点：09:00、09:15'), findsOneWidget);
+      expect(find.byType(AuraMarkdownEditor), findsOneWidget);
+      expect(tester.getSize(find.byType(AuraChoiceChip).first).height,
+          greaterThanOrEqualTo(40));
+      expect(find.textContaining('已停用'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 
@@ -1012,6 +1131,8 @@ class _FakeAuraApi extends AuraApi {
   String? lastTestType;
   String? lastTestConfig;
   Map<String, dynamic>? createdTask;
+  int activeCount = 2;
+  int logRequests = 0;
 
   _FakeAuraApi({this.unauthorized = false})
       : super(baseUrl: 'https://aura.test', token: _jwt);
@@ -1072,7 +1193,7 @@ class _FakeAuraApi extends AuraApi {
   @override
   Future<int> fetchActiveCount() async {
     _check();
-    return 2;
+    return activeCount;
   }
 
   @override
@@ -1123,6 +1244,7 @@ class _FakeAuraApi extends AuraApi {
     String? endTime,
   }) async {
     _check();
+    logRequests++;
     return AuraPage<AuraLog>(
       items: logs,
       total: logs.length,
@@ -1149,6 +1271,7 @@ class _FakeAuraApi extends AuraApi {
   @override
   Future<String> toggleTaskStatus(int id) async {
     _check();
+    activeCount = activeCount > 0 ? activeCount - 1 : 0;
     return 'inactive';
   }
 

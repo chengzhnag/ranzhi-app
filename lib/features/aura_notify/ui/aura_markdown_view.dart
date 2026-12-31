@@ -307,6 +307,100 @@ class AuraMarkdownView extends StatelessWidget {
   }
 }
 
+/// Markdown 编辑 / 预览切换框：概览快速通知与任务编辑器共用，
+/// 保证两处的编辑手感、预览样式与标签命名一致。
+class AuraMarkdownEditor extends StatelessWidget {
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final bool preview;
+  final ValueChanged<bool> onPreviewChanged;
+  final int minLines;
+  final int maxLines;
+
+  const AuraMarkdownEditor({
+    Key? key,
+    required this.controller,
+    required this.label,
+    required this.hint,
+    required this.preview,
+    required this.onPreviewChanged,
+    this.minLines = 2,
+    this.maxLines = 6,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppTheme.muted,
+                ),
+              ),
+            ),
+            AuraChoiceChip(
+              label: '编辑',
+              selected: !preview,
+              onSelected: (_) => onPreviewChanged(false),
+            ),
+            const SizedBox(width: 6),
+            AuraChoiceChip(
+              label: '预览',
+              selected: preview,
+              onSelected: (_) => onPreviewChanged(true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (preview)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(
+              color: AppTheme.surfaceAlt,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: AppTheme.hairline),
+            ),
+            child: AuraMarkdownView(data: controller.text),
+          )
+        else
+          TextField(
+            key: ValueKey<String>('aura_field_$label'),
+            controller: controller,
+            minLines: minLines,
+            maxLines: maxLines,
+            style: TextStyle(fontSize: 13.5, color: AppTheme.ink, height: 1.5),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: TextStyle(fontSize: 12.5, color: AppTheme.faint),
+              filled: true,
+              fillColor: AppTheme.surfaceAlt,
+              counterText: '',
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: BorderSide(color: AppTheme.hairline),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(11),
+                borderSide: BorderSide(color: AppTheme.primary, width: 1.4),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 class _CodeBlock extends StatelessWidget {
   final String code;
   final String lang;

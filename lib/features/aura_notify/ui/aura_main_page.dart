@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../shared/theme.dart';
@@ -23,6 +25,7 @@ class AuraMainPage extends StatefulWidget {
 class _AuraMainPageState extends State<AuraMainPage> {
   int _tab = 0;
   bool _refreshing = false;
+  Timer? _relativeTimeTimer;
   final ValueNotifier<int> _dataVersion = ValueNotifier<int>(0);
 
   @override
@@ -32,18 +35,29 @@ class _AuraMainPageState extends State<AuraMainPage> {
     if (widget.store.lastSyncedAt == null) {
       widget.store.refresh(silent: true);
     }
+    // 「刚刚 / N 分钟前」会随时间失真，定时重算一次相对文案。
+    _relativeTimeTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted && widget.store.lastSyncedAt != null) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _relativeTimeTimer?.cancel();
     widget.store.removeListener(_onStoreChanged);
     _dataVersion.dispose();
     super.dispose();
   }
 
   void _onStoreChanged() {
-    if (_dataVersion.value != widget.store.dataVersion) {
-      _dataVersion.value = widget.store.dataVersion;
+    final version = widget.store.dataVersion;
+    if (_dataVersion.value != version) {
+      _dataVersion.value = version;
+      // 启停任务、手动触发、清理日志等操作都会递增版本号，
+      // 顺手刷新概览缓存，让「运行中任务」「最近执行」与操作结果保持一致。
+      if (widget.store.loggedIn) {
+        widget.store.refresh(silent: true);
+      }
     }
   }
 

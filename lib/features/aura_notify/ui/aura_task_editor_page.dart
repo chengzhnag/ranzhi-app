@@ -184,6 +184,10 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
 
   @override
   Widget build(BuildContext context) {
+    final activeChannelIds =
+        widget.channels.where((c) => c.isActive).map((c) => c.id).toList();
+    final allActiveSelected = activeChannelIds.isNotEmpty &&
+        activeChannelIds.every(_channelIds.contains);
     return RzScaffold(
       title: widget.task == null ? '新建通知任务' : '编辑通知任务',
       eyebrow: 'TASK EDITOR',
@@ -261,6 +265,8 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                             child: SizedBox(
                               height: 38,
                               child: TextField(
+                                key: const ValueKey<String>(
+                                    'aura_time_manual_input'),
                                 controller: _timeCtrl,
                                 keyboardType: TextInputType.datetime,
                                 style: TextStyle(
@@ -328,75 +334,16 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                         maxLength: 120,
                       ),
                       const SizedBox(height: 12),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '通知内容 *（支持 Markdown）',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: AppTheme.muted,
-                              ),
-                            ),
-                          ),
-                          AuraChoiceChip(
-                            label: '编辑',
-                            selected: !_previewContent,
-                            onSelected: (_) =>
-                                setState(() => _previewContent = false),
-                          ),
-                          const SizedBox(width: 6),
-                          AuraChoiceChip(
-                            label: '预览',
-                            selected: _previewContent,
-                            onSelected: (_) =>
-                                setState(() => _previewContent = true),
-                          ),
-                        ],
+                      AuraMarkdownEditor(
+                        controller: _contentCtrl,
+                        label: '通知内容 *（支持 Markdown）',
+                        hint: '要推送的具体内容',
+                        preview: _previewContent,
+                        onPreviewChanged: (v) =>
+                            setState(() => _previewContent = v),
+                        minLines: 3,
+                        maxLines: 8,
                       ),
-                      const SizedBox(height: 8),
-                      if (_previewContent)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                          decoration: BoxDecoration(
-                            color: AppTheme.surfaceAlt,
-                            borderRadius: BorderRadius.circular(11),
-                            border: Border.all(color: AppTheme.hairline),
-                          ),
-                          child: AuraMarkdownView(data: _contentCtrl.text),
-                        )
-                      else
-                        TextField(
-                          key: const ValueKey<String>(
-                              'aura_field_通知内容 *（支持 Markdown）'),
-                          controller: _contentCtrl,
-                          minLines: 3,
-                          maxLines: 8,
-                          style: TextStyle(
-                              fontSize: 13.5, color: AppTheme.ink, height: 1.5),
-                          decoration: InputDecoration(
-                            hintText: '要推送的具体内容',
-                            hintStyle: TextStyle(
-                                fontSize: 12.5, color: AppTheme.faint),
-                            filled: true,
-                            fillColor: AppTheme.surfaceAlt,
-                            counterText: '',
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(11),
-                              borderSide: BorderSide(color: AppTheme.hairline),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(11),
-                              borderSide: BorderSide(
-                                  color: AppTheme.primary, width: 1.4),
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 ),
@@ -406,7 +353,30 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _sectionLabel('关联推送渠道 *（至少选 1 个）'),
+                      Row(
+                        children: [
+                          Expanded(child: _sectionLabel('关联推送渠道 *（至少选 1 个）')),
+                          if (activeChannelIds.isNotEmpty && !allActiveSelected)
+                            TextButton.icon(
+                              onPressed: () => setState(
+                                  () => _channelIds = activeChannelIds),
+                              icon: Icon(Icons.select_all_rounded,
+                                  size: 14, color: AppTheme.primary),
+                              label: Text(
+                                '全选启用',
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primary),
+                              ),
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 6),
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: 8),
                       if (widget.channels.isEmpty)
                         const Text(
@@ -427,13 +397,18 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                                 style: TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600,
-                                  color: AppTheme.ink,
+                                  color: channel.isActive
+                                      ? AppTheme.ink
+                                      : AppTheme.muted,
                                 ),
                               ),
                               subtitle: Text(
-                                channel.typeLabel,
+                                '${channel.typeLabel}${channel.isActive ? '' : ' · 已停用'}',
                                 style: TextStyle(
-                                    fontSize: 11, color: AppTheme.muted),
+                                    fontSize: 11,
+                                    color: channel.isActive
+                                        ? AppTheme.muted
+                                        : AppTheme.faint),
                               ),
                               onChanged: (on) {
                                 setState(() {
