@@ -61,7 +61,10 @@ class _AuraMainPageState extends State<AuraMainPage> {
     await widget.store.refresh();
     if (!mounted) return;
     setState(() => _refreshing = false);
-    _dataVersion.value = widget.store.dataVersion;
+    if (widget.store.lastError == null) {
+      // 头部刷新同步通知各 Tab 重拉自己的分页列表。
+      _dataVersion.value++;
+    }
     if (!widget.store.loggedIn) return;
     final error = widget.store.lastError;
     if (error != null) {
@@ -72,6 +75,17 @@ class _AuraMainPageState extends State<AuraMainPage> {
     } else {
       _toast('已是最新数据');
     }
+  }
+
+  /// 上次同步时间的相对展示：1 分钟内「刚刚」，否则显示具体时分秒。
+  static String _lastUpdatedText(DateTime? at) {
+    if (at == null) return '等待首次同步';
+    final diff = DateTime.now().difference(at).inMinutes;
+    if (diff < 1) return '上次更新 · 刚刚';
+    if (diff < 60) return '上次更新 · $diff 分钟前';
+    final h = at.hour.toString().padLeft(2, '0');
+    final m = at.minute.toString().padLeft(2, '0');
+    return '上次更新 · $h:$m';
   }
 
   static _AuraHeaderMeta _headerFor(int tab) {
@@ -154,6 +168,24 @@ class _AuraMainPageState extends State<AuraMainPage> {
                         minHeight: 2,
                       )
                     : Container(color: Colors.transparent),
+              ),
+              // 上次更新时间：常驻占位，避免刷新前后头部高度跳动。
+              SizedBox(
+                height: 22,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      _lastUpdatedText(widget.store.lastSyncedAt),
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: AppTheme.faint,
+                        fontFeatures: AppTheme.tabular,
+                      ),
+                    ),
+                  ),
+                ),
               ),
               Expanded(
                 child: IndexedStack(

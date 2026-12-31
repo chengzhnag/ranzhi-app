@@ -7,6 +7,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/aura_models.dart';
 import '../data/aura_store.dart';
+import 'aura_task_detail_page.dart';
 import 'aura_task_editor_page.dart';
 import 'aura_widgets.dart';
 
@@ -127,6 +128,18 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
         });
       }
     }
+  }
+
+  Future<void> _openDetail(AuraTask task) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => AuraTaskDetailPage(
+          store: widget.store,
+          task: task,
+        ),
+      ),
+    );
+    if (changed == true && mounted) _load(reset: true);
   }
 
   Future<void> _openEditor([AuraTask? task]) async {
@@ -320,6 +333,7 @@ class _AuraTasksTabState extends State<AuraTasksTab> {
                           busy: _busyIds.contains(task.id),
                           onToggle: () => _toggle(task),
                           onTrigger: () => _trigger(task),
+                          onOpenDetail: () => _openDetail(task),
                           onEdit: () => _openEditor(task),
                           onDelete: () => _delete(task),
                         ),
@@ -365,6 +379,7 @@ class _TaskCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onToggle;
   final VoidCallback onTrigger;
+  final VoidCallback onOpenDetail;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -374,6 +389,7 @@ class _TaskCard extends StatelessWidget {
     required this.busy,
     required this.onToggle,
     required this.onTrigger,
+    required this.onOpenDetail,
     required this.onEdit,
     required this.onDelete,
   }) : super(key: key);
@@ -388,19 +404,35 @@ class _TaskCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  task.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.ink,
+                child: InkWell(
+                  onTap: onOpenDetail,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Text(
+                    task.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.ink,
+                    ),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
               AuraStatusChip.task(task.status),
+              Tooltip(
+                message: '查看详情与成功率',
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: onOpenDetail,
+                  child: Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Icon(Icons.chevron_right_rounded,
+                        size: 18, color: AppTheme.muted),
+                  ),
+                ),
+              ),
               const SizedBox(width: 4),
               Switch(
                 value: task.isActive,

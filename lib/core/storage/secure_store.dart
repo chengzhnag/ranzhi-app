@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../features/aura_notify/data/aura_models.dart';
 import '../../features/sync/data/webdav_account.dart';
 import '../crypto/key_derivation.dart';
 import 'session.dart';
@@ -66,7 +67,8 @@ class SecureStore {
   // 全局可配置多个 WebDAV 服务器；模块（如密码库）选择其一并附加自己的同步目录。
   static const String _kWdavAccounts = 'wdav_accounts'; // JSON 列表
   static const String _kVaultBinding = 'vault_sync_binding'; // JSON 对象
-  static const String _kModuleWdavPrefix = 'module_wdav_account:'; // 各模块选中的 WebDAV 服务
+  static const String _kModuleWdavPrefix =
+      'module_wdav_account:'; // 各模块选中的 WebDAV 服务
   static const String _kSyncEtagPrefix = 'sync_last_etag:';
   static const String _kSyncTimePrefix = 'sync_last_time:';
 
@@ -506,12 +508,14 @@ class SecureStore {
   static const String _kMomentsToken = 'moments_cloud_token';
   static const String _kMomentsUser = 'moments_cloud_user';
 
-  static Future<String?> readMomentsDomain() => _storage.read(key: _kMomentsDomain);
+  static Future<String?> readMomentsDomain() =>
+      _storage.read(key: _kMomentsDomain);
 
   static Future<void> saveMomentsDomain(String domain) =>
       _storage.write(key: _kMomentsDomain, value: domain);
 
-  static Future<String?> readMomentsToken() => _storage.read(key: _kMomentsToken);
+  static Future<String?> readMomentsToken() =>
+      _storage.read(key: _kMomentsToken);
 
   static Future<void> saveMomentsToken(String token) =>
       _storage.write(key: _kMomentsToken, value: token);
@@ -549,8 +553,7 @@ class SecureStore {
   static Future<void> saveDidaToken(String token) =>
       _storage.write(key: _kDidaToken, value: token);
 
-  static Future<void> clearDidaAuth() =>
-      _storage.delete(key: _kDidaToken);
+  static Future<void> clearDidaAuth() => _storage.delete(key: _kDidaToken);
 
   // ---- 礼尚账本（harmony-ledger-workers 客户端）----
   // 服务地址与 JWT 会话都放系统保险箱；切换服务或退出登录时一起清。
@@ -610,15 +613,14 @@ class SecureStore {
   static const String _kAuraDomain = 'aura_notify_domain';
   static const String _kAuraToken = 'aura_notify_token';
   static const String _kAuraSession = 'aura_notify_session';
+  static const String _kAuraTemplates = 'aura_notify_templates';
 
-  static Future<String?> readAuraDomain() =>
-      _storage.read(key: _kAuraDomain);
+  static Future<String?> readAuraDomain() => _storage.read(key: _kAuraDomain);
 
   static Future<void> saveAuraDomain(String domain) =>
       _storage.write(key: _kAuraDomain, value: domain);
 
-  static Future<String?> readAuraToken() =>
-      _storage.read(key: _kAuraToken);
+  static Future<String?> readAuraToken() => _storage.read(key: _kAuraToken);
 
   static Future<void> saveAuraToken(String token) =>
       _storage.write(key: _kAuraToken, value: token);
@@ -644,6 +646,32 @@ class SecureStore {
   static Future<void> clearAuraConfig() async {
     await clearAuraAuth();
     await _storage.delete(key: _kAuraDomain);
+  }
+
+  /// 读取快速通知模板；返回 null 表示首次使用（尚未初始化）。
+  /// 模板不属于登录凭据，换服务或退出登录时都会保留。
+  static Future<List<AuraNoticeTemplate>?> readAuraTemplates() async {
+    final raw = await _storage.read(key: _kAuraTemplates);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded
+            .whereType<Map>()
+            .map((e) =>
+                AuraNoticeTemplate.fromJson(Map<String, dynamic>.from(e)))
+            .toList();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Future<void> saveAuraTemplates(
+      List<AuraNoticeTemplate> templates) async {
+    await _storage.write(
+      key: _kAuraTemplates,
+      value: jsonEncode(templates.map((t) => t.toJson()).toList()),
+    );
   }
 
   /// 生成安全随机字节（Random.secure 来自系统熵源，不可预测）。

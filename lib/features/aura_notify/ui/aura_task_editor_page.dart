@@ -6,6 +6,8 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/aura_models.dart';
 import '../data/aura_store.dart';
+import 'aura_markdown_view.dart';
+import 'aura_time_grid_picker.dart';
 import 'aura_widgets.dart';
 
 /// 新建 / 编辑通知任务：字段与后端 /api/tasks 一一对应。
@@ -42,6 +44,7 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
   List<String> _times = const <String>[];
   List<int> _channelIds = const <int>[];
   bool _saving = false;
+  bool _previewContent = false;
   String? _error;
 
   @override
@@ -246,27 +249,12 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                         ),
                       ],
                       const SizedBox(height: 14),
-                      _sectionLabel('执行时间点 *（可添加多个）'),
-                      const SizedBox(height: 8),
-                      if (_times.isNotEmpty)
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: _times.map((t) {
-                            return InputChip(
-                              label: Text(t,
-                                  style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppTheme.primary)),
-                              backgroundColor: AppTheme.primaryWash,
-                              deleteIconColor: AppTheme.primary,
-                              onDeleted: () => setState(() => _times =
-                                  _times.where((x) => x != t).toList()),
-                            );
-                          }).toList(),
-                        ),
-                      const SizedBox(height: 8),
+                      AuraTimeGridPicker(
+                        selected: _times.toSet(),
+                        onChanged: (v) =>
+                            setState(() => _times = v.toList()..sort()),
+                      ),
+                      const SizedBox(height: 10),
                       Row(
                         children: [
                           Expanded(
@@ -278,7 +266,7 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                                 style: TextStyle(
                                     fontSize: 13, color: AppTheme.ink),
                                 decoration: InputDecoration(
-                                  hintText: '如 09:00',
+                                  hintText: '手动输入精确时间，如 09:15',
                                   hintStyle: TextStyle(
                                       fontSize: 12, color: AppTheme.faint),
                                   filled: true,
@@ -308,27 +296,6 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                             onPressed: _addTime,
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        children: ['08:00', '09:00', '12:00', '18:00', '21:00']
-                            .map(
-                              (t) => ActionChip(
-                                label: Text(t,
-                                    style: TextStyle(
-                                        fontSize: 11, color: AppTheme.muted)),
-                                visualDensity: VisualDensity.compact,
-                                onPressed: () {
-                                  setState(() {
-                                    if (!_times.contains(t)) {
-                                      _times = [..._times, t];
-                                    }
-                                  });
-                                },
-                              ),
-                            )
-                            .toList(),
                       ),
                       const SizedBox(height: 14),
                       _sectionLabel('按哪些日期执行'),
@@ -361,13 +328,75 @@ class _AuraTaskEditorPageState extends State<AuraTaskEditorPage> {
                         maxLength: 120,
                       ),
                       const SizedBox(height: 12),
-                      AuraTextField(
-                        controller: _contentCtrl,
-                        label: '通知内容 *（支持 Markdown）',
-                        hint: '要推送的具体内容',
-                        minLines: 3,
-                        maxLines: 8,
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '通知内容 *（支持 Markdown）',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: AppTheme.muted,
+                              ),
+                            ),
+                          ),
+                          AuraChoiceChip(
+                            label: '编辑',
+                            selected: !_previewContent,
+                            onSelected: (_) =>
+                                setState(() => _previewContent = false),
+                          ),
+                          const SizedBox(width: 6),
+                          AuraChoiceChip(
+                            label: '预览',
+                            selected: _previewContent,
+                            onSelected: (_) =>
+                                setState(() => _previewContent = true),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 8),
+                      if (_previewContent)
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                          decoration: BoxDecoration(
+                            color: AppTheme.surfaceAlt,
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(color: AppTheme.hairline),
+                          ),
+                          child: AuraMarkdownView(data: _contentCtrl.text),
+                        )
+                      else
+                        TextField(
+                          key: const ValueKey<String>(
+                              'aura_field_通知内容 *（支持 Markdown）'),
+                          controller: _contentCtrl,
+                          minLines: 3,
+                          maxLines: 8,
+                          style: TextStyle(
+                              fontSize: 13.5, color: AppTheme.ink, height: 1.5),
+                          decoration: InputDecoration(
+                            hintText: '要推送的具体内容',
+                            hintStyle: TextStyle(
+                                fontSize: 12.5, color: AppTheme.faint),
+                            filled: true,
+                            fillColor: AppTheme.surfaceAlt,
+                            counterText: '',
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(11),
+                              borderSide: BorderSide(color: AppTheme.hairline),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(11),
+                              borderSide: BorderSide(
+                                  color: AppTheme.primary, width: 1.4),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),

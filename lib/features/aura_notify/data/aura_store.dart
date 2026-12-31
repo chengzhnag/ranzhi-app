@@ -26,6 +26,8 @@ class AuraStore extends ChangeNotifier {
   List<AuraChannel> _channels = const [];
   List<AuraTask> _recentTasks = const [];
   List<AuraLog> _recentLogs = const [];
+  List<AuraNoticeTemplate> _templates =
+      List<AuraNoticeTemplate>.from(AuraNoticeTemplate.builtins);
 
   DateTime? _lastSyncedAt;
   String? _lastError;
@@ -43,6 +45,7 @@ class AuraStore extends ChangeNotifier {
   List<AuraChannel> get channels => _channels;
   List<AuraTask> get recentTasks => _recentTasks;
   List<AuraLog> get recentLogs => _recentLogs;
+  List<AuraNoticeTemplate> get templates => _templates;
 
   DateTime? get lastSyncedAt => _lastSyncedAt;
   String? get lastError => _lastError;
@@ -76,9 +79,23 @@ class AuraStore extends ChangeNotifier {
       _session = null;
     }
     _loaded = true;
+    await _loadTemplates();
     notifyListeners();
     if (refreshRemote && loggedIn) {
       await refresh(silent: true);
+    }
+  }
+
+  Future<void> _loadTemplates() async {
+    try {
+      final saved = await SecureStore.readAuraTemplates();
+      if (saved == null) {
+        await SecureStore.saveAuraTemplates(_templates).catchError((_) {});
+      } else {
+        _templates = saved;
+      }
+    } catch (_) {
+      // 保险箱不可用时沿用内存中的内置模板。
     }
   }
 
@@ -459,6 +476,52 @@ class AuraStore extends ChangeNotifier {
     } finally {
       api.close();
     }
+  }
+
+  // ---- 快速通知模板（V2，仅存本机保险箱）----
+
+  Future<void> saveTemplate({
+    String? id,
+    required String name,
+    required String title,
+    required String content,
+    List<String> channels = const [],
+  }) async {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) {
+      throw const AuraApiException('请给模板起个名字');
+    }
+    final now = DateTime.now().millisecondsSinceEpoch.toString();
+    final template = AuraNoticeTemplate(
+      id: id ?? 'tpl_$now',
+      name: cleanName,
+      title: title.trim(),
+      content: content.trim(),
+      channels: List<String>.from(channels),
+      builtin: false,
+    );
+    final existingIndex = _templates.indexWhere((t) => t.id == template.id);
+    final next = List<AuraNoticeTemplate>.from(_templates);
+    if (existingIndex >= 0) {
+      next[existingIndex] = template;
+    } else {
+      next.insert(0, template);
+    }
+    _templates = next;
+    await SecureStore.saveAuraTemplates(_templates).catchError((_) {});
+    _bumpDataVersion();
+  }
+
+  Future<void> deleteTemplate(String id) async {
+    _templates = _templates.where((t) => t.id != id).toList();
+    await SecureStore.saveAuraTemplates(_templates).catchError((_) {});
+    _bumpDataVersion();
+  }
+
+  /// 单个任务的执行统计（V2 任务详情卡）：按该任务最近 50 条日志汇总。
+  Future<AuraTaskStats> loadTaskStats(int taskId) async {
+    final page = await loadLogs(taskId: taskId, page: 1, pageSize: 50);
+    return AuraTaskStats.fromLogs(page.items);
   }
 
   /// 数据变更统一入口：递增版本号并立即通知监听者，避免只刷新概览缓存

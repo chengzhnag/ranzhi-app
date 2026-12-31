@@ -12,7 +12,10 @@ import 'package:ranzhi_app/features/aura_notify/ui/aura_home_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_login_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_main_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_setup_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_markdown_view.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_task_detail_page.dart';
 import 'package:ranzhi_app/features/aura_notify/ui/aura_task_editor_page.dart';
+import 'package:ranzhi_app/features/aura_notify/ui/aura_time_grid_picker.dart';
 import 'package:ranzhi_app/features/toolbox_home/data/home_order_store.dart';
 import 'package:ranzhi_app/features/toolbox_home/ui/toolbox_home_page.dart';
 import 'package:ranzhi_app/shared/theme.dart';
@@ -38,6 +41,15 @@ void _setTestViewport(WidgetTester tester, {double height = 1200}) {
       .setMockMethodCallHandler(secureChannel, (call) async => null);
   addTearDown(() => tester.binding.defaultBinaryMessenger
       .setMockMethodCallHandler(secureChannel, null));
+}
+
+/// 富文本行内样式（粗体 / 行内代码 / 链接）不在 Text widget 中，
+/// 直接检查 RichText 的纯文本以验证 Markdown 解析结果。
+void _expectRichTextContains(WidgetTester tester, String needle) {
+  final matches = tester
+      .widgetList<RichText>(find.byType(RichText))
+      .where((w) => w.text.toPlainText().contains(needle));
+  expect(matches, isNotEmpty, reason: '应渲染包含「$needle」的富文本');
 }
 
 void _resetStore() {
@@ -753,6 +765,241 @@ void main() {
       await tester.tap(find.byTooltip('显示内容').last);
       await tester.pump();
       expect(find.byTooltip('隐藏内容'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('Aura Notify V2', () {
+    test('快速通知模板序列化与任务执行统计', () async {
+      _resetStore();
+      AuraStore.apiFactory = (_, __) => _FakeAuraApi();
+      expect(AuraNoticeTemplate.builtins.length, 3);
+
+      final tpl = AuraNoticeTemplate.builtins.first;
+      final restored = AuraNoticeTemplate.fromJson(tpl.toJson());
+      expect(restored.name, tpl.name);
+      expect(restored.builtin, isTrue);
+
+      final stats = AuraTaskStats.fromLogs(const [
+        AuraLog(id: 1, taskId: 1, channelId: 1, status: 'success'),
+        AuraLog(
+            id: 2,
+            taskId: 1,
+            channelId: 1,
+            status: 'failed',
+            errorMessage: 'bad token'),
+        AuraLog(id: 3, taskId: 1, channelId: 1, status: 'success'),
+      ]);
+      expect(stats.total, 3);
+      expect(stats.success, 2);
+      expect(stats.failed, 1);
+      expect(stats.successPercent, 67);
+      expect(stats.lastStatus, 'success');
+
+      final store = AuraStore.instance;
+      await store.refresh();
+      final taskStats = await store.loadTaskStats(11);
+      expect(taskStats.total, 1);
+      expect(taskStats.successPercent, 100);
+
+      final before = store.dataVersion;
+      await store.saveTemplate(
+        name: '磁盘告警',
+        title: '告警',
+        content: '**磁盘满**',
+        channels: const ['dingtalk'],
+      );
+      expect(store.templates.length, 4);
+      expect(store.dataVersion, before + 1);
+      final saved = store.templates.firstWhere((t) => t.name == '磁盘告警');
+      expect(saved.channels, ['dingtalk']);
+      await store.deleteTemplate(saved.id);
+      expect(store.templates.length, 3);
+    });
+
+    testWidgets('Markdown 渲染支持标题、粗体、列表、引用与代码块', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: const Scaffold(
+          body: SingleChildScrollView(
+            child: AuraMarkdownView(
+              data: '# 标题\n\n**加粗** 与 `代码`\n\n- 项目一\n- 项目二\n\n'
+                  '> 引用说明\n\n```dart\nprint(1);\n```\n\n'
+                  '[项目主页](https://example.com)',
+            ),
+          ),
+        ),
+      ));
+      expect(find.text('标题'), findsOneWidget);
+      _expectRichTextContains(tester, '加粗');
+      _expectRichTextContains(tester, '代码');
+      _expectRichTextContains(tester, '项目一');
+      _expectRichTextContains(tester, '引用说明');
+      expect(find.text('print(1);'), findsOneWidget);
+      _expectRichTextContains(tester, '项目主页');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('任务编辑器时间点网格多选与 Markdown 预览', (tester) async {
+      _setTestViewport(tester, height: 1500);
+      _resetStore();
+      final fake = _FakeAuraApi();
+      AuraStore.apiFactory = (_, __) => fake;
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraTaskEditorPage(
+          store: AuraStore.instance,
+          channels: fake.channels,
+        ),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AuraTimeGridPicker), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('aura_time_chip_09:00')),
+          findsOneWidget);
+      await tester.tap(find.text('10'));
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('aura_time_chip_10:00')),
+          findsOneWidget);
+
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_任务名称 *')), '网格时间提醒');
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_通知标题 *')), '提醒');
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_通知内容 *（支持 Markdown）')),
+          '**记得打卡**');
+      await tester.tap(find.text('预览'));
+      await tester.pump();
+      expect(find.byType(AuraMarkdownView), findsOneWidget);
+      _expectRichTextContains(tester, '记得打卡');
+      await tester.tap(find.text('编辑'));
+      await tester.pump();
+
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_任务名称 *')), '网格时间提醒');
+      await tester.tap(find.text('保存任务'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(fake.createdTask, isNotNull);
+      expect(jsonDecode(fake.createdTask!['frequency'] as String),
+          ['09:00', '10:00']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('快速通知模板可一键填入、Markdown 预览与保存', (tester) async {
+      _setTestViewport(tester, height: 1500);
+      _resetStore();
+      AuraStore.apiFactory = (_, __) => _FakeAuraApi();
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('模板'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('服务告警'), findsWidgets);
+      await tester.tap(find.text('服务告警').first);
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(
+          (tester
+                  .widget<TextField>(
+                      find.byKey(const ValueKey<String>('aura_field_通知标题')))
+                  .controller!)
+              .text,
+          '服务告警');
+      await tester.tap(find.text('预览'));
+      await tester.pump();
+      _expectRichTextContains(tester, '告警');
+      expect(find.byType(AuraMarkdownView), findsOneWidget);
+
+      await tester.tap(find.text('存为模板'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.enterText(
+          find.byKey(const ValueKey<String>('aura_field_模板名称')), '磁盘告警');
+      await tester.tap(find.text('保存'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(AuraStore.instance.templates.length, 4);
+      await tester.tap(find.text('模板'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('磁盘告警'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('任务详情卡展示成功率、执行计划与原文切换', (tester) async {
+      _setTestViewport(tester, height: 1500);
+      _resetStore();
+      AuraStore.apiFactory = (_, __) => _FakeAuraApi();
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('任务'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.byTooltip('查看详情与成功率'));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AuraTaskDetailPage), findsOneWidget);
+      expect(find.text('执行成功率'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+      expect(find.text('最近执行结果'), findsOneWidget);
+      expect(find.text('执行计划'), findsOneWidget);
+      expect(find.byType(AuraMarkdownView), findsOneWidget);
+      await tester.tap(find.text('查看原文'));
+      await tester.pump();
+      expect(find.byType(AuraMarkdownView), findsNothing);
+      await tester.tap(find.text('预览效果'));
+      await tester.pump();
+      expect(find.byType(AuraMarkdownView), findsOneWidget);
+      await tester.tap(find.text('立即触发'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('已手动触发「每日提醒」'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('头部显示上次更新时间且刷新保持同步', (tester) async {
+      _setTestViewport(tester);
+      _resetStore();
+      AuraStore.apiFactory = (_, __) => _FakeAuraApi();
+      await AuraStore.instance.refresh();
+      await tester.pumpWidget(MaterialApp(
+        theme: AppTheme.light,
+        home: AuraMainPage(store: AuraStore.instance),
+      ));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.textContaining('上次更新 ·'), findsOneWidget);
+      await tester.tap(find.byTooltip('刷新数据'));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.textContaining('上次更新 ·'), findsOneWidget);
+      expect(find.byType(SnackBar), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

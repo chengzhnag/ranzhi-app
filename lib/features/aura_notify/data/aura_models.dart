@@ -249,8 +249,7 @@ class AuraLog {
   }
 
   bool get isSuccess => status == 'success';
-  String get displayTitle =>
-      taskName.isNotEmpty ? taskName : '任务 #$taskId';
+  String get displayTitle => taskName.isNotEmpty ? taskName : '任务 #$taskId';
   String get displayChannel =>
       channelName.isNotEmpty ? channelName : '渠道 #$channelId';
 }
@@ -304,8 +303,7 @@ class AuraTriggerResult {
       results: list is List
           ? list
               .whereType<Map>()
-              .map((e) =>
-                  AuraSendResult.fromJson(Map<String, dynamic>.from(e)))
+              .map((e) => AuraSendResult.fromJson(Map<String, dynamic>.from(e)))
               .toList()
           : const <AuraSendResult>[],
     );
@@ -313,6 +311,118 @@ class AuraTriggerResult {
 
   String get summaryText => '成功 $success / 共 $total 个渠道'
       '${failed > 0 ? '，失败 $failed 个' : ''}';
+}
+
+/// 快速通知模板（V2）：标题、内容与可选渠道类型保存在本机保险箱，
+/// 让常用的告警 / 发布文案一键填充，不必每次重新输入。
+class AuraNoticeTemplate {
+  final String id;
+  final String name;
+  final String title;
+  final String content;
+  final List<String> channels;
+  final bool builtin;
+
+  const AuraNoticeTemplate({
+    required this.id,
+    required this.name,
+    required this.title,
+    required this.content,
+    this.channels = const [],
+    this.builtin = false,
+  });
+
+  /// 首次使用时的示例模板，可根据需要删除或改名。
+  static const List<AuraNoticeTemplate> builtins = <AuraNoticeTemplate>[
+    AuraNoticeTemplate(
+      id: 'builtin_alert',
+      name: '服务告警',
+      title: '服务告警',
+      content: '**告警**：服务出现异常，请尽快检查。\n\n- 时间：\n- 影响范围：',
+      builtin: true,
+    ),
+    AuraNoticeTemplate(
+      id: 'builtin_release',
+      name: '发布通知',
+      title: '版本发布',
+      content: '### 版本已发布\n\n- 版本号：\n- 更新内容：\n- 注意事项：',
+      builtin: true,
+    ),
+    AuraNoticeTemplate(
+      id: 'builtin_daily',
+      name: '每日提醒',
+      title: '每日提醒',
+      content: '该做今天的例行检查了，完成后记得打卡。',
+      builtin: true,
+    ),
+  ];
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'name': name,
+        'title': title,
+        'content': content,
+        'channels': channels,
+        'builtin': builtin,
+      };
+
+  factory AuraNoticeTemplate.fromJson(Map<String, dynamic> json) {
+    final rawChannels = json['channels'];
+    return AuraNoticeTemplate(
+      id: _toStr(json['id']),
+      name: _toStr(json['name']),
+      title: _toStr(json['title']),
+      content: _toStr(json['content']),
+      channels: rawChannels is List
+          ? rawChannels.map((e) => e.toString()).toList()
+          : const <String>[],
+      builtin: json['builtin'] == true,
+    );
+  }
+}
+
+/// 单个任务的执行统计（V2 任务详情卡）：基于该任务最近 N 条日志汇总。
+class AuraTaskStats {
+  final int total;
+  final int success;
+  final int failed;
+  final String lastStatus;
+  final String lastExecutedAt;
+  final String lastError;
+
+  const AuraTaskStats({
+    this.total = 0,
+    this.success = 0,
+    this.failed = 0,
+    this.lastStatus = '',
+    this.lastExecutedAt = '',
+    this.lastError = '',
+  });
+
+  double get successRate => total == 0 ? 0 : success / total;
+  int get successPercent => (successRate * 100).round();
+  bool get hasRecords => total > 0;
+
+  factory AuraTaskStats.fromLogs(List<AuraLog> logs) {
+    var success = 0;
+    var failed = 0;
+    for (final log in logs) {
+      if (log.isSuccess) {
+        success++;
+      } else {
+        failed++;
+      }
+    }
+    final latest = logs.isEmpty ? null : logs.first;
+    return AuraTaskStats(
+      total: logs.length,
+      success: success,
+      failed: failed,
+      lastStatus: latest?.status ?? '',
+      lastExecutedAt: latest?.executedAt ?? '',
+      lastError: latest?.errorMessage ?? '',
+    );
+  }
 }
 
 int _toInt(dynamic v) {
