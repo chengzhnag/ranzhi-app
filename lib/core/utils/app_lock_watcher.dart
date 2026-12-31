@@ -71,6 +71,21 @@ class VaultRouteObserver extends NavigatorObserver {
 /// 全局唯一的导航栈观察者（在 MaterialApp.navigatorObservers 中注册）。
 final VaultRouteObserver appRouteObserver = VaultRouteObserver();
 
+/// 系统文件选择器等「必须暂时离开 App 界面」的操作期间，暂停后台自动锁定。
+/// 例如导出 / 恢复 .rzbak 时系统会弹 SAF 保存界面，选目录和命名可能耗时较久，
+/// 不能因此被判定为「离开 App 超时」而锁库并跳回首页。
+class SystemPickerGuard {
+  static int _active = 0;
+
+  static bool get isActive => _active > 0;
+
+  static void enter() => _active++;
+
+  static void exit() {
+    if (_active > 0) _active--;
+  }
+}
+
 /// 后台自动锁定监听器：包在 App 最外层。
 ///
 /// 行为：App 切到后台时记下时间；回到前台时若超过设置的时间（默认 60 秒）
@@ -109,6 +124,12 @@ class _AppLockWatcherState extends State<AppLockWatcher>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
+      if (SystemPickerGuard.isActive) {
+        // 系统文件选择器在前台：不是用户离开 App，不启动自动锁定计时。
+        _backgroundAt = null;
+        _backgroundInVault = false;
+        return;
+      }
       final open = vaultDatabase.isOpen;
       _backgroundAt = open ? DateTime.now() : null;
       _backgroundInVault = open && appRouteObserver.isInVault;
@@ -125,7 +146,7 @@ class _AppLockWatcherState extends State<AppLockWatcher>
 
   Future<void> _maybeLock(DateTime backgroundAt,
       {required bool inVault}) async {
-    if (_checking || !vaultDatabase.isOpen) return;
+    if (_checking || SystemPickerGuard.isActive || !vaultDatabase.isOpen) return;
     _checking = true;
     try {
       final seconds = await SecureStore.readAutoLockSeconds();
