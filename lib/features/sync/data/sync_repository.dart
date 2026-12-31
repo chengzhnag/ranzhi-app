@@ -154,6 +154,10 @@ class SyncRepository {
             localModified.isAfter(lastSyncTime.add(const Duration(seconds: 1)))) {
           return await _doUpload(localFile, ifMatch: remoteEtag);
         }
+        // 改动前上传的旧版无盐 RZV1 文件，内容虽已是最新，但仍需升级成
+        // 带盐 RZS1，否则换机 / 重装后无法直接从 WebDAV 恢复。
+        final upgraded = await _upgradeLegacyRemote(remoteEtag);
+        if (upgraded != null) return upgraded;
         return SyncResult.ok('已是最新，无需同步', decision: SyncDecision.upToDate);
       }
 
@@ -319,10 +323,46 @@ class SyncRepository {
     await database.open(dbKey);
     await _state.saveState(config.remotePath, remoteEtag);
 
+    // 若云端仍是旧版无盐文件，顺手用本机盐升级，保证之后换机可恢复。
+    if (!envelope.hasSalt) {
+      final salt = await _state.readLocalSalt();
+      if (salt != null && salt.length == VaultCipher.saltLength) {
+        final payload = VaultCipher.wrapForSync(localBytes, salt);
+        final newEtag = await _client.upload(
+          config.remotePath,
+          payload,
+          ifMatch: remoteEtag,
+        );
+        await _state.saveState(config.remotePath, newEtag ?? 'unknown-etag');
+      }
+    }
+
     // 备份保留一份即可，删除上次留下的旧备份（本次已覆盖）。
     return SyncResult.ok(
       reEncryptForLocal ? '已从云端恢复（已用本机主密码重新加密）' : '已从云端恢复',
       decision: SyncDecision.download,
+    );
+  }
+
+  /// 检查远端文件是否为旧版无盐 RZV1；是则原样封入本机盐升级为 RZS1。
+  /// 密文内容一字不改，只补文件头，因此不改动本地数据，也不影响其它设备解密。
+  Future<SyncResult?> _upgradeLegacyRemote(String remoteEtag) async {
+    final remoteBytes = await _client.download(config.remotePath);
+    if (remoteBytes == null) return null;
+    final envelope = VaultCipher.unwrapSync(remoteBytes);
+    if (envelope == null || envelope.hasSalt) return null;
+    final salt = await _state.readLocalSalt();
+    if (salt == null || salt.length != VaultCipher.saltLength) return null;
+    final payload = VaultCipher.wrapForSync(envelope.vaultBytes, salt);
+    final newEtag = await _client.upload(
+      config.remotePath,
+      payload,
+      ifMatch: remoteEtag,
+    );
+    await _state.saveState(config.remotePath, newEtag ?? 'unknown-etag');
+    return SyncResult.ok(
+      '已将云端备份升级为可跨设备恢复格式',
+      decision: SyncDecision.upload,
     );
   }
 

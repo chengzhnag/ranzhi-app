@@ -307,7 +307,73 @@ void main() {
     expect(result.success, isTrue);
     expect(result.decision, SyncDecision.download);
     expect(db.entries.map((e) => e.title).toList(), ['旧版记录']);
+    // 下载恢复后顺手把云端旧文件升级为带盐格式。
+    final after = VaultCipher.unwrapSync(client.files[_remotePath]!);
+    expect(after, isNotNull);
+    expect(after!.hasSalt, isTrue);
     await db.close();
+  });
+
+  test('旧版已同步过的文件再次同步会自动升级为带盐格式，而非提示已是最新', () async {
+    final saltA = _salt(3);
+    final keyA = _deriveKey(_masterPassword, saltA);
+    final dbA = await _newDevice('legacy-upgrade');
+    await dbA.open(keyA);
+    await dbA.save([_entry('微信'), _entry('银行卡')]);
+
+    // 模拟方案 A 之前上传的旧版无盐 RZV1 文件，且 ETag 与本地基线一致。
+    final client = _FakeWebDavClient();
+    client.files[_remotePath] = Uint8List.fromList(
+      await File(await dbA.dbFilePath).readAsBytes(),
+    );
+    client.etags[_remotePath] = 'legacy-etag';
+    final stateA = _MemorySyncStateStore()
+      ..salt = saltA
+      ..etags[_remotePath] = 'legacy-etag'
+      ..times[_remotePath] = DateTime.now().add(const Duration(seconds: 20));
+
+    final repoA = _makeRepo(dbA, client, stateA);
+    final first = await repoA.sync(
+      dbKey: keyA,
+      masterPassword: _masterPassword,
+      resolveConflict: _neverConflict,
+    );
+    expect(first.success, isTrue);
+    expect(first.message, contains('升级'));
+    final upgraded = VaultCipher.unwrapSync(client.files[_remotePath]!);
+    expect(upgraded, isNotNull);
+    expect(upgraded!.hasSalt, isTrue);
+    expect(upgraded.salt, saltA);
+    expect(upgraded.vaultBytes.toList(), client.files[_remotePath]!.skip(20).toList());
+    expect(client.etags[_remotePath], isNot('legacy-etag'));
+
+    // 第二次同步不再需要升级，回到「已是最新」。
+    final second = await repoA.sync(
+      dbKey: keyA,
+      masterPassword: _masterPassword,
+      resolveConflict: _neverConflict,
+    );
+    expect(second.decision, SyncDecision.upToDate);
+    expect(second.message, contains('已是最新'));
+    repoA.close();
+
+    // 换机后仅凭原主密码即可从云端恢复这两条记录。
+    final saltB = _salt(77);
+    final keyB = _deriveKey(_masterPassword, saltB);
+    final dbB = await _newDevice('restored');
+    await dbB.open(keyB);
+    final repoB = _makeRepo(dbB, client, _MemorySyncStateStore()..salt = saltB);
+    final restore = await repoB.sync(
+      dbKey: keyB,
+      masterPassword: _masterPassword,
+      resolveConflict: _neverConflict,
+    );
+    repoB.close();
+    expect(restore.success, isTrue);
+    expect(restore.decision, SyncDecision.download);
+    expect(dbB.entries.map((e) => e.title).toList(), ['微信', '银行卡']);
+    await dbA.close();
+    await dbB.close();
   });
 
   test('无主密码（指纹解锁）遇到跨设备云端文件时给出明确提示', () async {
