@@ -8,6 +8,7 @@ import '../data/dida_diary_store.dart';
 import 'dida_diary_markdown.dart';
 import 'dida_diary_polish_sheet.dart';
 import 'dida_diary_widgets.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 日记编辑页：新建与编辑复用同一页。
 /// 保存或删除成功后返回 true，列表页据此刷新。
@@ -159,7 +160,7 @@ class _DidaDiaryEditorPageState extends State<DidaDiaryEditorPage> {
   Future<void> _confirmDelete() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (_) => RzDialog(
         title: Text(
           '删除这篇日记？',
           style: TextStyle(

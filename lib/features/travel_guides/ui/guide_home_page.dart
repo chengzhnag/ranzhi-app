@@ -8,6 +8,7 @@ import 'guide_detail_page.dart';
 import 'guide_paste_page.dart';
 import 'guide_rename_dialog.dart';
 import 'guide_sync_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 行迹攻略 首页：攻略列表 + 新建入口 + 云备份入口。
 class GuideHomePage extends StatefulWidget {
@@ -79,7 +80,7 @@ class _GuideHomePageState extends State<GuideHomePage> {
   Future<void> _deleteGuide(TravelGuide guide) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除这份攻略？'),
         content: Text(
           '「${guide.title}」和其中的 ${guide.sections.length} 节会被删除，删除后无法恢复；已经备份到云端的文件不会自动删除。',

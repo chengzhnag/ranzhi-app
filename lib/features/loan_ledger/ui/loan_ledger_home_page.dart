@@ -8,6 +8,7 @@ import 'loan_person_page.dart';
 import 'loan_record_editor_page.dart';
 import 'loan_sync_page.dart';
 import 'loan_widgets.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 借还账本首页：顶部三张汇总卡 + 按人列表 + 云端备份入口。
 class LoanLedgerHomePage extends StatefulWidget {
@@ -53,7 +54,7 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialog) => AlertDialog(
+        builder: (ctx, setDialog) => RzDialog(
           title: Text(
             '新增借钱的人',
             style: TextStyle(
@@ -187,19 +188,6 @@ class _LoanLedgerHomePageState extends State<LoanLedgerHomePage> {
               RzSectionTitle(
                 title: '按人查看',
                 subtitle: '${people.length} 位往来人',
-              ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: _openSync,
-                icon: Icon(
-                  Icons.cloud_outlined,
-                  size: 14,
-                  color: AppTheme.primary,
-                ),
-                label: Text(
-                  '云端备份',
-                  style: TextStyle(fontSize: 11.5, color: AppTheme.primary),
-                ),
               ),
             ],
           ),

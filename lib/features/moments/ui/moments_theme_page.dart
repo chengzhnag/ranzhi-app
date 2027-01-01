@@ -13,6 +13,7 @@ import 'moments_reminder_page.dart';
 import 'moments_theme_editor_page.dart';
 import 'moments_viewer_page.dart';
 import 'moments_widgets.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 主题时间轴：按日期倒序展示这个主题的所有记录。
 /// 支持 1 / 2 / 3 列动态切换（默认 2 列，页头按钮循环切换并记住选择）；
@@ -227,7 +228,7 @@ class _MomentsThemePageState extends State<MomentsThemePage> {
   Future<void> _confirmDeleteTheme(MomentTheme theme, int count) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除主题？'),
         content: Text(
           '「${theme.name}」和其中的 $count 条记录会移入回收站，30 天内可以在回收站恢复；已经备份到云端的文件不会自动删除。',

@@ -9,6 +9,7 @@ import '../data/file_share_models.dart';
 import '../data/file_share_native.dart';
 import 'file_share_widgets.dart';
 import 'qr_code_view.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 传递中页：品牌渐变主卡集中展示二维码与访问地址（扫码 / 复制），
 /// 下方是轻量提示与文件清单；前台服务会在息屏 / 切后台时继续提供下载。
@@ -75,7 +76,7 @@ class _FileShareTransferPageState extends State<FileShareTransferPage> {
   Future<bool> _confirmStop() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('停止传递并返回？'),
         content: const Text('停止后文件服务立即关闭，附近设备将无法继续访问和下载。'),
         actions: [

@@ -7,6 +7,7 @@ import '../data/dida_diary_models.dart';
 import '../data/dida_diary_store.dart';
 import 'dida_diary_markdown.dart';
 import 'dida_diary_widgets.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 预览抽屉返回值：点击「编辑时光」进入编辑页，删除成功则刷新列表。
 const String didaPreviewEdit = 'edit';
@@ -248,7 +249,7 @@ class _DidaDiaryPreviewSheetState extends State<_DidaDiaryPreviewSheet> {
   Future<void> _confirmDelete() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (_) => RzDialog(
         title: Text(
           '抹除这段时光？',
           style: TextStyle(

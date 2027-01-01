@@ -9,6 +9,7 @@ import '../data/guide_store.dart';
 import '../data/guide_text_exploder.dart';
 import 'guide_detail_page.dart';
 import 'guide_section_sheet.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 粘贴拆分页：整段粘贴攻略原文后「爆炸」成一小块一小块，
 /// 点选或左右滑过选中想去的一段，拆成一节（地点名称 + 描述）。
@@ -353,7 +354,7 @@ class _GuidePastePageState extends State<GuidePastePage> {
     }
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('离开这次拆节？'),
         content: Text(content),
         actions: [
@@ -375,7 +376,7 @@ class _GuidePastePageState extends State<GuidePastePage> {
   Future<bool> _confirmDiscardRemaining(int remainingChars) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('还有未拆出的文字'),
         content: Text(
           '原文里还有 $remainingChars 个字没有拆出，保存后这些文字不会保留。要继续保存吗？',

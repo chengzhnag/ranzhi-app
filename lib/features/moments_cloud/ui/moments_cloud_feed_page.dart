@@ -10,6 +10,7 @@ import 'moments_cloud_fullscreen.dart';
 import 'moments_cloud_settings_page.dart';
 import 'moments_cloud_video_page.dart';
 import 'moments_cloud_widgets.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 记录流：分页浏览、点赞、评论、发布入口。
 class MomentsCloudFeedPage extends StatefulWidget {
@@ -290,7 +291,7 @@ class _MomentsCloudFeedPageState extends State<MomentsCloudFeedPage> {
   Future<void> _confirmDelete(MomentRecord record) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (_) => RzDialog(
         title: Text(
           '删除这条瞬间？',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppTheme.ink),

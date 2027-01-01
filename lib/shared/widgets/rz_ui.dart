@@ -139,7 +139,7 @@ class RzScaffold extends StatelessWidget {
 }
 
 /// 紧凑页头：可选小眉标 + 20 号粗标题 + 说明 + 右侧动作。
-/// 返回键做成 36 的圆形浅底按钮，标题不居中、不画规则线。
+/// 返回键视觉为 38 的圆形浅底按钮、触控热区 44，标题不居中、不画规则线。
 class RzHeader extends StatelessWidget {
   final String title;
   final String? eyebrow;
@@ -254,22 +254,30 @@ class RzHeaderButton extends StatelessWidget {
     final enabled = onTap != null;
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: AppTheme.surface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: AppTheme.hairline),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: 38,
-            height: 38,
-            child: Icon(
-              icon,
-              size: 19,
-              color: color ?? (enabled ? AppTheme.ink : AppTheme.faint),
+      // 视觉保持 38 的紧凑圆形，触控热区扩到 44×44（Apple HIG 最小尺寸）。
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          width: 44,
+          height: 44,
+          child: Center(
+            child: Material(
+              color: AppTheme.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: AppTheme.hairline),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                width: 38,
+                height: 38,
+                child: Icon(
+                  icon,
+                  size: 19,
+                  color: color ?? (enabled ? AppTheme.ink : AppTheme.faint),
+                ),
+              ),
             ),
           ),
         ),
@@ -1073,4 +1081,61 @@ class RzEmptyState extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 全 App 统一弹窗：收紧 Flutter 3.0 AlertDialog 默认的 24px 内边距与
+/// buttonPadding 造成的底部大块空白，参数与 AlertDialog 保持一致可直接替换。
+class RzDialog extends AlertDialog {
+  const RzDialog({
+    Key? key,
+    Widget? title,
+    EdgeInsetsGeometry? titlePadding,
+    TextStyle? titleTextStyle,
+    Widget? content,
+    EdgeInsetsGeometry? contentPadding,
+    TextStyle? contentTextStyle,
+    List<Widget>? actions,
+    EdgeInsetsGeometry? actionsPadding,
+    MainAxisAlignment? actionsAlignment,
+    OverflowBarAlignment? actionsOverflowAlignment,
+    VerticalDirection? actionsOverflowDirection,
+    double? actionsOverflowButtonSpacing,
+    EdgeInsetsGeometry? buttonPadding,
+    Color? backgroundColor,
+    double? elevation,
+    String? semanticLabel,
+    EdgeInsets? insetPadding,
+    Clip? clipBehavior,
+    ShapeBorder? shape,
+    AlignmentGeometry? alignment,
+    bool? scrollable,
+  }) : super(
+          key: key,
+          title: title,
+          titlePadding: titlePadding ?? const EdgeInsets.fromLTRB(20, 16, 20, 8),
+          titleTextStyle: titleTextStyle,
+          content: content,
+          contentPadding:
+              contentPadding ?? const EdgeInsets.fromLTRB(20, 0, 20, 14),
+          contentTextStyle: contentTextStyle,
+          actions: actions,
+          actionsPadding:
+              actionsPadding ?? const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          actionsAlignment: actionsAlignment,
+          actionsOverflowAlignment: actionsOverflowAlignment,
+          actionsOverflowDirection: actionsOverflowDirection,
+          actionsOverflowButtonSpacing: actionsOverflowButtonSpacing,
+          // 仅保留水平间距，避免默认 8px 上下 padding 把弹窗底部撑空。
+          buttonPadding:
+              buttonPadding ?? const EdgeInsets.symmetric(horizontal: 4),
+          backgroundColor: backgroundColor,
+          elevation: elevation,
+          semanticLabel: semanticLabel,
+          insetPadding: insetPadding ??
+              const EdgeInsets.symmetric(horizontal: 40, vertical: 24),
+          clipBehavior: clipBehavior ?? Clip.none,
+          shape: shape,
+          alignment: alignment,
+          scrollable: scrollable ?? false,
+        );
 }

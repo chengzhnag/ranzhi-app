@@ -7,6 +7,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/app_update_service.dart';
 import 'app_update_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 启动时自动检查更新：
 /// App 每次启动后静默请求 GitHub 最新 Release，有比当前更新的版本就弹窗展示
@@ -68,7 +69,7 @@ class AppUpdateDialog extends StatelessWidget {
     final date = release.publishedAt.length >= 10
         ? release.publishedAt.substring(0, 10)
         : release.publishedAt;
-    return AlertDialog(
+    return RzDialog(
       // 弹窗整体收窄、左右留白更多，视觉上更聚焦，不占满整屏宽度。
       insetPadding: const EdgeInsets.symmetric(horizontal: 36, vertical: 24),
       titlePadding: const EdgeInsets.fromLTRB(16, 15, 16, 0),

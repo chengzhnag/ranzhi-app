@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/guide_models.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 编辑一节「地点 + 描述」：新增、修改、粘贴拆节时都用这一页。
 class GuideSectionEditorPage extends StatefulWidget {
@@ -77,7 +78,7 @@ class _GuideSectionEditorPageState extends State<GuideSectionEditorPage> {
   Future<void> _delete() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除这一节？'),
         content: Text(
           '「${_nameCtrl.text.trim().isEmpty ? '未命名地点' : _nameCtrl.text.trim()}」会从攻略里移除，删除后可在提示条里撤销。',

@@ -11,6 +11,7 @@ import '../data/cast_models.dart';
 import '../data/cast_native.dart';
 import '../data/cast_store.dart';
 import '../data/cast_webdav.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 从 WebDAV 下载广告到内部广告库：列出云端目录里的视频，勾选下载到手机，
 /// 下载后进入「广告库」，再到「选择广告」里勾选使用。
@@ -266,7 +267,7 @@ class _CastWebDavPageState extends State<CastWebDavPage> {
   Future<void> _deleteLocal(CastLibraryItem item) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('从广告库移除？'),
         content: Text(
           '会从广告库移除「${item.title}」并删除手机里下载的副本，同时取消它在广告列表里的勾选。',

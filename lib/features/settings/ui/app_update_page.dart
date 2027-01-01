@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/app_update_service.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 外层设置 · App 更新：检查 GitHub 最新发布，展示更新点，并可下载安装覆盖更新。
 class AppUpdatePage extends StatefulWidget {
@@ -161,7 +162,7 @@ class _AppUpdatePageState extends State<AppUpdatePage> {
       if (e.code == 'NEED_INSTALL_PERMISSION') {
         final go = await showDialog<bool>(
           context: context,
-          builder: (ctx) => AlertDialog(
+          builder: (ctx) => RzDialog(
             title: const Text('需要安装权限'),
             content: const Text(
               '请在接下来打开的系统设置里允许「然之」安装未知应用，返回后点击「继续安装」即可。',

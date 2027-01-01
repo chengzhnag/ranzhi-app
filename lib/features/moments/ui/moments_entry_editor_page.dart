@@ -9,6 +9,7 @@ import '../data/moments_native.dart';
 import '../data/moments_store.dart';
 import '../data/moments_sync.dart';
 import 'moments_widgets.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 编辑中的一张照片：已有照片只有 photoId，新加的照片只有临时文件 path。
 class _DraftPhoto {
@@ -152,7 +153,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
   Future<bool> _confirmDiscard() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: Text(_isEdit ? '放弃修改？' : '放弃这条记录？'),
         content: Text(_isEdit ? '刚才的修改（包括旋转、调整顺序等）还没有保存。' : '刚才拍的照片和填写的内容都不会保存。'),
         actions: [
@@ -471,7 +472,7 @@ class _MomentsEntryEditorPageState extends State<MomentsEntryEditorPage> {
     if (_busy) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除这条记录？'),
         content: const Text('记录会移入回收站，30 天内可以在时光记首页的「回收站」恢复。'),
         actions: [

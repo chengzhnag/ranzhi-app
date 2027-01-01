@@ -139,10 +139,13 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
             onTap: _generating ? null : () => _pickImages(replace: true),
           ),
       ],
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      body: Column(
         children: [
-          _buildStepHint(),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              children: [
+                _buildStepHint(),
           const SizedBox(height: 14),
           _buildPickerCard(),
           const SizedBox(height: 16),
@@ -157,12 +160,22 @@ class _PhotoCollageHomePageState extends State<PhotoCollageHomePage> {
           _buildSection('实时预览', _images.isEmpty ? '0 张' : '已选 ${_images.length} 张'),
           const SizedBox(height: 10),
           _buildPreview(),
-          const SizedBox(height: 18),
-          _buildGenerateButton(),
-          const SizedBox(height: 10),
-          const RzInfoNote(
-            tone: RzNoteTone.neutral,
-            text: '图片只在你的手机本地拼接，不上传云端；形状模板在图片不足时会循环铺满。',
+                const SizedBox(height: 18),
+                const RzInfoNote(
+                  tone: RzNoteTone.neutral,
+                  text: '图片只在你的手机本地拼接，不上传云端；形状模板在图片不足时会循环铺满。',
+                ),
+              ],
+            ),
+          ),
+          // 生成主按钮固定底部，调样式和预览时随时可生成，无需滚到底。
+          Container(
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              border: Border(top: BorderSide(color: AppTheme.hairline)),
+            ),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: _buildGenerateButton(),
           ),
         ],
       ),

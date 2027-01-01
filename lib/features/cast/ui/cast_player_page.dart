@@ -8,6 +8,7 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../data/cast_models.dart';
 import '../data/cast_native.dart';
 import '../data/cast_store.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 投屏播放页：按规则把待播视频推给电视，每隔设定时间切到广告，
 /// 广告播完回到原视频刚才的位置继续；支持暂停 / 跳过广告 / 下一视频 / 息屏播放。
@@ -603,7 +604,7 @@ class _CastPlayerPageState extends State<CastPlayerPage> {
   Future<bool?> _confirmStop() {
     return showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('停止投屏？'),
         content: const Text('电视会停止播放，本次投屏结束。'),
         actions: [

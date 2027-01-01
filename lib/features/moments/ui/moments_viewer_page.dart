@@ -7,6 +7,7 @@ import '../../../shared/theme.dart';
 import '../data/moment_models.dart';
 import '../data/moments_store.dart';
 import 'moments_entry_editor_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 看图时的一页：某条记录的某一张照片（一条记录可以有多张）。
 class _ViewerItem {
@@ -181,7 +182,7 @@ class _MomentsViewerPageState extends State<MomentsViewerPage> {
     final entry = item.entry;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除这张照片？'),
         content: Text(
           '只删除当前这张，这条记录其余 ${entry.photoCount - 1} 张照片和备注会保留。删除后无法恢复。',
@@ -225,7 +226,7 @@ class _MomentsViewerPageState extends State<MomentsViewerPage> {
   Future<void> _deleteWholeEntry(MomentEntry entry) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除这条记录？'),
         content: Text(
           entry.photoCount > 1

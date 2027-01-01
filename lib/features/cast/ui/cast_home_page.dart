@@ -8,6 +8,7 @@ import '../data/cast_store.dart';
 import 'cast_ad_picker_page.dart';
 import 'cast_device_page.dart';
 import 'cast_player_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 投屏排播首页：设备选择 + 待播视频 + 广告列表 + 播放规则 + 开始投屏。
 class CastHomePage extends StatefulWidget {
@@ -119,7 +120,7 @@ class _CastHomePageState extends State<CastHomePage> {
     final picked = await showDialog<int>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
+        return RzDialog(
           title: const Text('插播间隔'),
           content: SingleChildScrollView(
             child: Column(

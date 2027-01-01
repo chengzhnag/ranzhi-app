@@ -14,6 +14,7 @@ import '../../../shared/widgets/password_strength_bar.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../data/vault_repository.dart';
 import 'vault_list_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 解锁页：首次进入 = 设置主密码；之后进入 = 主密码或指纹/面容解锁。
 /// 打开 App 先到工具箱首页，只有点「密码库」时才进入本页做身份验证。
@@ -184,7 +185,7 @@ class _UnlockPageState extends State<UnlockPage> {
   Future<void> _offerEnableBiometric(String dbKey) async {
     final enable = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('开启指纹 / 面容解锁？'),
         content: const Text(
           '开启后，进入密码库时可用指纹或面容解锁，也可随时输入主密码。',

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../shared/theme.dart';
 import '../data/score_models.dart';
 import '../data/score_store.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 对局存档页：历史对局列表 + 详情。
 class ScoreArchivePage extends StatefulWidget {
@@ -58,7 +59,7 @@ class _ScoreArchivePageState extends State<ScoreArchivePage> {
               onPressed: () async {
                 final ok = await showDialog<bool>(
                   context: context,
-                  builder: (ctx) => AlertDialog(
+                  builder: (ctx) => RzDialog(
                     title: const Text('清空全部存档？'),
                     content: const Text('此操作不可恢复。'),
                     actions: [
@@ -121,7 +122,7 @@ class _ScoreArchivePageState extends State<ScoreArchivePage> {
                   confirmDismiss: (_) async {
                     final ok = await showDialog<bool>(
                       context: context,
-                      builder: (ctx) => AlertDialog(
+                      builder: (ctx) => RzDialog(
                         title: const Text('删除这条存档？'),
                         content: const Text('删除后无法恢复。'),
                         actions: [
