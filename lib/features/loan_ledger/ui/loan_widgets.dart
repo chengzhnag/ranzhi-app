@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../shared/theme.dart';
 import '../../moments/data/moments_native.dart';
 import '../data/loan_models.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 借还账本通用组件：保持与 App 其它模块同一套视觉语言。
 
@@ -543,7 +544,7 @@ Future<bool> showLoanConfirm(
 }) async {
   final ok = await showDialog<bool>(
     context: context,
-    builder: (_) => AlertDialog(
+    builder: (_) => RzDialog(
       title: Text(
         title,
         style: TextStyle(

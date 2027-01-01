@@ -293,10 +293,10 @@ class _MomentsComparePageState extends State<MomentsComparePage> {
                                   ],
                                 ),
                                 alignment: Alignment.center,
-                                child: const Icon(
+                                child: Icon(
                                   Icons.code_rounded,
                                   size: 18,
-                                  color: Color(0xFF0F766E),
+                                  color: AppTheme.primary,
                                 ),
                               ),
                             ),

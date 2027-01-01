@@ -6,6 +6,7 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
 import 'generator_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 条目详情 / 编辑页：新增或修改一条密码记录。
 class EntryEditorPage extends StatefulWidget {
@@ -49,7 +50,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
   Future<bool> _confirmDiscard() async {
     final discard = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('放弃修改？'),
         content: const Text('当前填写的内容还没有保存，返回后将丢失。'),
         actions: [
@@ -155,7 +156,7 @@ class _EntryEditorPageState extends State<EntryEditorPage> {
     if (id == null) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除记录'),
         content: Text('确定删除「${widget.entry!.title}」吗？'),
         actions: [

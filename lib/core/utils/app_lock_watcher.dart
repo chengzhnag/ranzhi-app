@@ -28,6 +28,9 @@ class VaultRouteObserver extends NavigatorObserver {
   /// 当前导航栈中是否还有密码库模块的页面。
   bool get isInVault => _routes.any(_isVaultRoute);
 
+  /// 当前导航栈深度，便于常驻首页判断「从子页面返回到根」。
+  int get routeCount => _routes.length;
+
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     // 切换主题会以新 key 重建 MaterialApp/Navigator，从首页重新压栈，先清空旧记录。

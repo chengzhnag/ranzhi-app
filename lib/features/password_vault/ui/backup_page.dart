@@ -9,6 +9,7 @@ import '../../../core/utils/app_lock_watcher.dart';
 import '../../../core/utils/backup_io.dart';
 import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 加密备份页：把密码库密文导出为 .rzbak 文件，或从备份文件恢复。
 /// 备份本身用主密码加密，文件落在哪都只是密文，没有主密码打不开。
@@ -82,7 +83,7 @@ class _BackupPageState extends State<BackupPage> {
 
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('从备份恢复？'),
         content: const Text(
           '恢复会用备份文件里的内容「整体覆盖」当前密码库，'
@@ -168,7 +169,7 @@ class _BackupPageState extends State<BackupPage> {
   void _showHelp() {
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('备份说明'),
         content: const SingleChildScrollView(
           child: Text(
@@ -294,7 +295,7 @@ class _RestorePasswordDialogState extends State<_RestorePasswordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return RzDialog(
       title: const Text('验证身份'),
       content: SingleChildScrollView(
         child: Column(

@@ -7,6 +7,7 @@ import '../../file_share/ui/qr_code_view.dart';
 import '../data/score_models.dart';
 import '../data/score_native.dart';
 import 'score_play_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 房主等待室：二维码 + 局域网地址 + 实时玩家列表 + 开始计分。
 class ScoreWaitingPage extends StatefulWidget {
@@ -107,7 +108,7 @@ class _ScoreWaitingPageState extends State<ScoreWaitingPage> {
   Future<bool> _endSession() async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('结束计分？'),
         content: const Text('关闭服务后，已加入的玩家将无法继续。'),
         actions: [

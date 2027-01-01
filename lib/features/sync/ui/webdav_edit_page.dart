@@ -7,6 +7,7 @@ import '../../../shared/theme.dart';
 import '../../../shared/widgets/rz_ui.dart';
 import '../../sync/data/webdav_account.dart';
 import '../../sync/data/webdav_client.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 新增/编辑一个全局 WebDAV 服务器配置。
 class WebDavEditPage extends StatefulWidget {
@@ -144,7 +145,7 @@ class _WebDavEditPageState extends State<WebDavEditPage> {
     if (acc == null) return;
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除这个 WebDAV 配置？'),
         content: const Text('只删除本机保存的服务器和账号信息，不会删除云端文件。若密码库正在使用它，密码库同步会变为未配置。'),
         actions: [

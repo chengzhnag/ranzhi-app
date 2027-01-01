@@ -285,14 +285,13 @@ class _LoanRecordEditorPageState extends State<LoanRecordEditorPage> {
         ],
       ],
       body: RzTapToUnfocus(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
+        child: Column(
           children: [
-            if (_error != null) ...[
-              RzInfoNote(text: _error!, tone: RzNoteTone.warn),
-              const SizedBox(height: 12),
-            ],
-            RzSheet(
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                children: [
+                  RzSheet(
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -538,30 +537,48 @@ class _LoanRecordEditorPageState extends State<LoanRecordEditorPage> {
                 ],
               ),
             ),
-            const SizedBox(height: 16),
-            LoanPrimaryButton(
-              label: _saving ? '保存中…' : (_isEdit ? '保存修改' : '保存借款'),
-              loading: _saving,
-              onPressed: _saving || _deleting ? null : _save,
-            ),
-            if (_isEdit) ...[
-              const SizedBox(height: 10),
-              Center(
-                child: TextButton.icon(
-                  onPressed: _saving || _deleting ? null : _confirmDelete,
-                  icon: Icon(Icons.delete_outline_rounded,
-                      size: 15,
-                      color: _deleting ? AppTheme.error : AppTheme.faint),
-                  label: Text(
-                    _deleting ? '删除中…' : '删除这笔记录',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: _deleting ? AppTheme.error : AppTheme.muted,
-                    ),
-                  ),
-                ),
+                ],
               ),
-            ],
+            ),
+            // 保存/删除与校验提示固定在底部，长表单无需滚到底即可提交。
+            Container(
+              decoration: BoxDecoration(
+                color: AppTheme.surface,
+                border: Border(top: BorderSide(color: AppTheme.hairline)),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_error != null) ...[
+                    RzInfoNote(text: _error!, tone: RzNoteTone.warn),
+                    const SizedBox(height: 8),
+                  ],
+                  LoanPrimaryButton(
+                    label: _saving ? '保存中…' : (_isEdit ? '保存修改' : '保存借款'),
+                    loading: _saving,
+                    onPressed: _saving || _deleting ? null : _save,
+                  ),
+                  if (_isEdit) ...[
+                    Center(
+                      child: TextButton.icon(
+                        onPressed: _saving || _deleting ? null : _confirmDelete,
+                        icon: Icon(Icons.delete_outline_rounded,
+                            size: 15,
+                            color: _deleting ? AppTheme.error : AppTheme.faint),
+                        label: Text(
+                          _deleting ? '删除中…' : '删除这笔记录',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _deleting ? AppTheme.error : AppTheme.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
       ),

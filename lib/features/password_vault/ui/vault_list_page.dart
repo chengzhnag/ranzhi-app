@@ -17,6 +17,7 @@ import '../data/vault_repository.dart';
 import 'entry_detail_page.dart';
 import 'entry_editor_page.dart';
 import 'vault_settings_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 密码库列表页：搜索、条目列表、显示隐藏、一键复制、增删改入口。
 /// 视觉：紧凑搜索框 + 白卡条目行（圆角图标块 + 两行信息 + 右侧操作）。
@@ -88,7 +89,7 @@ class _VaultListPageState extends State<VaultListPage> {
     if (_biometricOn) {
       final ok = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
+        builder: (ctx) => RzDialog(
           title: const Text('关闭指纹 / 面容解锁？'),
           content: const Text('关闭后，下次进入密码库需要输入主密码。'),
           actions: [
@@ -253,7 +254,7 @@ class _VaultListPageState extends State<VaultListPage> {
   Future<bool> _askDelete(VaultEntry entry) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除记录'),
         content: Text('确定删除「${entry.title}」吗？此操作不可撤销。'),
         actions: [

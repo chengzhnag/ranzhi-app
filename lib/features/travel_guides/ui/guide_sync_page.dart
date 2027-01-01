@@ -7,6 +7,7 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../../sync/data/webdav_account.dart';
 import '../data/guide_sync.dart';
 import '../data/guide_store.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 行迹攻略 · 云同步与备份页：
 /// 复用外层「设置 → WebDAV 服务器」的账号（远端目录 ranzhi/guides），
@@ -122,7 +123,7 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
     if (_busy != null) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('从云端恢复？'),
         content: const Text(
           '会把云端备份里的攻略合并进本机：本机没有的会补上，同一份攻略以修改时间较新的为准，不会删除本机已有攻略。',
@@ -198,7 +199,7 @@ class _GuideSyncPageState extends State<GuideSyncPage> {
     if (_busy != null) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('从备份文件恢复？'),
         content: const Text(
           '选择之前导出的 .rzguide 备份文件。备份里的攻略会合并进本机：本机没有的会补上，同一份攻略以修改时间较新的为准，不会删除本机已有攻略。',

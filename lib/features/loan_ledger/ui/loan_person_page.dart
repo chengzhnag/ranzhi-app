@@ -6,6 +6,7 @@ import '../data/loan_models.dart';
 import '../data/loan_store.dart';
 import 'loan_record_editor_page.dart';
 import 'loan_widgets.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 某个人的明细页：顶部该人借出/借入/未还汇总，下方逐笔记录。
 class LoanPersonPage extends StatefulWidget {
@@ -58,7 +59,7 @@ class _LoanPersonPageState extends State<LoanPersonPage> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialog) => AlertDialog(
+        builder: (ctx, setDialog) => RzDialog(
           title: Text(
             '编辑联系人',
             style: TextStyle(

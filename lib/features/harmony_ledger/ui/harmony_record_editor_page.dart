@@ -245,10 +245,13 @@ class _HarmonyRecordEditorPageState extends State<HarmonyRecordEditorPage> {
       title: isEdit ? '编辑礼金' : '记一笔',
       eyebrow: 'HARMONY LEDGER',
       caption: isEdit ? '修改这笔人情往来' : '送出或收到，随手记下',
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      body: Column(
         children: [
-          _buildTypeRow(),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+              children: [
+                _buildTypeRow(),
           const SizedBox(height: 16),
           HarmonyTextField(
             controller: _amountCtrl,
@@ -348,28 +351,43 @@ class _HarmonyRecordEditorPageState extends State<HarmonyRecordEditorPage> {
             minLines: 2,
             maxLines: 4,
           ),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            RzInfoNote(text: _error!, tone: RzNoteTone.warn),
-          ],
-          const SizedBox(height: 18),
-          HarmonyPrimaryButton(
-            label: isEdit ? '保存修改' : '保存记录',
-            icon: Icons.check_rounded,
-            loading: _saving,
-            onPressed: _deleting ? null : _save,
-          ),
-          if (isEdit) ...[
-            const SizedBox(height: 12),
-            HarmonySecondaryButton(
-              label: '删除这笔记录',
-              icon: Icons.delete_outline_rounded,
-              color: AppTheme.error,
-              fullWidth: true,
-              loading: _deleting,
-              onPressed: _saving ? null : _delete,
+              ],
             ),
-          ],
+          ),
+          // 保存/删除固定在底部，长表单无需滚到底即可提交或看到校验提示。
+          Container(
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              border: Border(top: BorderSide(color: AppTheme.hairline)),
+            ),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_error != null) ...[
+                  RzInfoNote(text: _error!, tone: RzNoteTone.warn),
+                  const SizedBox(height: 8),
+                ],
+                HarmonyPrimaryButton(
+                  label: isEdit ? '保存修改' : '保存记录',
+                  icon: Icons.check_rounded,
+                  loading: _saving,
+                  onPressed: _deleting ? null : _save,
+                ),
+                if (isEdit) ...[
+                  const SizedBox(height: 8),
+                  HarmonySecondaryButton(
+                    label: '删除这笔记录',
+                    icon: Icons.delete_outline_rounded,
+                    color: AppTheme.error,
+                    fullWidth: true,
+                    loading: _deleting,
+                    onPressed: _saving ? null : _delete,
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

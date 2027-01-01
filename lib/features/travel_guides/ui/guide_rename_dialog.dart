@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/rz_ui.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 重命名攻略弹窗：返回新名称，取消返回 null。
 Future<String?> showGuideRenameDialog(
@@ -56,7 +57,7 @@ class _GuideRenameDialogState extends State<_GuideRenameDialog> {
   @override
   Widget build(BuildContext context) {
     return RzTapToUnfocus(
-      child: AlertDialog(
+      child: RzDialog(
         title: const Text('重命名攻略'),
         content: TextField(
           controller: _controller,

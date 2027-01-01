@@ -10,6 +10,7 @@ import 'guide_paste_page.dart';
 import 'guide_rename_dialog.dart';
 import 'guide_section_editor_page.dart';
 import 'guide_sync_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 攻略详情：按节展示（地点 + 描述），长按拖动排序，
 /// 可再粘贴文本追加、手动加一节、编辑/删除、导出成图片、重命名/删除攻略。
@@ -136,7 +137,7 @@ class _GuideDetailPageState extends State<GuideDetailPage> {
     if (guide == null) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除这份攻略？'),
         content: Text(
           '「${guide.title}」和其中的 ${guide.sections.length} 节会被删除，删除后无法恢复；已经备份到云端的文件不会自动删除。',

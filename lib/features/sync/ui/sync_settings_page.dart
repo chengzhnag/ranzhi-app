@@ -10,6 +10,7 @@ import '../data/sync_repository.dart';
 import '../data/webdav_account.dart';
 import '../data/webdav_client.dart';
 import 'webdav_edit_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 密码库模块的同步设置：选用哪个全局 WebDAV 配置 + 额外同步目录。
 class VaultSyncSettingsPage extends StatefulWidget {
@@ -142,7 +143,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
   Future<void> _unbind() async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('解除密码库同步？'),
         content: const Text('只解除本机的同步绑定，不会删除云端文件，也不会影响全局 WebDAV 配置和本地密码库数据。'),
         actions: [
@@ -273,7 +274,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialog) => AlertDialog(
+        builder: (ctx, setDialog) => RzDialog(
           title: const Text('输入云端主密码'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -335,7 +336,7 @@ class _VaultSyncSettingsPageState extends State<VaultSyncSettingsPage> {
     final choice = await showDialog<ConflictChoice>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('检测到同步冲突'),
         content: const Text(
           '本机和其他设备都修改过密码库。请选择如何处理（不会自动合并，以免出错）：',

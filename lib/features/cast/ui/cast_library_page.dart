@@ -6,6 +6,7 @@ import '../data/cast_models.dart';
 import '../data/cast_native.dart';
 import '../data/cast_store.dart';
 import 'cast_webdav_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 广告库：维护投屏排播模块内部的广告数据。
 ///  - 从手机本地挑选视频入库（保存系统选择器给的 content:// 地址）；
@@ -71,7 +72,7 @@ class _CastLibraryPageState extends State<CastLibraryPage> {
   Future<void> _remove(CastLibraryItem item) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('从广告库移除？'),
         content: Text(
           item.isWebDav

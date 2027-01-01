@@ -6,6 +6,7 @@ import '../data/moment_models.dart';
 import '../data/moments_native.dart';
 import '../data/moments_store.dart';
 import 'moments_widgets.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 回收站：删除的主题/记录保留 30 天，可恢复或彻底删除，过期自动清理。
 class MomentsTrashPage extends StatefulWidget {
@@ -52,7 +53,7 @@ class _MomentsTrashPageState extends State<MomentsTrashPage> {
   Future<void> _confirmPurge({required String title, required String content, required Future<void> Function() action}) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: Text(title),
         content: Text(content),
         actions: [

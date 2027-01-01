@@ -50,6 +50,7 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
 
   /// 上一次路由变化时是否停留在密码库模块内，用于识别「刚退出密码库」。
   bool _wasInVault = false;
+  int _lastRouteCount = 0;
 
   @override
   void initState() {
@@ -68,13 +69,25 @@ class _ToolboxHomePageState extends State<ToolboxHomePage> {
     });
     // 自动锁定（切后台超时）会在任意页面触发，这里同步清掉首页的会话状态。
     Session.lockTick.addListener(_onLocked);
-    // 从密码库列表回到首页（含解锁后直接进入列表再返回）时刷新记录数。
+    // 从任意模块回到首页时刷新各模块统计，避免首页数字停留在旧值。
+    _lastRouteCount = appRouteObserver.routeCount;
     appRouteObserver.routeTick.addListener(_onRouteChanged);
   }
 
-  /// 导航栈变化：退出密码库模块立即锁定；其余情况按需刷新记录数。
+  /// 导航栈变化：退出密码库模块立即锁定；返回首页时刷新各模块统计。
   void _onRouteChanged() {
     if (!mounted) return;
+    final count = appRouteObserver.routeCount;
+    final returnedToRoot = count <= 1 && count < _lastRouteCount;
+    _lastRouteCount = count;
+    if (returnedToRoot) {
+      _loadMoments();
+      _loadGuides();
+      _loadLoanLedger();
+      _loadHarmonyLedger();
+      _loadAuraNotify();
+      _loadCast();
+    }
     final inVault = appRouteObserver.isInVault;
     final leftVault = _wasInVault && !inVault;
     _wasInVault = inVault;

@@ -7,6 +7,7 @@ import '../../../shared/widgets/rz_ui.dart';
 import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
 import 'entry_editor_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 条目详情页（只读）：点击列表里的条目先看详情，避免一碰就进编辑误改。
 /// 右上角或底部「编辑」进入编辑页；也支持复制账号/密码（密码定时清空剪贴板）、删除。
@@ -67,7 +68,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     if (_deleting) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('删除记录'),
         content: Text('确定删除「${widget.entry.title}」吗？此操作不可撤销。'),
         actions: [

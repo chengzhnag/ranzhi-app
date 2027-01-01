@@ -11,6 +11,7 @@ import '../../file_share/ui/qr_code_view.dart';
 import '../data/score_models.dart';
 import '../data/score_native.dart';
 import 'score_result_page.dart';
+import 'package:ranzhi_app/shared/widgets/rz_ui.dart';
 
 /// 计分页：实时分数、给其他玩家给分、给分记录、改名、结束。
 class ScorePlayPage extends StatefulWidget {
@@ -142,7 +143,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     final controller = TextEditingController(text: '$_amount');
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('自定义分值'),
         content: TextField(
           controller: controller,
@@ -174,7 +175,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     final controller = TextEditingController(text: p.name);
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('修改名字'),
         content: TextField(
           controller: controller,
@@ -221,7 +222,7 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
     if (_ending) return;
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => RzDialog(
         title: const Text('结束本局？'),
         content: const Text('结束后会打开结算页，可存档并导出分享图片。'),
         actions: [
@@ -506,9 +507,9 @@ class _ScorePlayPageState extends State<ScorePlayPage> {
                       child: ListView.builder(
                         controller: _rulerController,
                         scrollDirection: Axis.horizontal,
-                        physics: _RulerScrollPhysics(
+                        physics: const _RulerScrollPhysics(
                           itemExtent: _rulerItemExtent,
-                          parent: const BouncingScrollPhysics(),
+                          parent: BouncingScrollPhysics(),
                         ),
                         itemExtent: _rulerItemExtent,
                         padding: EdgeInsets.symmetric(
