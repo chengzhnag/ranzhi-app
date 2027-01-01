@@ -108,12 +108,22 @@ class _NavTab extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(13),
+        // 底部胶囊只用选中淡色表达状态，去掉系统默认灰色按压高亮与涟漪，
+        // 避免切 Tab 瞬间「刚点中的」和「正在淡出的」两个 Tab 同时泛灰。
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
+        hoverColor: Colors.transparent,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? AppTheme.primaryWash : Colors.transparent,
+            // 非选中态必须保持与 primaryWash 相同的 RGB、仅 alpha 为 0；
+            // 若用 Colors.transparent(0x00000000)，颜色插值会向黑色靠近，
+            // 过渡帧就会发灰。这样切换是纯粹的同色淡入淡出。
+            color: selected
+                ? AppTheme.primaryWash
+                : AppTheme.primaryWash.withOpacity(0),
             borderRadius: BorderRadius.circular(13),
           ),
           child: Row(
