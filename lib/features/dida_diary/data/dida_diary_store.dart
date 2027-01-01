@@ -82,6 +82,27 @@ class DidaDiaryStore extends ChangeNotifier {
     }
   }
 
+  /// 进入模块时提前校验管理锁 token：过期就直接清登录态回到「管理锁」页面，
+  /// 不让用户先输完时光锁密码、进到列表页才被 401 踢出。
+  /// 仅把 401 视为过期；网络不可达时保留凭证，避免误清登录态。
+  Future<void> validateSession() async {
+    if (!configured || !loggedIn) return;
+    final check = DidaDiaryApi(
+      baseUrl: _domain!,
+      token: _token!,
+      timeout: const Duration(seconds: 5),
+    );
+    try {
+      await check.validateToken();
+    } on DidaDiaryApiException catch (e) {
+      if (e.isUnauthorized) invalidateToken();
+    } catch (_) {
+      // 连不上服务不判定为登录过期，保留 token 交由后续请求提示。
+    } finally {
+      check.close();
+    }
+  }
+
   /// 时光锁验证：仅本会话有效，不落盘。
   Future<void> verifyList(String password) async {
     final api = _api;

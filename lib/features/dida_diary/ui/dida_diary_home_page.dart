@@ -20,13 +20,20 @@ class DidaDiaryHomePage extends StatefulWidget {
 
 class _DidaDiaryHomePageState extends State<DidaDiaryHomePage> {
   final DidaDiaryStore _store = DidaDiaryStore.instance;
+  bool _checkingSession = true;
 
   @override
   void initState() {
     super.initState();
-    _store.load().then((_) {
-      if (mounted) setState(() {});
-    });
+    _init();
+  }
+
+  /// 先读本地配置，再校验管理锁 token 是否仍有效，最后决定进入哪一层页面。
+  /// 校验期间保持 loading，避免先闪出时光锁页再跳管理锁登录页。
+  Future<void> _init() async {
+    await _store.load();
+    await _store.validateSession();
+    if (mounted) setState(() => _checkingSession = false);
   }
 
   @override
@@ -48,7 +55,7 @@ class _DidaDiaryHomePageState extends State<DidaDiaryHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_store.loaded) {
+    if (!_store.loaded || _checkingSession) {
       return Scaffold(
         backgroundColor: AppTheme.background,
         body: Center(
